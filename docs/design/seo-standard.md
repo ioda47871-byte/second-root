@@ -366,7 +366,7 @@ Sitemap: https://{正規ホスト}/sitemap.xml
 
 ### 6.6 速度の予算（静的構築の目安）
 
-Google の数値は §6.1 の 3 つ（LCP 2.5 秒・INP 200ms・CLS 0.1）。以下は **Second Root の社内の予算**（Google の基準ではない）:
+Google の数値は §6.1 の 3 つ（LCP 2.5 秒以内・INP 200 ミリ秒未満〔Search Central の表現「less than 200 milliseconds」。web.dev は「200 milliseconds or less」〕・CLS 0.1 未満）。以下は **Second Root の社内の予算**（Google の基準ではない）:
 
 | 項目 | 予算 |
 |---|---|
@@ -459,6 +459,7 @@ Google の数値は §6.1 の 3 つ（LCP 2.5 秒・INP 200ms・CLS 0.1）。以
 
 1. **対象の判断**: 営業時間中にお客様と対面する店（来店型・出張型）だけ。オンラインだけの事業は対象外。
 2. **出張型（service-area business）**: 自宅などで営業する場合は GBP の住所を隠す。サイトでも**住所を公開するかはお客様の判断**に合わせる（GBP で隠してサイトで出すと不一致。§5.3 の LocalBusiness の扱いと連動）。
+   - **店舗を持ち、出張もする場合（hybrid service-area business）**: Google のガイドラインは、整備工場を持ちお客様の所でも作業する自動車整備の店を例に、店舗の住所を表示したうえでサービス提供地域も設定できるとする（https://support.google.com/business/answer/3038177 、2026-11-29）。工場・作業場を持つ自動車施工店はこちらに当たりうるので、住所を隠すと決めつけない。
 3. **店名・住所・電話（NAP）の一致**: サイトの `shop.name`・`shop.address`・`shop.phone` を GBP と**同じ表記**にする。GBP の店名にキーワード（「○○市のコーティング専門店」等）を足さない（停止の対象）。サイトの title で業種・地域を書くのは title の話で、店名の欄は実名だけ。
 4. **ウェブサイトの欄**: GBP のウェブサイトに正規ホストのトップ（独自ドメインがあればそれ）を入れる。
 5. **写真**: GBP は JPG・PNG（10KB〜5MB）。CMS の保存は WebP なので、GBP には**お客様のスマホの元の写真**を直接上げてもらう（サイトの WebP を渡さない）。
