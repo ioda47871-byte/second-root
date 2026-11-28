@@ -34,10 +34,10 @@
 | Additions のセットアップ「GitHub に接続」 | **不合格 → 解決** | 502「GitHub responded with 403: API rate limit exceeded」。原因: Deploy ボタンのテンプレートが Additions 1.0.0 に固定され、1.0.0 は Cloudflare の共有の送信元 IP から未認証で GitHub に問い合わせる。公式の 1.0.2 に上げて解決（token・権限の追加・Start Over なし、[`cms-additions-rate-limit.md`](cms-additions-rate-limit.md)）。今後の納品では Deploy の直後に最新版へ上げる |
 | **iPhone（Brave）から ID・パスワードでログインし、写真 3 枚つきの施工実績を新規登録 → GitHub に自動保存 → Cloudflare が自動で公開** | **成功（管理者のアカウントで）** | 2026-11-28 23:36 頃に保存。施工実績「架空車 タイプ12」（id 79c1a7d9-ad91-4285-98e6-2f47162d6782）。commit 5709a4a（コミットの実行者は `trial-admin` ＝**管理者のアカウント**。編集者の権限での成功はまだ）、deployment 8bd63e33。Second Root の手作業のデプロイなし。施工前・施工後・その他の 3 枚の表示をオーナーが確認 |
 | 上の写真の公開版の実測（deployment 8bd63e33） | **合格** | `img_4001.webp`・`img_4002.webp`・`img_4003.webp`: どれも WebP、1920×2560、約 788〜800 KB、EXIF・GPS なし。画像は計 28 枚すべて取得・判定でき、EXIF・GPS は 0 件。縦向きの表示は、元の合成画像（4032×3024、EXIF の向き 6 ＝縦向きに回して表示する）と一致し、正しい補正。元の合成画像には架空の位置情報（北緯 0°・東経 0°）が入っていたので、公開版の「GPS なし」は位置情報が実際に消えたことを示す（repo の元のファイルに残るかは下の未検証の行） |
-| GitHub に保存された画像（アップロード前の圧縮） | **未検証** | Sveltia が変換した WebP が repo に入ったかは repo の中身を見ていないため未確認（ファイル名 `.webp` は公開版と同じだが、公開版は構築で再変換されうる） |
+| GitHub に保存された画像（アップロード前の圧縮） | **確認（ChatGPT 側の解析、オーナー報告。Claude 側の独立の検証はまだ）** | repo の ZIP（commit 5709a4a6f7f27eda9f8e3f752a0cd302f1dd5249、ZIP の sha256 eacd7952…4d9d）で: `img_4001.webp` 946,834・`img_4002.webp` 946,156・`img_4003.webp` 934,310 バイト（計 2,827,300、元の合成 JPEG は各約 5.2 MB）、どれも 1920×2560 の WebP、EXIF・GPS・XMP なし（RIFF のチャンクは VP8 だけ）。施工実績 79c1a7d9-… は 架空車 タイプ12、写真の区分 before / after / other、visible true、displayOrder 0、施工実績は計 12 件。→ GitHub に保存される時点で、圧縮・WebP への変換・向きの補正・位置情報の削除が行われている（アップロード前にブラウザで処理） |
 | 公開までの所要時間 | **未計測** | 保存の前に待ち受けの計測を始めていない。commit と deployment の時刻からの見積もりもまだ |
 
-技術的な実現性: 上の範囲（既存の施工実績の文章の編集から公開まで）は**実環境で確認済み**。iPhone からの写真つきの新規登録から公開までは、**Sveltia CMS Additions・管理者のアカウントで確認済み**（編集者の権限・HEIC・所要時間・repo の画像は未検証）。約 3.3 MB を超える写真（iPhone で撮ったままの多くの JPEG）の登録は、**hosted の Pages CMS では不可**（413）。
+技術的な実現性: 上の範囲（既存の施工実績の文章の編集から公開まで）は**実環境で確認済み**。iPhone からの写真つきの新規登録から公開までは、**Sveltia CMS Additions・管理者のアカウントで確認済み**（repo の画像は ChatGPT 側の解析で確認・Claude 側は未検証、編集者の権限・HEIC・所要時間は未検証）。約 3.3 MB を超える写真（iPhone で撮ったままの多くの JPEG）の登録は、**hosted の Pages CMS では不可**（413）。
 商用提供の可否: **未判定**（Pages CMS の hosted の商用利用の条件は問い合わせ前。文案は [`pages-cms-hosted-terms.md`](pages-cms-hosted-terms.md) §6、未送信）。
 
 ## 判明した制約（2026-11-28）
