@@ -109,6 +109,33 @@ test("the sample builds: the shop's page, its pictures, no script; a changed .pa
   assert.match(html, /架空のカーケア工房 そらいろ/);
   assert.doesNotMatch(html, /<script|https?:\/\//i);
   assert.ok(r.media.length > 0);
+  // SEO (indexing "off", the default): a page per shown work, every page noindex, nofollow; robots.txt never
+  // disallows; X-Robots-Tag for every file; no sitemap; a 404 page (Cloudflare Pages then answers 404, not the top page)
+  const cfg = await readJson(join(dir, "site.config.json"));
+  const shopSite = SHOP_SITES.find((s) => s.id === cfg.site);
+  if (shopSite.seo) {
+    assert.equal((cfg.seo ?? { indexing: "off" }).indexing, "off");
+    const dist = (rel) => readFile(join(dir, "dist", rel), "utf8");
+    assert.equal(await dist("robots.txt"), "User-agent: *\nAllow: /\n");
+    assert.equal(await dist("_headers"), "/*\n  X-Robots-Tag: noindex, nofollow\n");
+    await assert.rejects(readFile(join(dir, "dist", "sitemap.xml")));
+    assert.match(await dist("404.html"), /noindex/);
+    for (const n of (await readdir(join(dir, "content", "works"))).filter((x) => x.endsWith(".json"))) {
+      const w = await readJson(join(dir, "content", "works", n));
+      const page = readFile(join(dir, "dist", "works", w.id, "index.html"), "utf8");
+      if (w.visible === false) await assert.rejects(page);
+      else {
+        assert.match(await page, /<meta name="robots" content="noindex, nofollow">/);
+        assert.match(html, new RegExp(`href="/works/${w.id}/"`));
+      }
+    }
+    // the fictional demo refuses indexing "on"; the build stops and dist/ stays
+    const before = await snapshot(dir);
+    await writeJson(join(dir, "site.config.json"), { ...cfg, seo: { indexing: "on" } });
+    assert.equal(await codeOf(build({ root: dir, today: TODAY })), "SEO_FICTIONAL_SITE");
+    assert.deepEqual(await snapshot(dir), before);
+    await writeJson(join(dir, "site.config.json"), cfg);
+  }
   await writeFile(join(dir, ".pages.yml"), `${await readFile(join(dir, ".pages.yml"), "utf8")}# edited\n`);
   assert.equal(await codeOf(build({ root: dir, today: TODAY })), "PAGES_YML_CHANGED");
 });

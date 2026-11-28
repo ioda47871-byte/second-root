@@ -81,7 +81,7 @@ describe("the export: the Sveltia admin page only when asked for", () => {
     const files = await exportDelivery({ outDir: out, ...design, sveltia: backend });
     expect(files).toContain("admin/index.html");
     expect(readFileSync(join(out, "admin", "config.yml"), "utf8")).toBe(sveltiaYaml(schema, backend));
-    expect(JSON.parse(readFileSync(join(out, "site.config.json"), "utf8"))).toEqual({ site: "auto", sveltia: backend });
+    expect(JSON.parse(readFileSync(join(out, "site.config.json"), "utf8"))).toEqual({ site: "auto", sveltia: backend, seo: { indexing: "off" } });
     const html = readFileSync(join(out, "admin", "index.html"), "utf8");
     expect(html).toBe(sveltiaAdminHtml(backend));
     expect([...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1])).toEqual([`https://unpkg.com/@sveltia/cms@${SVELTIA_VERSION}/dist/sveltia-cms.js`]);

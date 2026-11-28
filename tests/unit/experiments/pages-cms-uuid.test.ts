@@ -162,7 +162,11 @@ describe("migrate-ids.ts: delivered entries with readable ids become editable, l
       const fields = cfg.content.find((x) => x.name === key.split("/")[0])!.fields;
       expect(cmsSaveIssues(fields, JSON.parse(text) as Record<string, unknown>, cfg.media.extensions), key).toEqual([]);
     }
-    expect((await buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY, site: AUTO })).html).toBe(page);
+    // SEO step 1: the same page, except that each job card links to its page under the new id (/works/<id>/) — a delivered
+    // repository migrates its ids before indexing is turned on, so no indexed URL moves
+    const moved = r.changes.filter((c) => c.action !== "kept" && c.file.startsWith("content/works/")).reduce((html, c) => html.split(`/works/${c.old_id}/`).join(`/works/${c.new_id}/`), page);
+    expect(moved).not.toBe(page);
+    expect((await buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY, site: AUTO })).html).toBe(moved);
     const again = await migrateIds(repo, { write: true });
     expect([again.status, again.changes.every((c) => c.action === "kept")]).toEqual(["written", true]);
     expect(snapshot(repo)).toEqual(after);

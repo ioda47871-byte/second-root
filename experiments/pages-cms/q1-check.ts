@@ -106,7 +106,8 @@ export function slotFindings(fixture: string, view: "pc" | "sp", slots: readonly
   return out;
 }
 
-export async function serveAndMeasure(browser: Browser, dist: string, fixture: string, view: "pc" | "sp", outDir: string, slots: readonly AppliedSlot[] = []): Promise<Q1Finding[]> {
+/** `path` (SEO step 1): the page inside dist/ to open (default the top page); root-absolute links resolve inside dist/. */
+export async function serveAndMeasure(browser: Browser, dist: string, fixture: string, view: "pc" | "sp", outDir: string, slots: readonly AppliedSlot[] = [], path = "index.html"): Promise<Q1Finding[]> {
   const findings: Q1Finding[] = [];
   const ctx = await browser.newContext({ viewport: VIEWPORTS[view], javaScriptEnabled: false, deviceScaleFactor: 1 });
   try {
@@ -121,7 +122,7 @@ export async function serveAndMeasure(browser: Browser, dist: string, fixture: s
       return route.fulfill({ status: 200, body, contentType: TYPES[extname(file)] ?? "application/octet-stream" });
     });
     const page = await ctx.newPage();
-    await page.goto("http://q1.invalid/index.html", { waitUntil: "load" });
+    await page.goto(`http://q1.invalid/${path}`, { waitUntil: "load" });
     const m = (await page.evaluate(MEASURE)) as { overflow: number; broken: string[]; overlap: string[]; small: string[]; clipped: string[]; slots: SlotMeasure[]; height: number };
     if (m.overflow > 0) findings.push({ fixture, viewport: view, code: "Q1_OVERFLOW_X", detail: `${m.overflow}px` });
     for (const d of m.broken) findings.push({ fixture, viewport: view, code: "Q1_BROKEN_IMAGE", detail: d });
@@ -226,6 +227,18 @@ export async function safeOutDir(outDir: string): Promise<string> {
 export const q1Site = (site: ShopSite, work: string, designPictures?: string) => stageDesignPictures(site, designPictures ?? DEFAULT_DESIGN_DIR, join(work, "design"));
 
 /**
+ * SEO step 1: the extra pages of a build that are measured too — the work pages (all of them up to 4, else the first 3:
+ * every work page is the same page code, and the fixtures with long names and every photo shape have at most 4 jobs)
+ * and the 404 page. Named "<fixture>-work<n>" / "<fixture>-404". Photo slots are not applied there (pictures keep their
+ * own shape), so no slot is expected.
+ */
+export const seoPagesToMeasure = (built: Awaited<ReturnType<typeof buildSite>>, name: string): { name: string; path: string }[] => {
+  if (!built.seo) return [];
+  const works = built.seo.pages.map((p, k) => ({ name: `${name}-work${k + 1}`, path: `${p.path.replace(/^\/+/, "")}index.html` }));
+  return [...(works.length <= 4 ? works : works.slice(0, 3)), { name: `${name}-404`, path: "404.html" }];
+};
+
+/**
  * Runs the direct checks over every site's fixtures. Since PR (3) fixtures are named "<site>-<fixture>" (e.g.
  * "bakery-items-50", "cafe-sizes-prices") in the report, in the file names and in `only`.
  */
@@ -249,6 +262,7 @@ export async function runQ1(o: { outDir: string; browser: Browser; only?: string
         await writeFixture(repo, all[fixture]!);
         const built = await buildSite({ repo, outDir: dist, today: Q1_TODAY, site: await q1Site(site, join(work, name), o.designPictures) });
         for (const view of ["pc", "sp"] as const) findings.push(...(await serveAndMeasure(o.browser, dist, name, view, out, built.slots)));
+        for (const extra of seoPagesToMeasure(built, name)) for (const view of ["pc", "sp"] as const) findings.push(...(await serveAndMeasure(o.browser, dist, extra.name, view, out, [], extra.path)));
       }
     }
     await writeFile(join(out, "q1-report.json"), `${JSON.stringify({ schema: "pages_cms_q1_experiment_v0", fixtures: names, viewports: VIEWPORTS, findings }, null, 2)}\n`);
@@ -276,6 +290,7 @@ export async function runQ1OnRepo(o: { outDir: string; browser: Browser; repo: s
     const built = await buildSite({ repo: resolve(o.repo), outDir: dist, today: Q1_TODAY, site: await q1Site(site, work, o.designPictures) });
     const findings: Q1Finding[] = [];
     for (const view of ["pc", "sp"] as const) findings.push(...(await serveAndMeasure(o.browser, dist, name, view, out, built.slots)));
+    for (const extra of seoPagesToMeasure(built, name)) for (const view of ["pc", "sp"] as const) findings.push(...(await serveAndMeasure(o.browser, dist, extra.name, view, out, [], extra.path)));
     await writeFile(join(out, "q1-report.json"), `${JSON.stringify({ schema: "pages_cms_q1_experiment_v0", fixtures: [name], viewports: VIEWPORTS, findings }, null, 2)}\n`);
     return { fixture: name, findings };
   } finally {

@@ -383,7 +383,10 @@ describe("Issue #380 SORAIRO (owner 2026-11-28): the static design pictures and 
     const out = join(tmp(), "dist");
     await buildSite({ repo, outDir: out, today: Q1_TODAY, site: AUTO });
     const shown = worksOf(await loadContent(repo, AUTO_SITE.profile)).flatMap((w) => w.photos.map((p) => `media/${p.image.replace(/^\/media\//, "")}`));
-    expect(listDist(out)).toEqual(["design/sorairo-matte-black.jpg", "design/sorairo-silver.jpg", "index.html", ...shown, "style.css"].sort());
+    // SEO step 1: plus a page per SHOWN job (none for the hidden one), the 404 page, robots.txt and _headers (indexing off)
+    const pages = worksOf(await loadContent(repo, AUTO_SITE.profile)).map((w) => `works/${w.id}/index.html`);
+    expect(listDist(out)).toEqual(["404.html", "_headers", "design/sorairo-matte-black.jpg", "design/sorairo-silver.jpg", "index.html", "robots.txt", ...pages, ...shown, "style.css"].sort());
+    expect(listDist(out)).not.toContain(`works/${J("job-3")}/index.html`);
     for (const f of ["kenkyu-test.jpg", "unused.png", ...hiddenPhotos]) expect(listDist(out), f).not.toContain(`media/${f}`);
     const html = readFileSync(join(out, "index.html"), "utf8");
     for (const f of ["kenkyu-test.jpg", "unused.png", ...hiddenPhotos]) expect(html, f).not.toContain(f);

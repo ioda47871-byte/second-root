@@ -42,6 +42,7 @@ export const SITE_FILES = [
   "photos.ts",
   "price-display.ts",
   "provenance.ts",
+  "seo.ts",
   "shop-site.ts",
   "sveltia-config.ts",
   "uuid.ts",
@@ -62,6 +63,7 @@ export { DEFAULT_DESIGN_DIR };
 /** Template file → its name in the exported repository. */
 export const TEMPLATE_FILES: Record<string, string> = {
   "build.mjs": "build.mjs",
+  "lastmod.mjs": "lastmod.mjs",
   "migrate-ids.mjs": "migrate-ids.mjs",
   "photo-prep.mjs": "photo-prep.mjs",
   "README.md": "README.md",
@@ -158,7 +160,8 @@ async function writeExport(out: string, site: (typeof SHOP_SITES)[number], fixtu
     await writeFile(join(out, "admin", "index.html"), sveltiaAdminHtml(sveltia));
     await writeFile(join(out, "admin", "config.yml"), sveltiaYaml({ extensions: site.profile.extensions, ...(site.profile.collections ? { collections: site.profile.collections } : {}) }, sveltia));
   }
-  await writeFile(join(out, "site.config.json"), `${JSON.stringify({ site: site.id, ...(sveltia ? { sveltia } : {}) }, null, 2)}\n`);
+  // SEO step 1: a site with SEO starts with indexing "off" (noindex everywhere) until a real customer site is approved
+  await writeFile(join(out, "site.config.json"), `${JSON.stringify({ site: site.id, ...(sveltia ? { sveltia } : {}), ...(site.seo ? { seo: { indexing: "off" } } : {}) }, null, 2)}\n`);
   await writeFile(join(out, ".node-version"), `${NODE_VERSION}\n`);
   return listFiles(out);
 }

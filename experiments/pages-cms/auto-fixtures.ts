@@ -137,5 +137,28 @@ function make(): Record<string, Fixture> {
   const many = base(3);
   many.news = Array.from({ length: 12 }, (_, k) => ({ id: autoEntryId("news", `news-${k + 1}`), title: k === 0 ? `${LONG_VEHICLE}のお知らせ` : `お知らせ ${k + 1}`, body: k % 2 ? "" : "試験用の本文です。".repeat(k + 1), publishedAt: `2026-11-${String(k + 1).padStart(2, "0")}`, visible: k !== 3 }));
   f["news-many"] = many;
+  f["seo-works"] = seoWorks();
   return f;
+}
+
+/**
+ * SEO step 1 (2026-11-29): jobs as a shop that writes real descriptions would leave them — services that match the
+ * site's three service sections, a 施工前 / 施工後 pair, a photo without its own alt text, a thin job (short description:
+ * noindex when indexing is on), the same 車種 + 施工種別 twice (unique titles), and a hidden job (no page). Fictional.
+ */
+function seoWorks(): Fixture {
+  const media: Record<string, Buffer> = {};
+  const pic = (file: string, [w, h]: [number, number], k: number, role: WorkPhoto["role"] = "other", imageAlt = `試験の施工写真 ${file}`): WorkPhoto => {
+    media[file] = solidPng(w, h, uniqueColour(COLOURS[k % 3]!, 400 + k));
+    return { image: `/media/${file}`, imageAlt, role, imageKind: "customer_cms" };
+  };
+  const work = (key: string, k: number, vehicle: string, service: string, description: string, photos: WorkPhoto[], visible = true): Work => ({ id: autoEntryId("works", key), vehicle, service, description, photos, visible, displayOrder: k });
+  const works = [
+    work("seo-1", 0, "架空車 SUV 2022年式", "フルラッピング", "シルバーの車体を、マットブラックのフィルムで全面ラッピングした架空の施工記録です。ドアの内側とミラーまで同じ色でそろえ、つなぎ目が目立たないように仕上げました（試験用）。", [pic("seo-1-1.png", [800, 600], 0, "before"), pic("seo-1-2.png", [800, 600], 1, "after"), pic("seo-1-3.png", [600, 800], 2, "other", "")]),
+    work("seo-2", 1, "架空車 セダン 2020年式", "車両保護フィルム（PPF）", "フロントバンパーとボンネットに透明の保護フィルムを貼った架空の施工記録です。飛び石の傷を防ぎ、塗装の色と艶はそのまま残します。貼り付け後の気泡の確認まで行いました（試験用）。", [pic("seo-2-1.png", [800, 450], 3)]),
+    work("seo-3", 2, "架空車 ハッチバック 2018年式", "部分ラッピング（ルーフ）", "ルーフだけ黒にしました。", [pic("seo-3-1.png", [640, 480], 4, "after")]),
+    work("seo-4", 3, "架空車 SUV 2022年式", "フルラッピング", "同じ車種の別の架空の施工記録です。グロスホワイトのフィルムで全面を仕上げ、バンパーの細かな凹凸にも沿わせて貼りました。引き渡し前に全体を点検しています（試験用）。", [pic("seo-4-1.png", [640, 480], 5)]),
+    work("seo-5", 4, "架空車 クーペ 2015年式", "フルラッピング", "非表示にした架空の施工記録です。公開の頁にもサイトマップにも出ません。説明は十分な長さがありますが、非表示なので頁は作られません（試験用）。", [pic("seo-5-1.png", [640, 480], 6)], false),
+  ];
+  return { shop: SHOP, categories: [], menu: [], news: [] as Announcement[], works, media };
 }

@@ -21,10 +21,11 @@ import { CAFE_PROFILE, renderCafe } from "./cafe-site";
 import { cafeFixtures } from "./cafe-fixtures";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AUTO_DESIGN_PICTURES, type DesignAssets } from "./auto-site";
+import { AUTO_DESIGN_PICTURES, AUTO_SEO, type DesignAssets } from "./auto-site";
 import type { ShopContent, ShopProfile } from "./content-model";
 import { q1Fixtures, type Fixture } from "./fixtures";
 import type { SiteDesign } from "./photos";
+import type { SiteSeo, TopSeo } from "./seo";
 
 /** This folder (Second Root runs the page code as CommonJS; the delivery repository's build loads it as an ES module). */
 const HERE = typeof __dirname !== "undefined" ? __dirname : dirname(fileURLToPath(import.meta.url));
@@ -32,16 +33,18 @@ const HERE = typeof __dirname !== "undefined" ? __dirname : dirname(fileURLToPat
 export type ShopSite = {
   id: string;
   profile: ShopProfile;
-  render: (content: ShopContent, today: string, slotOf?: (image: string) => string | undefined, design?: DesignAssets) => { html: string; css: string };
+  render: (content: ShopContent, today: string, slotOf?: (image: string) => string | undefined, design?: DesignAssets, seo?: TopSeo) => { html: string; css: string };
   spMaxWidth: number;
   fixtures: () => Record<string, Fixture>;
   design?: SiteDesign;
+  /** SEO step 1 (2026-11-29, seo.ts): opt in to a page per shown work, robots.txt / sitemap / 404. Absent: the build is unchanged. */
+  seo?: SiteSeo;
 };
 
 export const BAKERY_SITE: ShopSite = { id: "bakery", profile: BAKERY_PROFILE, render: renderBakery, spMaxWidth: 600, fixtures: q1Fixtures };
 export const CAFE_SITE: ShopSite = { id: "cafe", profile: CAFE_PROFILE, render: renderCafe, spMaxWidth: 760, fixtures: cafeFixtures };
 /** Issue #380: the car-care shop (施工実績 instead of a menu), with the SORAIRO design (owner 2026-11-28) and its static pictures. */
-export const AUTO_SITE: ShopSite = { id: "auto", profile: AUTO_PROFILE, render: renderAuto, spMaxWidth: 800, fixtures: autoFixtures, design: { dir: join(HERE, "design", "sorairo"), pictures: AUTO_DESIGN_PICTURES } };
+export const AUTO_SITE: ShopSite = { id: "auto", profile: AUTO_PROFILE, render: renderAuto, spMaxWidth: 800, fixtures: autoFixtures, design: { dir: join(HERE, "design", "sorairo"), pictures: AUTO_DESIGN_PICTURES }, seo: AUTO_SEO };
 
 /** Every fictional shop of the experiment, in report order. */
 export const SHOP_SITES: readonly ShopSite[] = [BAKERY_SITE, CAFE_SITE, AUTO_SITE];

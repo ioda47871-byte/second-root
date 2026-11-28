@@ -10,12 +10,13 @@
  * stopping is safe. Pictures are copied unchanged (no build-time optimisation: see the plan, PR (4) evaluation).
  */
 import { copyFile, lstat, mkdir, readdir, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
-import { ContentError, loadContent } from "./content-model";
+import { basename, dirname, join } from "node:path";
+import { ContentError, loadContent, worksOf } from "./content-model";
 import { pagesYaml } from "./pages-config";
 import { appliedSlots, checkPhotoSlots, loadPhotoSlots, slotCss, type AppliedSlot, type SlotContext } from "./photo-slots";
 import { checkPhotos, loadDesignMaterials, loadGeneratedEntries, photoProvenance, type PhotoCheck, type PhotoProvenance } from "./photos";
 import { priceDisplayReport, type PriceReport } from "./price-display";
+import { breadcrumbs, checkSeoSettings, checkUnique, headersFile, headTags, localBusiness, relatedWorks, robotsTxt, SeoError, serviceLink, sitemapXml, workAlt, workDescription, workGates, workPath, workTitles, type SeoPage, type SeoSettings, type TopSeo } from "./seo";
 import { BAKERY_SITE, type ShopSite } from "./shop-site";
 
 export class BuildError extends Error {
@@ -28,7 +29,8 @@ export class BuildError extends Error {
   }
 }
 
-export type BuildResult = { html: string; css: string; media: string[]; photos: PhotoCheck[]; provenance: PhotoProvenance[]; slots: AppliedSlot[]; price_report: PriceReport; design: string[] };
+/** seo: null for a site that does not opt in (ShopSite.seo); else the setting used and every planned page. */
+export type BuildResult = { html: string; css: string; media: string[]; photos: PhotoCheck[]; provenance: PhotoProvenance[]; slots: AppliedSlot[]; price_report: PriceReport; design: string[]; seo: { settings: SeoSettings; pages: SeoPage[]; files: Record<string, string> } | null };
 
 /**
  * Builds <repo>/content + media into <outDir> (absent or empty) with the site's profile (fixed name, its trade
@@ -46,10 +48,15 @@ export type BuildResult = { html: string; css: string; media: string[]; photos: 
  * Issue #380 (SORAIRO): a site with static design pictures (site.design) — they are checked against their record
  * (photos.ts loadDesignMaterials), their bytes count as generated for the content checks, they are listed as class A in
  * the provenance (with the record's `source`), copied to dist/design/ and passed to the page. Only the pictures the
- * shown content references (media/) and the site's recorded design pictures are ever published. */
-export async function buildSite(o: { repo: string; outDir: string; today: string; site?: ShopSite; provenanceDir?: string; delivery?: boolean; slotContext?: SlotContext }): Promise<BuildResult> {
+ * shown content references (media/) and the site's recorded design pictures are ever published.
+ * SEO step 1 (2026-11-29, seo.ts): a site with `seo` also gets a page per shown work (works/<id>/index.html), 404.html,
+ * robots.txt, _headers and — with indexing "on" — sitemap.xml. `seo` is site.config.json's raw `seo` (absent = "off";
+ * refused for a site without `seo`); `lastmod` maps a work id to its last change (YYYY-MM-DD, e.g. from git), optional. */
+export async function buildSite(o: { repo: string; outDir: string; today: string; site?: ShopSite; provenanceDir?: string; delivery?: boolean; slotContext?: SlotContext; seo?: unknown; lastmod?: Readonly<Record<string, string>> }): Promise<BuildResult> {
   if (o.delivery && !o.provenanceDir) throw new ContentError("CONTENT_DELIVERY_RIGHTS_DIR_MISSING", "provenanceDir");
   const site = o.site ?? BAKERY_SITE;
+  if (!site.seo && o.seo !== undefined) throw new SeoError("SEO_UNSUPPORTED_SITE", "seo");
+  const settings = site.seo ? checkSeoSettings(o.seo, site) : null;
   const content = await loadContent(o.repo, site.profile);
   const existing = await lstat(o.outDir).catch(() => null);
   if (existing && (!existing.isDirectory() || (await readdir(o.outDir)).length > 0)) throw new BuildError("BUILD_OUT_NOT_EMPTY", basename(o.outDir));
@@ -65,7 +72,9 @@ export async function buildSite(o: { repo: string; outDir: string; today: string
   const slots = appliedSlots(spec, photos, await loadGeneratedEntries(o.repo));
   const slotOf = new Map(slots.map((a) => [`/media/${a.file}`, a.slot]));
   const slotFn = slots.length ? (image: string) => slotOf.get(image) : undefined;
-  const page = site.design ? site.render(content, o.today, slotFn, Object.fromEntries(site.design.pictures.map((p) => [p.id, { src: `design/${p.file}`, alt: p.alt }]))) : site.render(content, o.today, slotFn);
+  const plan = site.seo && settings ? planSeo(site, settings, content, photos, o.lastmod ?? {}) : null;
+  const designAssets = site.design ? Object.fromEntries(site.design.pictures.map((p) => [p.id, { src: `design/${p.file}`, alt: p.alt }])) : undefined;
+  const page = plan ? site.render(content, o.today, slotFn, designAssets ?? {}, plan.top) : designAssets ? site.render(content, o.today, slotFn, designAssets) : site.render(content, o.today, slotFn);
   const html = page.html;
   const css = page.css + slotCss(slots, site.spMaxWidth);
   const named = photos.map((p) => p.file);
@@ -76,7 +85,65 @@ export async function buildSite(o: { repo: string; outDir: string; today: string
   for (const f of designFiles) await copyFile(join(site.design!.dir, f), join(o.outDir, "design", f));
   await writeFile(join(o.outDir, "index.html"), html);
   await writeFile(join(o.outDir, "style.css"), css);
-  return { html, css, media: named, photos, provenance, slots, price_report: priceDisplayReport(content), design: designFiles };
+  for (const [rel, text] of Object.entries(plan?.files ?? {})) {
+    await mkdir(dirname(join(o.outDir, rel)), { recursive: true });
+    await writeFile(join(o.outDir, rel), text);
+  }
+  return { html, css, media: named, photos, provenance, slots, price_report: priceDisplayReport(content), design: designFiles, seo: plan && settings ? { settings, pages: plan.pages, files: plan.files } : null };
+}
+
+/**
+ * SEO step 1: the pages of a site that opts in (pure; build.ts writes them). One page per SHOWN work (a hidden or removed
+ * work has none, so its URL answers 404 from the next build); each indexable only with indexing "on" and past the gate.
+ */
+function planSeo(site: ShopSite, settings: SeoSettings, content: Awaited<ReturnType<typeof loadContent>>, photos: readonly PhotoCheck[], lastmod: Readonly<Record<string, string>>): { top: TopSeo; pages: SeoPage[]; files: Record<string, string> } {
+  const seo = site.seo!;
+  const on = settings.indexing === "on";
+  const shopName = content.shop.name;
+  const shown = worksOf(content);
+  const titles = workTitles(shown, shopName);
+  const size = new Map(photos.map((p) => [`/media/${p.file}`, p]));
+  const files: Record<string, string> = {};
+  const pages: SeoPage[] = [];
+  const top = { head: headTags({ settings, description: seo.topDescription, path: "/", indexable: on, data: on ? [localBusiness(seo, content.shop, settings.siteUrl!)].filter((x) => x !== null) : [] }), workHref: workPath };
+  const gates = workGates(shown);
+  const unique: { path: string; title: string; description: string }[] = on ? [{ path: "/", title: seo.topTitle(shopName), description: seo.topDescription }] : [];
+  // #406 review L1: two jobs whose descriptions differ only after the meta description's clip would share one meta
+  // description — the later one (display order) is demoted to noindex instead of stopping the customer's build
+  const metaUsed = new Set(unique.map((u) => u.description));
+  for (const w of shown) {
+    const title = titles.get(w.id)!;
+    const description = workDescription(w, shopName);
+    const gated = gates.get(w.id)!;
+    const clash = on && !gated.thin && metaUsed.has(description);
+    const gate = clash ? { thin: true, reasons: [...gated.reasons, "meta_description_duplicate"] } : gated;
+    const indexable = on && !gate.thin;
+    if (indexable) {
+      metaUsed.add(description);
+      unique.push({ path: workPath(w), title, description });
+    }
+    const head = headTags({ settings, description, path: workPath(w), indexable, data: on ? [breadcrumbs(settings.siteUrl!, w)] : [] });
+    const html = seo.renderWork({
+      shopName,
+      work: w,
+      title,
+      head,
+      photos: w.photos.map((p) => ({ src: p.image, alt: workAlt(w, p), role: p.role, width: size.get(p.image)!.width, height: size.get(p.image)!.height })),
+      service: serviceLink(seo, w.service),
+      related: relatedWorks(shown, w).map((r) => ({ work: r, href: workPath(r) })),
+      workHref: workPath,
+      fictional: seo.fictional,
+    });
+    files[`works/${w.id}/index.html`] = html;
+    pages.push({ path: workPath(w), title, indexable, reasons: on ? gate.reasons : ["indexing_off"], ...(lastmod[w.id] ? { lastmod: lastmod[w.id] } : {}) });
+  }
+  // the hard stop stays as a guard: titles get （2）… and meta descriptions are demoted above, so it should never fire
+  checkUnique(unique);
+  files["404.html"] = seo.renderNotFound({ shopName, head: `<meta name="robots" content="${on ? "noindex" : "noindex, nofollow"}">` });
+  files["robots.txt"] = robotsTxt(settings);
+  files["_headers"] = headersFile(settings);
+  if (on) files["sitemap.xml"] = sitemapXml(settings.siteUrl!, [{ path: "/" }, ...pages.filter((p) => p.indexable).map((p) => ({ path: p.path, ...(p.lastmod ? { lastmod: p.lastmod } : {}) }))]);
+  return { top, pages, files };
 }
 
 /** Writes the generated .pages.yml at the repository root (the CMS configuration, derived from the content model). */

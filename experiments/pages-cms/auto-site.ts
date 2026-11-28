@@ -24,6 +24,7 @@
  */
 import type { Announcement, ShopInfo, ShopProfile, Work, WorkPhoto } from "./content-model";
 import { viewOf, worksOf, type ShopContent } from "./content-model";
+import { workAlt, type SiteSeo, type TopSeo, type WorkPageContext } from "./seo";
 
 export const AUTO_PROFILE: ShopProfile = { fixedName: "架空のカーケア工房 そらいろ", extensions: [], collections: ["works"] };
 
@@ -41,15 +42,18 @@ const ROLE: Record<WorkPhoto["role"], { en: string; ja: string } | null> = { oth
 const AI_NOTE = "AI生成・架空の施工イメージ";
 
 type SlotOf = ((image: string) => string | undefined) | undefined;
+const autoTopTitle = (shopName: string) => `SORAIRO | ${shopName}`;
 
-function img(p: WorkPhoto, slotOf: SlotOf, w: number, h: number): string {
+// SEO step 1 (2026-11-29): the alt text is the shop's own, else built from the job's 車種 / 施工種別 (seo.ts workAlt)
+function img(job: Work, p: WorkPhoto, slotOf: SlotOf, w: number, h: number): string {
   const slot = slotOf?.(p.image);
-  return `<img ${slot ? `data-slot="${e(slot)}" ` : ""}src="${e(p.image)}" alt="${e(p.imageAlt)}" loading="lazy" width="${w}" height="${h}">`;
+  return `<img ${slot ? `data-slot="${e(slot)}" ` : ""}src="${e(p.image)}" alt="${e(workAlt(job, p))}" loading="lazy" width="${w}" height="${h}">`;
 }
-const frame = (p: WorkPhoto, slotOf: SlotOf, cls: string, w: number, h: number) => {
+const roleCaption = (p: Pick<WorkPhoto, "role">) => {
   const r = ROLE[p.role];
-  return `<figure class="frame ${cls}">${img(p, slotOf, w, h)}${r ? `<figcaption class="role"><span class="en">${r.en}</span> <b>${r.ja}</b></figcaption>` : ""}</figure>`;
+  return r ? `<figcaption class="role"><span class="en">${r.en}</span> <b>${r.ja}</b></figcaption>` : "";
 };
+const frame = (job: Work, p: WorkPhoto, slotOf: SlotOf, cls: string, w: number, h: number) => `<figure class="frame ${cls}">${img(job, p, slotOf, w, h)}${roleCaption(p)}</figure>`;
 
 /** A job's photos: the 施工前 / 施工後 pair when it has both, otherwise its first photo large; the rest as thumbnails. */
 function shots(w: Work, slotOf: SlotOf): string {
@@ -57,12 +61,13 @@ function shots(w: Work, slotOf: SlotOf): string {
   const after = w.photos.find((p) => p.role === "after");
   const lead = before && after ? [before, after] : [w.photos[0]!];
   const rest = w.photos.filter((p) => !lead.includes(p));
-  const top = lead.length === 2 ? `<div class="pair">${lead.map((p) => frame(p, slotOf, "half", 400, 300)).join("")}</div>` : frame(lead[0]!, slotOf, "main", 800, 600);
-  return `${top}${rest.length ? `<div class="thumbs">${rest.map((p) => frame(p, slotOf, "thumb", 200, 200)).join("")}</div>` : ""}`;
+  const top = lead.length === 2 ? `<div class="pair">${lead.map((p) => frame(w, p, slotOf, "half", 400, 300)).join("")}</div>` : frame(w, lead[0]!, slotOf, "main", 800, 600);
+  return `${top}${rest.length ? `<div class="thumbs">${rest.map((p) => frame(w, p, slotOf, "thumb", 200, 200)).join("")}</div>` : ""}`;
 }
 
-function job(w: Work, slotOf: SlotOf): string {
-  return `<li class="job" data-q1="item">${shots(w, slotOf)}<div class="meta"><p class="tag">${e(w.service)}</p><h3>${e(w.vehicle)}</h3>${w.description ? `<p class="desc">${e(w.description)}</p>` : ""}</div></li>`;
+/** A job card; with `href` (SEO step 1) it links to the job's own page. */
+function job(w: Work, slotOf: SlotOf, href?: string): string {
+  return `<li class="job" data-q1="item">${shots(w, slotOf)}<div class="meta"><p class="tag">${e(w.service)}</p><h3>${e(w.vehicle)}</h3>${w.description ? `<p class="desc">${e(w.description)}</p>` : ""}${href ? `<a class="more" href="${e(href)}">この施工を詳しく見る <span>→</span></a>` : ""}</div></li>`;
 }
 
 /** The static 表示形式サンプル (fixed design, AI-generated, captioned) — not a work of the shop. */
@@ -87,18 +92,19 @@ function details(shop: ShopInfo, news: Announcement[], today: string): string {
   return `<section class="section details" aria-label="店舗情報">${newsPanel}${hoursPanel}${infoPanel}</section>`;
 }
 
-/** The page (pure). `today` (YYYY-MM-DD) decides which special closures are still ahead; `design` are the static pictures. */
-export function renderAuto(content: ShopContent, today: string, slotOf?: (image: string) => string | undefined, design: DesignAssets = {}): { html: string; css: string } {
+/** The page (pure). `today` (YYYY-MM-DD) decides which special closures are still ahead; `design` are the static pictures.
+ * `seo` (SEO step 1, from the build): the head tags and each job card's link to its own page. */
+export function renderAuto(content: ShopContent, today: string, slotOf?: (image: string) => string | undefined, design: DesignAssets = {}, seo?: TopSeo): { html: string; css: string } {
   const v = viewOf(content);
   const works = worksOf(content);
   const hero = design["hero"];
-  const gallery = works.length ? `<ol class="jobs">${works.map((w) => job(w, slotOf)).join("")}</ol>` : '<p class="empty">施工実績は準備中です。</p>';
+  const gallery = works.length ? `<ol class="jobs">${works.map((w) => job(w, slotOf, seo?.workHref(w))).join("")}</ol>` : '<p class="empty">施工実績は準備中です。</p>';
   const html = `<!doctype html>
 <html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SORAIRO | ${e(v.shop.name)}</title>
+<title>${e(autoTopTitle(v.shop.name))}</title>${seo ? `\n${seo.head}` : ""}
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -112,7 +118,7 @@ export function renderAuto(content: ShopContent, today: string, slotOf?: (image:
 <div class="bar"><div><b>01</b> カーラッピング</div><div><b>02</b> 車両保護フィルム</div><div><b>03</b> 部分ラッピング</div></div>
 <section class="section" id="works" data-q1="section"><div class="section-title"><div><p class="eyebrow">WORKS / 01</p><h2>施工実績</h2></div><p>お店が更新する施工の記録です。</p></div>${gallery}</section>
 ${sample(design)}
-<section class="section service" id="services" data-q1="section"><div class="section-title"><div><p class="eyebrow">SERVICE MENU / 03</p><h2>変える。守る。整える。</h2></div><p>以下は架空店舗のサービス構成例です。実際の提供内容・料金はありません。</p></div><div class="service-list"><div class="service-item"><span>01 / WRAP</span><h3>フルラッピング</h3><p>車体全体の色や質感を変える施工のイメージ。</p></div><div class="service-item"><span>02 / PPF</span><h3>車両保護フィルム</h3><p>ボディ表面を保護する透明フィルムの紹介。</p></div><div class="service-item"><span>03 / DETAIL</span><h3>部分ラッピング</h3><p>ルーフやミラーなど、部分ごとの仕上げを紹介。</p></div></div></section>
+<section class="section service" id="services" data-q1="section"><div class="section-title"><div><p class="eyebrow">SERVICE MENU / 03</p><h2>変える。守る。整える。</h2></div><p>以下は架空店舗のサービス構成例です。実際の提供内容・料金はありません。</p></div><div class="service-list"><div class="service-item" id="service-wrap"><span>01 / WRAP</span><h3>フルラッピング</h3><p>車体全体の色や質感を変える施工のイメージ。</p></div><div class="service-item" id="service-ppf"><span>02 / PPF</span><h3>車両保護フィルム</h3><p>ボディ表面を保護する透明フィルムの紹介。</p></div><div class="service-item" id="service-detail"><span>03 / DETAIL</span><h3>部分ラッピング</h3><p>ルーフやミラーなど、部分ごとの仕上げを紹介。</p></div></div></section>
 ${details(v.shop, v.news, today)}
 </main>
 <footer class="footer" data-q1="section"><span>SORAIRO / ${e(v.shop.name)}<br>DESIGN STUDY BY SECOND ROOT</span>${hero ? `<span>「${AI_NOTE}」の写真は生成した画像素材で、店の写真ではありません。</span>` : ""}<a href="#top">BACK TO TOP ↑</a></footer>
@@ -122,6 +128,85 @@ ${details(v.shop, v.news, today)}
 `;
   return { html, css: CSS };
 }
+
+const NOTICE = '<div class="notice" data-q1="section"><span>提案用デモ（架空の店）/ デザインの写真はAI生成</span><span>SECOND ROOT — CMS DESIGN STUDY</span></div>';
+const subHeader = (shopName: string) =>
+  `<header class="head" data-q1="section"><a class="brand" href="/" aria-label="SORAIRO トップ"><span class="mark">S</span><span><span class="word">SORAIRO</span><span class="sub">${e(shopName)}</span></span></a><nav aria-label="主要メニュー"><a href="/#works">施工実績</a><a href="/#services">サービス</a><a href="/#info" class="link">店舗情報 <span>↗</span></a></nav></header>`;
+const subFooter = (shopName: string) => `<footer class="footer" data-q1="section"><span>SORAIRO / ${e(shopName)}<br>DESIGN STUDY BY SECOND ROOT</span><a href="#top">BACK TO TOP ↑</a></footer>`;
+const subPage = (title: string, head: string, body: string) => `<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${e(title)}</title>
+${head}
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="shell">
+${body}
+</div>
+</body>
+</html>
+`;
+
+/**
+ * SEO step 1 (2026-11-29): one job's own page (/works/<id>/) in the SORAIRO design — the same notice, header, sections and
+ * CSS as the top page. Only the shop's job: its photos (never a design picture), 施工種別, 車種, description; a link to
+ * the matching service section, to other jobs of the same 施工種別, and the inquiry block (this fictional shop says it
+ * takes no inquiries). Photos keep their own shape (no crop): width / height are the checked pixel sizes; #406 review L2:
+ * a very tall photo is capped in height (720px PC / 480px SP) and shown whole inside its frame (object-fit: contain).
+ */
+export function renderAutoWork(c: WorkPageContext): string {
+  const w = c.work;
+  const before = c.photos.find((p) => p.role === "before");
+  const after = c.photos.find((p) => p.role === "after");
+  const lead = before && after ? [before, after] : [c.photos[0]!];
+  const rest = c.photos.filter((p) => !lead.includes(p));
+  const shot = (p: WorkPageContext["photos"][number], first: boolean) =>
+    `<figure class="shot"><img src="${e(p.src)}" alt="${e(p.alt)}" width="${p.width}" height="${p.height}"${first ? "" : ' loading="lazy"'}>${roleCaption(p)}</figure>`;
+  const photos = `<div class="work-photos${lead.length === 2 ? " is-pair" : ""}">${lead.map((p, k) => shot(p, k === 0)).join("")}</div>${rest.length ? `<div class="work-photos more-shots">${rest.map((p) => shot(p, false)).join("")}</div>` : ""}`;
+  const related = c.related.length
+    ? `<section class="section related" data-q1="section" aria-labelledby="related-title"><div class="section-title"><div><p class="eyebrow">RELATED WORKS</p><h2 id="related-title">同じ施工種別の実績</h2></div><p>${e(w.service)}の、ほかの施工の記録です。</p></div><ol class="jobs">${c.related.map((r) => job(r.work, undefined, r.href)).join("")}</ol></section>`
+    : "";
+  const ask = c.fictional ? "<p>架空の店のため、実際のご相談・お問い合わせは受け付けていません。</p>" : "<p>施工のご相談・お見積りは、店舗情報のお問い合わせ先からどうぞ。</p>";
+  const body = `${NOTICE}
+${subHeader(c.shopName)}
+<main id="top">
+<nav class="crumbs" aria-label="パンくずリスト" data-q1="section"><ol><li><a href="/">ホーム</a></li><li><a href="/#works">施工実績</a></li><li aria-current="page">${e(w.vehicle)}</li></ol></nav>
+<article class="section work" data-q1="section"><div class="work-head"><p class="eyebrow">WORKS</p><p class="tag">${e(w.service)}</p><h1>${e(w.vehicle)}</h1></div>${photos}<div class="work-body">${w.description ? `<p class="work-desc">${e(w.description)}</p>` : ""}<p class="work-service"><a href="${e(c.service.href)}">このサービスについて：${e(c.service.label)} <span>→</span></a></p></div></article>
+${related}
+<section class="section ask" data-q1="section" aria-labelledby="ask-title"><p class="eyebrow">CONTACT</p><h2 id="ask-title">施工のご相談</h2>${ask}<a class="cta" href="/#info">店舗情報を見る <span>↘</span></a></section>
+</main>
+${subFooter(c.shopName)}`;
+  return subPage(c.title, c.head, body);
+}
+
+/** The 404 page (Cloudflare Pages serves it for a removed job's URL, with status 404; without one it would serve the top page). */
+export function renderAutoNotFound(c: { shopName: string; head: string }): string {
+  const body = `${NOTICE}
+${subHeader(c.shopName)}
+<main id="top">
+<section class="section ask" data-q1="section" aria-labelledby="nf-title"><p class="eyebrow">404 / NOT FOUND</p><h2 id="nf-title">ページが見つかりません</h2><p>施工実績は公開を終えたか、移動した可能性があります。</p><a class="cta" href="/#works">施工実績の一覧へ <span>↘</span></a></section>
+</main>
+${subFooter(c.shopName)}`;
+  return subPage(`ページが見つかりません｜${c.shopName}`, c.head, body);
+}
+
+/** SEO step 1: the car-care site opts in. Fictional (indexing "on" is refused); its three fixed service sections. */
+export const AUTO_SEO: SiteSeo = {
+  businessType: "AutomotiveBusiness",
+  fictional: true,
+  topDescription: "カーラッピングと車両保護の架空専門店、そらいろ。施工実績・サービス・営業時間のご案内（提案用デモ）。",
+  topTitle: (shopName) => autoTopTitle(shopName),
+  services: [
+    { anchor: "service-detail", label: "部分ラッピング", keywords: ["部分"] },
+    { anchor: "service-ppf", label: "車両保護フィルム", keywords: ["保護", "PPF", "プロテクション"] },
+    { anchor: "service-wrap", label: "フルラッピング", keywords: ["ラッピング", "ラップ"] },
+  ],
+  renderWork: renderAutoWork,
+  renderNotFound: renderAutoNotFound,
+};
 
 /** The shop's own CSS (from the supplied design; content never reaches it). */
 const CSS = `*{box-sizing:border-box}
@@ -213,7 +298,28 @@ a:focus-visible{outline:2px solid #c9ba92;outline-offset:5px}
 .muted{color:#bfc2bf}
 .footer{padding:32px 5%;border-top:1px solid #3c3e3d;color:#a6aaa6;font-size:12px;display:flex;justify-content:space-between;gap:18px}
 .footer a{min-height:44px;display:flex;align-items:center}
+.more{display:inline-flex;align-items:center;gap:10px;min-height:44px;margin-top:6px;font-size:13px;color:#f6f3e9;border-bottom:1px solid #c9ba92;align-self:flex-start}
+.crumbs{padding:0 5%}
+.crumbs ol{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:0 10px;font-size:13px;color:#b5b7b5;border-top:1px solid #3c3e3d}
+.crumbs li{display:flex;align-items:center;min-height:44px;gap:10px;min-width:0}
+.crumbs li+li:before{content:"/";color:#6b6e6b}
+.crumbs a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;color:#f5f3ed}
+.work{padding-top:28px}
+.work-head{margin-bottom:28px}
+.work-head h1{font-size:clamp(30px,3.4vw,52px);line-height:1.25;letter-spacing:-.03em;margin-top:6px}
+.work-photos{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;border-top:1px solid #454745;padding-top:20px}
+.work-photos.is-pair,.work-photos.more-shots{grid-template-columns:repeat(2,minmax(0,1fr))}
+.more-shots{border-top:0;padding-top:2px}
+.shot{position:relative;margin:0;background:#222;min-width:0}
+.shot img{max-height:720px;object-fit:contain}
+.work-body{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:end;padding-top:24px}
+.work-desc{font-size:15px;color:#d8dad7;white-space:pre-line}
+.work-service a{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-size:13px;border-bottom:1px solid #c9ba92}
+.related{border-top:1px solid #3c3e3d}
+.ask{border-top:1px solid #3c3e3d}
+.ask h2{font-size:clamp(26px,3vw,40px);line-height:1.3;margin-top:8px}
+.ask p{color:#bfc2bf;font-size:14px;margin-top:12px}
 @media(min-width:1140px){.intro h1 .nb{white-space:nowrap}}
 @media(max-width:1080px){.jobs{grid-template-columns:repeat(2,minmax(0,1fr))}.details{grid-template-columns:1fr 1fr}}
-@media(max-width:800px){.head{flex-wrap:wrap;padding:18px 5%;gap:12px}.head nav{width:100%;justify-content:space-between;gap:12px;font-size:13px}.head nav .link{padding:0 10px;gap:6px}.notice span:last-child{display:none}.hero{padding-bottom:35px}.hero-grid{grid-template-columns:1fr;min-height:0}.intro{padding:24px 0 28px}.intro h1{font-size:40px;margin:14px 0}.intro .lead{max-width:unset}.hero-art{min-height:0;aspect-ratio:4/3}.hero-code{display:none}.photo-note{left:10px;bottom:10px}.bar div{padding:13px 8px 13px 0;display:block;font-size:12px;line-height:1.5}.bar div+div{padding-left:10px}.bar b{display:block;margin-bottom:5px}.section{padding:48px 5%}.section-title{display:block;margin-bottom:22px}.section-title p{margin-top:12px}.jobs{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 10px}.job{padding-top:10px}.role{padding:3px 6px;gap:4px}.role .en{display:none}.job h3{font-size:15px}.desc{font-size:13px}.study{padding:12px 0}.study img{aspect-ratio:4/3}.study figcaption{padding:5px 7px;gap:5px}.study .ai{position:static;display:block;background:none;padding:6px 2px 4px;font-size:12px;line-height:1.4;color:#c0c3c1}.study-meta{grid-template-columns:1fr;gap:9px;padding-top:14px}.study-meta h3{font-size:21px}.service-item{grid-template-columns:72px 1fr;gap:7px 10px;padding:20px 0}.service-item p{grid-column:2}.service-item h3{font-size:19px}.details{grid-template-columns:1fr;gap:30px}.footer{flex-wrap:wrap;padding:24px 5%}}
+@media(max-width:800px){.head{flex-wrap:wrap;padding:18px 5%;gap:12px}.head nav{width:100%;justify-content:space-between;gap:12px;font-size:13px}.head nav .link{padding:0 10px;gap:6px}.notice span:last-child{display:none}.hero{padding-bottom:35px}.hero-grid{grid-template-columns:1fr;min-height:0}.intro{padding:24px 0 28px}.intro h1{font-size:40px;margin:14px 0}.intro .lead{max-width:unset}.hero-art{min-height:0;aspect-ratio:4/3}.hero-code{display:none}.photo-note{left:10px;bottom:10px}.bar div{padding:13px 8px 13px 0;display:block;font-size:12px;line-height:1.5}.bar div+div{padding-left:10px}.bar b{display:block;margin-bottom:5px}.section{padding:48px 5%}.section-title{display:block;margin-bottom:22px}.section-title p{margin-top:12px}.jobs{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 10px}.job{padding-top:10px}.role{padding:3px 6px;gap:4px}.role .en{display:none}.job h3{font-size:15px}.desc{font-size:13px}.study{padding:12px 0}.study img{aspect-ratio:4/3}.study figcaption{padding:5px 7px;gap:5px}.study .ai{position:static;display:block;background:none;padding:6px 2px 4px;font-size:12px;line-height:1.4;color:#c0c3c1}.study-meta{grid-template-columns:1fr;gap:9px;padding-top:14px}.study-meta h3{font-size:21px}.service-item{grid-template-columns:72px 1fr;gap:7px 10px;padding:20px 0}.service-item p{grid-column:2}.service-item h3{font-size:19px}.details{grid-template-columns:1fr;gap:30px}.footer{flex-wrap:wrap;padding:24px 5%}.work{padding-top:20px}.work-head h1{font-size:30px}.shot img{max-height:480px}.work-body{grid-template-columns:1fr;gap:12px}.work-desc{font-size:14px}}
 `;

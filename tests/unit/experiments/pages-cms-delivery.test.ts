@@ -53,7 +53,8 @@ describe("Issue #380 PR 3: the standalone delivery repository (export)", () => {
     expect(files.filter((f) => f.startsWith("site/"))).toEqual([...SITE_FILES.map((f) => `site/${f}`), ...designFiles].sort());
     for (const f of designFiles) expect(shaOf(join(out, f)), f).toBe(shaOf(join(DESIGN.designDir, f.replace(/^site\/design\/sorairo\//, ""))));
     expect(readFileSync(join(out, ".pages.yml"), "utf8")).toBe(pagesYaml({ extensions: AUTO_SITE.profile.extensions, collections: AUTO_SITE.profile.collections }));
-    expect(JSON.parse(readFileSync(join(out, "site.config.json"), "utf8"))).toEqual({ site: "auto" });
+    // SEO step 1: a site with SEO starts with indexing off (noindex everywhere) until a real customer site is approved
+    expect(JSON.parse(readFileSync(join(out, "site.config.json"), "utf8"))).toEqual({ site: "auto", seo: { indexing: "off" } });
     expect(readFileSync(join(out, ".node-version"), "utf8")).toBe(`${NODE_VERSION}\n`);
     // the sample: fictional content and synthetic PNGs only; the B index may be there, the private rights records not
     expect(files.filter((f) => f.startsWith("media/")).every((f) => f.endsWith(".png"))).toBe(true);

@@ -9,9 +9,9 @@ not depend on Second Root, holds no secrets and uses no model.
 | `content/`, `media/` | the shop's content and photos | the customer, in Pages CMS |
 | `.pages.yml` | the Pages CMS configuration (customer-editable fields only) | nobody: generated; the build refuses a changed one |
 | `site/` | the page code and the content checks (a copy of Second Root's) | nobody: generated |
-| `build.mjs`, `photo-prep.mjs` | the build | nobody |
+| `build.mjs`, `photo-prep.mjs`, `lastmod.mjs` | the build (`lastmod.mjs`: each work's last commit day for the sitemap, from git; none in a shallow clone) | nobody |
 | `migrate-ids.mjs` | one-off: gives entries delivered with a readable id (`job-1`) a UUID id, so Pages CMS can save them (dry run unless `--write`) | Second Root, once |
-| `site.config.json` | which site the page code builds | nobody |
+| `site.config.json` | which site the page code builds; `seo.indexing` `"off"` (every page `noindex, nofollow`, no sitemap — the default until a real shop's site is approved) or `"on"` with `seo.siteUrl` (sitemap, canonical, structured data; refused for a fictional site) | Second Root, on approval |
 | `content/generated-materials.json`, `content/photo-provenance.json` (when present) | records written at delivery | nobody (not in `.pages.yml`) |
 
 ## Cloudflare Pages settings
