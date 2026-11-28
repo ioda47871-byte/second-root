@@ -37,7 +37,7 @@
 | GitHub に保存された画像（アップロード前の圧縮） | **確認（ChatGPT 側の解析、オーナー報告。Claude 側の独立の検証はまだ）** | repo の ZIP（commit 5709a4a6f7f27eda9f8e3f752a0cd302f1dd5249、ZIP の sha256 eacd7952…4d9d）で: `img_4001.webp` 946,834・`img_4002.webp` 946,156・`img_4003.webp` 934,310 バイト（計 2,827,300、元の合成 JPEG は各約 5.2 MB）、どれも 1920×2560 の WebP、EXIF・GPS・XMP なし（RIFF のチャンクは VP8 だけ）。施工実績 79c1a7d9-… は 架空車 タイプ12、写真の区分 before / after / other、visible true、displayOrder 0、施工実績は計 12 件。→ GitHub に保存される時点で、圧縮・WebP への変換・向きの補正・位置情報の削除が行われている（アップロード前にブラウザで処理） |
 | 公開までの所要時間 | **未計測** | 保存の前に待ち受けの計測を始めていない。commit と deployment の時刻からの見積もりもまだ |
 
-技術的な実現性: 上の範囲（既存の施工実績の文章の編集から公開まで）は**実環境で確認済み**。iPhone からの写真つきの新規登録から公開までは、**Sveltia CMS Additions・管理者のアカウントで確認済み**（repo の画像は ChatGPT 側の解析で確認、編集者の権限・HEIC・所要時間は未検証）。約 3.3 MB を超える写真（iPhone で撮ったままの多くの JPEG）の登録は、**hosted の Pages CMS では不可**（413）。
+技術的な実現性: 上の範囲（既存の施工実績の文章の編集から公開まで）は**実環境で確認済み**。iPhone からの写真つきの新規登録から公開までは、**Sveltia CMS Additions・管理者のアカウントで確認済み**（repo の画像は ChatGPT 側の解析で確認・Claude 側は未検証、編集者の権限・HEIC・所要時間は未検証）。約 3.3 MB を超える写真（iPhone で撮ったままの多くの JPEG）の登録は、**hosted の Pages CMS では不可**（413）。
 商用提供の可否: **未判定**（Pages CMS の hosted の商用利用の条件は問い合わせ前。文案は [`pages-cms-hosted-terms.md`](pages-cms-hosted-terms.md) §6、未送信）。
 
 ## 判明した制約（2026-11-28）
