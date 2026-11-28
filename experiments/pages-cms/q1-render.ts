@@ -35,7 +35,7 @@ import { renderPrototype } from "../../lib/design-agent/phase2f/render-prototype
 import { buildSite } from "./build";
 import { loadContent, viewOf, worksOf, type ShopContent } from "./content-model";
 import { Q1_TODAY, writeFixture } from "./fixtures";
-import { CONTROL_PAGE, q1Site, safeOutDir, serveAndMeasure, SLOT_CODES, SLOT_CONTROLS } from "./q1-check";
+import { CONTROL_PAGE, q1Site, safeOutDir, seoPagesToMeasure, serveAndMeasure, SLOT_CODES, SLOT_CONTROLS } from "./q1-check";
 import { SHOP_SITES } from "./shop-site";
 
 /** What the render-helper path reports for one width (codes of its own vocabulary). */
@@ -205,6 +205,18 @@ export async function runQ1Compare(o: { outDir: string; browser: Browser; design
         for (const view of ["pc", "sp"] as const) {
           const direct = [...new Set((await serveAndMeasure(o.browser, dist, name, view, out, built.slots)).map((f) => f.code))].sort();
           rows.push({ fixture: name, viewport: view, render: render[view], direct, facts_truncated: truncated });
+        }
+        // SEO step 1: the work pages and the 404 page, through both paths (their facts: the shop's name and that job's
+        // 車種 / 施工種別; the 404 page only the name)
+        for (const extra of seoPagesToMeasure(built, name)) {
+          const html = await readFile(join(dist, extra.path), "utf8");
+          const job = worksOf(content).find((w) => extra.path === `works/${w.id}/index.html`);
+          const pageFacts = [...new Set([content.shop.name, ...(job ? [job.vehicle, job.service] : [])])];
+          const r = await renderQ1(o.browser, { html, css: built.css }, media, pageFacts, content.shop.name, out, extra.name);
+          for (const view of ["pc", "sp"] as const) {
+            const direct = [...new Set((await serveAndMeasure(o.browser, dist, extra.name, view, out, [], extra.path)).map((f) => f.code))].sort();
+            rows.push({ fixture: extra.name, viewport: view, render: r[view], direct, facts_truncated: 0 });
+          }
         }
       }
     }

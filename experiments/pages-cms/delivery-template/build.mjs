@@ -9,6 +9,8 @@
 //      photos — those keep their exact bytes) into the photo limits, upright, without metadata.
 //   4. The site's page code (site/, a copy of Second Root's experiments/pages-cms, generated — do not edit) builds the
 //      page from the working copy with every content and photo check.
+//      A site with SEO (the car-care site) also gets a page per shown work (works/<id>/), 404.html, robots.txt,
+//      _headers and, only with site.config.json `seo.indexing: "on"`, sitemap.xml. Absent `seo` = "off" (noindex).
 //   5. Only when everything passed does the new page replace dist/. A stopped build leaves dist/ as it was (and on
 //      Cloudflare Pages the last successful deployment stays published).
 //
@@ -17,6 +19,7 @@ import { cp, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promis
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { register } from "tsx/esm/api";
+import { workLastmod } from "./lastmod.mjs";
 import { preparePhotos } from "./photo-prep.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -86,7 +89,9 @@ export async function build({ root = HERE, today = tokyoToday() } = {}) {
   const photos = await preparePhotos({ media: join(repo, "media"), names, protectedShas, limits: m.photos.PHOTO_LIMITS });
   // 4. the page, with every check
   const next = join(work, "dist");
-  const result = await m.build.buildSite({ repo, outDir: next, today, site });
+  // (SEO: site.config.json `seo` — absent means indexing "off"; the site code refuses "on" for a fictional shop)
+  const seo = site.seo ? { ...(config.seo !== undefined ? { seo: config.seo } : {}), lastmod: await workLastmod(root) } : config.seo !== undefined ? { seo: config.seo } : {};
+  const result = await m.build.buildSite({ repo, outDir: next, today, site, ...seo });
   // the Sveltia admin page (its own page: it loads the pinned Sveltia script; the shop's page never links to it)
   if (config.sveltia) {
     await mkdir(join(next, "admin"), { recursive: true });
