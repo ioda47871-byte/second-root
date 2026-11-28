@@ -92,6 +92,9 @@ describe("SEO step 1: a page per shown work, linked from the list", () => {
     expect(read(r.outDir, `works/${autoEntryId("works", "seo-3")}/index.html`)).toContain('href="/#service-detail"');
     // the top page's service sections carry those anchors
     for (const a of ["service-wrap", "service-ppf", "service-detail"]) expect(r.html).toContain(`id="${a}"`);
+    // #406 L2: a very tall photo is capped in height at both widths and shown whole (contain, never cropped)
+    expect(r.css).toContain(".shot img{max-height:720px;object-fit:contain}");
+    expect(r.css).toMatch(/@media\(max-width:800px\)\{[^\n]*\.shot img\{max-height:480px\}/);
   });
 
   it("titles are unique: the same 車種 + 施工種別 twice gets （2）; every page title differs from the top page's", async () => {
@@ -196,6 +199,24 @@ describe("SEO step 1: indexing off (the default, the demo) and on", () => {
     const w = (description: string): Work => ({ id: "a", vehicle: "架空車", service: "部分ラッピング", description, photos: [{ image: "/media/a.png", imageAlt: "", role: "other", imageKind: "customer_cms" }], visible: true, displayOrder: 0 });
     expect(workGates([w("あ".repeat(29))]).get("a")).toEqual({ thin: true, reasons: ["description_short"] });
     expect(workGates([w(`${"あ ".repeat(30)}`)]).get("a")).toEqual({ thin: false, reasons: [] });
+  });
+
+  it("#406 L1: descriptions that differ only after the meta description's clip → the later job is noindex (not in the sitemap, no canonical); the build does not stop", async () => {
+    const repo = await repoOf("seo-works");
+    const common = "同じ書き出しの長い説明です。".repeat(12);
+    editWork(repo, "seo-1", (w) => ({ ...w, description: `${common}一台目の結び。` }));
+    editWork(repo, "seo-4", (w) => ({ ...w, description: `${common}二台目の結び。` }));
+    const r = await build(repo, { seo: ON }, REAL);
+    const page = (key: string) => r.seo!.pages.find((p) => p.path === `/works/${autoEntryId("works", key)}/`)!;
+    expect(page("seo-1")).toMatchObject({ indexable: true, reasons: [] });
+    expect(page("seo-4")).toMatchObject({ indexable: false, reasons: ["meta_description_duplicate"] });
+    const later = read(r.outDir, `works/${autoEntryId("works", "seo-4")}/index.html`);
+    expect(later).toContain('<meta name="robots" content="noindex">');
+    expect(later).not.toMatch(/rel="canonical"|application\/ld\+json/);
+    expect(read(r.outDir, "sitemap.xml")).not.toContain(autoEntryId("works", "seo-4"));
+    // the two pages really share the clipped meta description
+    const meta = (html: string) => /<meta name="description" content="([^"]+)">/.exec(html)![1];
+    expect(meta(later)).toBe(meta(read(r.outDir, `works/${autoEntryId("works", "seo-1")}/index.html`)));
   });
 
   it("duplicate titles or descriptions among indexable pages stop the build", () => {

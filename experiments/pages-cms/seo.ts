@@ -16,7 +16,9 @@
  *             site is fictional, so "on" is refused there).
  *   gate      a work page always renders for visitors; it is indexable only when indexing is on and the work passes
  *             workGates (own description, not a copy of another job's, ≥1 photo with alt text); otherwise noindex and
- *             out of the sitemap. Duplicate titles or descriptions among indexable pages stop the build (SEO_DUPLICATE).
+ *             out of the sitemap. A job whose meta description equals an earlier indexable page's (e.g. two descriptions
+ *             that differ only after the clip) is demoted the same way (meta_description_duplicate); a duplicate that is
+ *             still left among indexable pages stops the build (SEO_DUPLICATE) — a guard that should never fire.
  *   never     hidden works (no page at all), /admin/ (noindex meta + X-Robots-Tag, never robots.txt), the site's AI design
  *             pictures (/design/: X-Robots-Tag noindex), unreferenced media (never published: build.ts).
  */

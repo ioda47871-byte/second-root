@@ -108,12 +108,20 @@ function planSeo(site: ShopSite, settings: SeoSettings, content: Awaited<ReturnT
   const top = { head: headTags({ settings, description: seo.topDescription, path: "/", indexable: on, data: on ? [localBusiness(seo, content.shop, settings.siteUrl!)].filter((x) => x !== null) : [] }), workHref: workPath };
   const gates = workGates(shown);
   const unique: { path: string; title: string; description: string }[] = on ? [{ path: "/", title: seo.topTitle(shopName), description: seo.topDescription }] : [];
+  // #406 review L1: two jobs whose descriptions differ only after the meta description's clip would share one meta
+  // description — the later one (display order) is demoted to noindex instead of stopping the customer's build
+  const metaUsed = new Set(unique.map((u) => u.description));
   for (const w of shown) {
-    const gate = gates.get(w.id)!;
-    const indexable = on && !gate.thin;
     const title = titles.get(w.id)!;
     const description = workDescription(w, shopName);
-    if (indexable) unique.push({ path: workPath(w), title, description });
+    const gated = gates.get(w.id)!;
+    const clash = on && !gated.thin && metaUsed.has(description);
+    const gate = clash ? { thin: true, reasons: [...gated.reasons, "meta_description_duplicate"] } : gated;
+    const indexable = on && !gate.thin;
+    if (indexable) {
+      metaUsed.add(description);
+      unique.push({ path: workPath(w), title, description });
+    }
     const head = headTags({ settings, description, path: workPath(w), indexable, data: on ? [breadcrumbs(settings.siteUrl!, w)] : [] });
     const html = seo.renderWork({
       shopName,
@@ -129,6 +137,7 @@ function planSeo(site: ShopSite, settings: SeoSettings, content: Awaited<ReturnT
     files[`works/${w.id}/index.html`] = html;
     pages.push({ path: workPath(w), title, indexable, reasons: on ? gate.reasons : ["indexing_off"], ...(lastmod[w.id] ? { lastmod: lastmod[w.id] } : {}) });
   }
+  // the hard stop stays as a guard: titles get （2）… and meta descriptions are demoted above, so it should never fire
   checkUnique(unique);
   files["404.html"] = seo.renderNotFound({ shopName, head: `<meta name="robots" content="${on ? "noindex" : "noindex, nofollow"}">` });
   files["robots.txt"] = robotsTxt(settings);
