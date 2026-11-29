@@ -23,6 +23,7 @@
  *             pictures (/design/: X-Robots-Tag noindex), unreferenced media (never published: build.ts).
  */
 import { publicAddress, type ShopInfo, type Work, type WorkPhoto } from "./content-model";
+import type { InquiryLink } from "./inquiry";
 
 export type SeoIndexing = "off" | "on";
 export type SeoSettings = { indexing: SeoIndexing; siteUrl?: string };
@@ -230,10 +231,13 @@ export type WorkPageContext = {
   related: { work: Work; href: string }[];
   workHref: (w: Work) => string;
   fictional: boolean;
+  /** the shop's inquiry links (inquiry.ts; none for a fictional site) */
+  inquiry: InquiryLink[];
 };
 
 /** What the top page gets (page code inserts `head` and links each job card). */
-export type TopSeo = { head: string; workHref: (w: Work) => string };
+/** inquiry: the shop's inquiry links (inquiry.ts; none for a fictional site). */
+export type TopSeo = { head: string; workHref: (w: Work) => string; inquiry: InquiryLink[]; fictional: boolean };
 
 /** One planned page (the build's report). */
 export type SeoPage = { path: string; title: string; indexable: boolean; reasons: string[]; lastmod?: string };

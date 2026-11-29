@@ -122,6 +122,22 @@ content:
           message: "例: 03-1234-5678（数字・ハイフン・括弧。全角の数字も使えます。空なら表示しません）"
         options:
           maxlength: 24
+      - name: "email"
+        label: "問い合わせのメールアドレス"
+        type: "string"
+        pattern:
+          regex: "^([^\\s@<>\"'()\\\\,;:]+@[^\\s@<>\"'()\\\\,;:]+\\.[^\\s@<>\"'()\\\\,;:]+)?$"
+          message: "例: info@example.jp（空なら表示しません）"
+        options:
+          maxlength: 120
+      - name: "lineId"
+        label: "LINE 公式アカウントの ID"
+        type: "string"
+        pattern:
+          regex: "^(@[A-Za-z0-9._-]{2,40})?$"
+          message: "@ から始まる ID（例: @example）。空なら表示しません"
+        options:
+          maxlength: 41
       - name: "hours"
         label: "営業時間（曜日ごと）"
         type: "object"

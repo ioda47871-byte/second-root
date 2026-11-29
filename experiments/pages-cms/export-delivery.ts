@@ -37,6 +37,7 @@ export const SITE_FILES = [
   "content-model.ts",
   "fixtures.ts",
   "image-meta.ts",
+  "inquiry.ts",
   "migrate-ids.ts",
   "pages-config.ts",
   "photo-slots.ts",

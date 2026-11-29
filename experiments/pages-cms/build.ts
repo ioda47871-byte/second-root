@@ -17,6 +17,7 @@ import { appliedSlots, checkPhotoSlots, loadPhotoSlots, slotCss, type AppliedSlo
 import { checkPhotos, loadDesignMaterials, loadGeneratedEntries, photoProvenance, type PhotoCheck, type PhotoProvenance } from "./photos";
 import { priceDisplayReport, type PriceReport } from "./price-display";
 import { checkAnalytics, withBeacon } from "./analytics";
+import { inquiryLinks } from "./inquiry";
 import { breadcrumbs, checkSeoSettings, checkUnique, headersFile, headTags, localBusiness, relatedWorks, robotsTxt, SeoError, serviceLink, sitemapXml, workAlt, workDescription, workGates, workPath, workTitles, type SeoPage, type SeoSettings, type TopSeo } from "./seo";
 import { BAKERY_SITE, type ShopSite } from "./shop-site";
 
@@ -110,7 +111,8 @@ function planSeo(site: ShopSite, settings: SeoSettings, content: Awaited<ReturnT
   const size = new Map(photos.map((p) => [`/media/${p.file}`, p]));
   const files: Record<string, string> = {};
   const pages: SeoPage[] = [];
-  const top = { head: headTags({ settings, description: seo.topDescription, path: "/", indexable: on, data: on ? [localBusiness(seo, content.shop, settings.siteUrl!)].filter((x) => x !== null) : [] }), workHref: workPath };
+  const inquiry = inquiryLinks(content.shop, seo.fictional);
+  const top = { inquiry, fictional: seo.fictional, head: headTags({ settings, description: seo.topDescription, path: "/", indexable: on, data: on ? [localBusiness(seo, content.shop, settings.siteUrl!)].filter((x) => x !== null) : [] }), workHref: workPath };
   const gates = workGates(shown);
   const unique: { path: string; title: string; description: string }[] = on ? [{ path: "/", title: seo.topTitle(shopName), description: seo.topDescription }] : [];
   // #406 review L1: two jobs whose descriptions differ only after the meta description's clip would share one meta
@@ -138,6 +140,7 @@ function planSeo(site: ShopSite, settings: SeoSettings, content: Awaited<ReturnT
       related: relatedWorks(shown, w).map((r) => ({ work: r, href: workPath(r) })),
       workHref: workPath,
       fictional: seo.fictional,
+      inquiry,
     });
     files[`works/${w.id}/index.html`] = html;
     pages.push({ path: workPath(w), title, indexable, reasons: on ? gate.reasons : ["indexing_off"], ...(lastmod[w.id] ? { lastmod: lastmod[w.id] } : {}) });
