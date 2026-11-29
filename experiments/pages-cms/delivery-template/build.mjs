@@ -64,7 +64,7 @@ export async function build({ root = HERE, today = tokyoToday() } = {}) {
   const site = m.shopSite.SHOP_SITES.find((s) => s.id === config.site);
   if (!site) throw new TemplateBuildError("SITE_UNKNOWN", String(config.site));
   // 1. the CMS configuration is fixed (each one that exists; at least one)
-  const schema = { extensions: site.profile.extensions, ...(site.profile.collections ? { collections: site.profile.collections } : {}) };
+  const schema = m.pagesConfig.cmsSchema(site.profile);
   const pagesYml = await readFile(join(root, ".pages.yml"), "utf8").catch(() => null);
   if (pagesYml !== null && pagesYml !== m.pagesConfig.pagesYaml(schema)) throw new TemplateBuildError("PAGES_YML_CHANGED", ".pages.yml");
   const adminYml = await readFile(join(root, "admin", "config.yml"), "utf8").catch(() => null);

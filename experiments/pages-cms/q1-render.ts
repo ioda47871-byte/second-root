@@ -33,7 +33,7 @@ import { join } from "node:path";
 import { chromium, type Browser } from "playwright";
 import { renderPrototype } from "../../lib/design-agent/phase2f/render-prototype";
 import { buildSite } from "./build";
-import { loadContent, viewOf, worksOf, type ShopContent } from "./content-model";
+import { loadContent, publicAddress, viewOf, worksOf, type ShopContent } from "./content-model";
 import { Q1_TODAY, writeFixture } from "./fixtures";
 import { CONTROL_PAGE, q1Site, safeOutDir, seoPagesToMeasure, serveAndMeasure, SLOT_CODES, SLOT_CONTROLS } from "./q1-check";
 import { SHOP_SITES } from "./shop-site";
@@ -160,7 +160,7 @@ export function factsOf(content: ShopContent): { facts: string[]; truncated: num
   const items = v.sections.flatMap((s) => s.items);
   // Issue #380: then the shown works' 車種 and 施工種別 (none for a menu-only shop, so its facts are as before)
   const works = worksOf(content).flatMap((w) => [w.vehicle, w.service]);
-  const all = [...new Set([v.shop.name, v.shop.address, v.shop.phone, ...items.flatMap((m) => [m.name, m.priceDisplay, ...(m.sizes ?? []).flatMap((s) => [s.label, s.priceDisplay])]), ...works].filter(Boolean))];
+  const all = [...new Set([v.shop.name, publicAddress(v.shop), v.shop.phone, ...items.flatMap((m) => [m.name, m.priceDisplay, ...(m.sizes ?? []).flatMap((s) => [s.label, s.priceDisplay])]), ...works].filter(Boolean))];
   return { facts: all.slice(0, FACTS_MAX), truncated: Math.max(0, all.length - FACTS_MAX) };
 }
 

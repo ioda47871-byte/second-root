@@ -9,7 +9,7 @@ import { addressOk, ContentError, loadContent, PHONE_MAX, phoneOk, viewOf } from
 import { fictionalRights, PHOTO_VARIETY, provenanceDirOf, Q1_TODAY, q1Fixtures, solidPng, writeFixture } from "@/experiments/pages-cms/fixtures";
 import { Provenance, PROVENANCE_INDEX, PROVENANCE_ROLES, ProvenanceB } from "@/experiments/pages-cms/provenance";
 import { imageMeta } from "@/experiments/pages-cms/image-meta";
-import { checkPagesConfig, PHOTO_HINT, pagesConfig, pagesYaml, toYaml } from "@/experiments/pages-cms/pages-config";
+import { checkPagesConfig, cmsSchema, PHOTO_HINT, pagesConfig, pagesYaml, toYaml } from "@/experiments/pages-cms/pages-config";
 import { checkPhoto, GENERATED_RECORD, loadGeneratedRecord, PHOTO_LIMITS } from "@/experiments/pages-cms/photos";
 import { classifyPrice, priceAmounts, priceDisplayReport } from "@/experiments/pages-cms/price-display";
 import { safeOutDir } from "@/experiments/pages-cms/q1-check";
@@ -656,7 +656,7 @@ describe("DEV-303 Pages CMS (4): photos — header-only size limits, generated v
     // a broken record stops the build; the record is nowhere in the CMS configuration
     writeFileSync(join(repo, GENERATED_RECORD), "{}");
     await expect(buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY })).rejects.toMatchObject({ code: "CONTENT_INVALID" });
-    for (const site of SHOP_SITES) expect(pagesYaml({ extensions: site.profile.extensions, collections: site.profile.collections })).not.toMatch(/generated-materials/);
+    for (const site of SHOP_SITES) expect(pagesYaml(cmsSchema(site.profile))).not.toMatch(/generated-materials/);
   });
 
   it("#365 re-review: only a missing record means none; any other read error stops; a shop that received generated materials must have it", async () => {
@@ -750,7 +750,7 @@ describe("DEV-364 PR 2a: photo provenance A (generated) / B (shop_provided, righ
     expect(secondRoot.provenance.find((p) => p.class === "B")!.record).toMatchObject({ class: "B", provided_by: "店主", permission: { confirmed_at: "2026-11-26", confirmed_by: "Second Root 担当" } });
     expect(secondRoot.provenance.some((p) => p.class === "C")).toBe(false);
     // the index and the private records are nowhere in the CMS configuration
-    for (const site of SHOP_SITES) expect(pagesYaml({ extensions: site.profile.extensions, collections: site.profile.collections })).not.toMatch(/photo-provenance|provenance/);
+    for (const site of SHOP_SITES) expect(pagesYaml(cmsSchema(site.profile))).not.toMatch(/photo-provenance|provenance/);
   });
 
   it("an A record names the material and its approval when the handover says so", async () => {

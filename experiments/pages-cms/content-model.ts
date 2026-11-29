@@ -174,6 +174,9 @@ export const ShopInfo = z.strictObject({
     .transform((v) => v.trim())
     .refine(addressOk, "address_invalid")
     .default(""),
+  /** Owner 2026-11-29: false keeps the address off the site entirely (page, structured data). Absent = shown (as before),
+   * so existing shop files and outputs are unchanged. */
+  addressPublic: z.boolean().optional(),
   phone: Line(PHONE_MAX)
     .transform(normalizePhone)
     .refine(phoneOk, "phone_invalid")
@@ -310,7 +313,11 @@ async function readJson<T>(file: string, schema: z.ZodType<T>): Promise<T> {
  */
 export const SHOP_COLLECTIONS = ["menu", "works"] as const;
 export type ShopCollection = (typeof SHOP_COLLECTIONS)[number];
-export type ShopProfile = { fixedName: string; extensions: readonly TradeExtension[]; generatedDelivered?: boolean; collections?: readonly ShopCollection[] };
+/** addressPrivacy (owner 2026-11-29): the shop's CMS shows the 「住所をサイトに表示する」 switch (shop.addressPublic). */
+export type ShopProfile = { fixedName: string; extensions: readonly TradeExtension[]; generatedDelivered?: boolean; collections?: readonly ShopCollection[]; addressPrivacy?: boolean };
+
+/** The address the page may show: empty when the shop keeps it private. Page code and structured data use only this. */
+export const publicAddress = (shop: { address: string; addressPublic?: boolean | undefined }) => (shop.addressPublic === false ? "" : shop.address);
 export const collectionsOf = (p?: ShopProfile): readonly ShopCollection[] => p?.collections ?? ["menu"];
 
 /**
