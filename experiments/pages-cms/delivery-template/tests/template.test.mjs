@@ -25,7 +25,9 @@ const { build, explain } = await import(pathToFileURL(join(ROOT, "build.mjs")).h
 const site = (name) => import(pathToFileURL(join(ROOT, "site", name)).href);
 const { cmsSchema, pagesConfig, pagesYaml } = await site("pages-config.ts");
 const { SHOP_SITES } = await site("shop-site.ts");
-const { writeFixture, q1Fixtures } = await site("fixtures.ts");
+const { writeFixture, q1Fixtures, entryId } = await site("fixtures.ts");
+// trade generalisation step 1: fixture menu ids are UUIDs (entryId); the file name is the id
+const M = (key) => entryId("menu", key);
 const { PHOTO_LIMITS } = await site("photos.ts");
 
 const temps = [];
@@ -199,7 +201,7 @@ test("reference and string lists (the bakery's page code): a category reference 
   await rm(join(dir, "admin"), { recursive: true, force: true });
   await writeFile(join(dir, ".pages.yml"), pagesYaml({ extensions: bakery.profile.extensions }));
   await saveAllAsPagesCms(dir);
-  const item = join(dir, "content", "menu", "item-1.json");
+  const item = join(dir, "content", "menu", `${M("item-1")}.json`);
   const saved = await readJson(item);
   assert.equal(typeof saved.category, "string");
   assert.ok(Array.isArray(saved.allergens));

@@ -76,11 +76,19 @@ describe("the Pages CMS save reproduction over every fixture entry", () => {
     for (const e of out.filter((x) => x.collection === "works" || x.collection === "news")) expect(isUuid(e.entry.id), `${e.fixture} ${e.collection}`).toBe(true);
   });
 
-  it("the bakery and the café still carry the same latent issue (readable ids) plus an imageKind outside the select's options — recorded, NOT changed here (their output is pinned; Lead's decision)", () => {
+  it("trade generalisation step 1: every bakery and café fixture entry (categories, menu, news, shop) saves unchanged in Pages CMS — the latent issues are gone (UUID ids, imageKind's three options)", () => {
     for (const site of SHOP_SITES.filter((s) => s.id !== "auto")) {
       const { out, media } = entries(site);
-      const kinds = new Set(out.flatMap((e) => cmsSaveIssues(e.fields, e.entry, media).map((i) => `${e.collection} ${i.path} ${i.message}${i.hidden ? " (hidden)" : ""}`)));
-      expect([...kinds].sort(), site.id).toEqual(["categories id Invalid UUID format (hidden)", "menu id Invalid UUID format (hidden)", "menu imageKind Invalid option", "news id Invalid UUID format (hidden)"]);
+      expect(out.length, site.id).toBeGreaterThan(100);
+      const issues = out.flatMap((e) => cmsSaveIssues(e.fields, e.entry, media).map((i) => `${e.fixture} ${e.collection} ${i.path} ${i.message}${i.hidden ? " (hidden)" : ""}`));
+      expect(issues, site.id).toEqual([]);
+      for (const e of out.filter((x) => x.collection !== "shop")) expect(isUuid(e.entry.id), `${site.id} ${e.fixture} ${e.collection}`).toBe(true);
+      // every imageKind the fixtures use is one of the select's options
+      const menuFields = configOf(site).content.find((c) => c.name === "menu")!.fields as unknown as { name: string; options?: { values?: { name: string }[] } }[];
+      const options = menuFields.find((f) => f.name === "imageKind")!.options!.values!.map((v) => v.name);
+      const kinds = new Set(out.filter((e) => e.collection === "menu").map((e) => e.entry.imageKind as string));
+      expect(kinds.has("customer_cms") && kinds.has("generated"), site.id).toBe(true);
+      for (const k of kinds) expect(options, `${site.id} ${k}`).toContain(k);
     }
   });
 });

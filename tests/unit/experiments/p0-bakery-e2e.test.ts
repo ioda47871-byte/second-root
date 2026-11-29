@@ -7,7 +7,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildSite } from "@/experiments/pages-cms/build";
 import { readPackage } from "@/lib/demo-version-package/package";
 import { DeliveryError, writeDelivery } from "@/experiments/pages-cms/delivery";
-import { boxFor, fictionalRights, Q1_TODAY, solidPng, writeFixture } from "@/experiments/pages-cms/fixtures";
+import { entryId, boxFor, fictionalRights, Q1_TODAY, solidPng, writeFixture } from "@/experiments/pages-cms/fixtures";
+// trade generalisation step 1: fixture menu ids are UUIDs (entryId); the file name is the id
+const M = (key: string) => entryId("menu", key);
 import { runQ1OnRepo } from "@/experiments/pages-cms/q1-check";
 import { BAKERY_SITE } from "@/experiments/pages-cms/shop-site";
 import { stageForGates } from "@/experiments/pages-cms/stage-for-gates";
@@ -293,10 +295,10 @@ describe("DEV-364 P0: the fictional bakery end to end (temp only; mock owner dec
     step("8", "photo-included second review page + second approval (gate)", "mock", "approved", "the review and approval are mocks; the gate recomputed every SHA-256 and the composition rule");
 
     // 9. Pages CMS update (local: a product's name and price, a customer's photo C), rebuilt, and Q1 on that repository
-    const itemFile = join(repo, "content", "menu", "item-1.json");
+    const itemFile = join(repo, "content", "menu", `${M("item-1")}.json`);
     write(itemFile, bytesOf({ ...(JSON.parse(readFileSync(itemFile, "utf8")) as object), name: "季節の木の実のカンパーニュ（更新）", priceDisplay: "520円（税込）" }));
     write(join(repo, "media", "owner-photo.png"), solidPng(800, 600, [90, 120, 100]));
-    const item2File = join(repo, "content", "menu", "item-2.json");
+    const item2File = join(repo, "content", "menu", `${M("item-2")}.json`);
     write(item2File, bytesOf({ ...(JSON.parse(readFileSync(item2File, "utf8")) as object), image: "/media/owner-photo.png", imageKind: "customer_cms" }));
     const after = await buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY });
     expect(after.html).toContain("季節の木の実のカンパーニュ（更新）");
@@ -508,7 +510,7 @@ describe("DEV-364 P0: the fictional bakery end to end (temp only; mock owner dec
     expect(await code(deliver({ materials: ok }))).toBe("ok");
     const record = JSON.parse(readFileSync(join(repo, "content", "generated-materials.json"), "utf8")) as { files: { file: string; material_id?: string }[] };
     expect(record.files.map((f) => [f.file, f.material_id])).toEqual([["photo-1.png", "crust-texture"], ["photo-3.png", "flour-board"]]);
-    const item2 = join(repo, "content", "menu", "item-2.json");
+    const item2 = join(repo, "content", "menu", `${M("item-2")}.json`);
     writeFileSync(item2, bytesOf({ ...(JSON.parse(readFileSync(item2, "utf8")) as object), imageKind: "customer_cms" }));
     expect(await buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY }).then(() => "ok", (e: { code?: string }) => e.code ?? String(e))).toBe("CONTENT_GENERATED_AS_SHOP");
     writeFileSync(item2, bytesOf({ ...(JSON.parse(readFileSync(item2, "utf8")) as object), imageKind: "generated" }));
