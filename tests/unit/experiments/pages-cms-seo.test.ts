@@ -160,7 +160,7 @@ describe("SEO step 1: indexing off (the default, the demo) and on", () => {
       expect(read(r.outDir, "robots.txt")).toBe("User-agent: *\nAllow: /\n");
       expect(read(r.outDir, "robots.txt")).not.toMatch(/Disallow|Sitemap/);
       // + the shop pages' CSP on every path, detached on /admin/ (its own <meta> CSP) except frame-ancestors
-      expect(read(r.outDir, "_headers")).toBe("/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'\n  X-Robots-Tag: noindex, nofollow\n/admin/*\n  ! Content-Security-Policy\n/admin/*\n  Content-Security-Policy: frame-ancestors 'none'\n");
+      expect(read(r.outDir, "_headers")).toBe("/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'\n  X-Robots-Tag: noindex, nofollow\n/admin/\n  ! Content-Security-Policy\n/admin/*\n  ! Content-Security-Policy\n/admin/\n  Content-Security-Policy: frame-ancestors 'none'\n/admin/:file\n  Content-Security-Policy: frame-ancestors 'none'\n");
       expect(existsSync(join(r.outDir, "sitemap.xml"))).toBe(false);
       expect(r.seo!.pages.every((p) => !p.indexable && p.reasons.includes("indexing_off"))).toBe(true);
       // the demo's top page keeps no absolute URL (the fictional page links nowhere outside)
@@ -174,7 +174,7 @@ describe("SEO step 1: indexing off (the default, the demo) and on", () => {
     const r = await build(repo, { seo: { indexing: "on", siteUrl: "https://shop.example/" }, lastmod }, REAL);
     expect(r.seo!.settings).toEqual(ON);
     expect(read(r.outDir, "robots.txt")).toBe("User-agent: *\nAllow: /\n\nSitemap: https://shop.example/sitemap.xml\n");
-    expect(read(r.outDir, "_headers")).toBe("/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'\n/admin/*\n  ! Content-Security-Policy\n  X-Robots-Tag: noindex, nofollow\n/admin/*\n  Content-Security-Policy: frame-ancestors 'none'\n/design/*\n  X-Robots-Tag: noindex\n");
+    expect(read(r.outDir, "_headers")).toBe("/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'\n/admin/\n  ! Content-Security-Policy\n/admin/*\n  ! Content-Security-Policy\n/admin/\n  Content-Security-Policy: frame-ancestors 'none'\n  X-Robots-Tag: noindex, nofollow\n/admin/:file\n  Content-Security-Policy: frame-ancestors 'none'\n  X-Robots-Tag: noindex, nofollow\n/design/*\n  X-Robots-Tag: noindex\n");
     const sitemap = read(r.outDir, "sitemap.xml");
     const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
     const indexable = r.seo!.pages.filter((p) => p.indexable);

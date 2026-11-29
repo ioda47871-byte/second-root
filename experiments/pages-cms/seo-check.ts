@@ -25,8 +25,8 @@
  */
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, posix, resolve } from "node:path";
-import { ANALYTICS_CSP, BEACON_SRC } from "./analytics";
-import { ADMIN_HEADER_CSP } from "./csp";
+import { BEACON_SRC } from "./analytics";
+import { ADMIN_HEADER_CSP, shopCsp } from "./csp";
 import { LINE_HREF, MAILTO_HREF, TEL_HREF } from "./inquiry";
 import type { SeoSettings } from "./seo";
 
@@ -93,6 +93,8 @@ export async function checkDist(o: SeoCheckInput): Promise<SeoFinding[]> {
   for (const p of pages) {
     if (/<style[\s>]|\sstyle="/i.test(p.html)) add("SEO_INLINE_STYLE", p.file, `頁に直接書いたスタイル（style 属性・<style>）があります（${p.file}）。CSP（style-src 'self'）で止まるので、style.css に移してください。`);
     for (const m of p.html.matchAll(/<script\b([^>]*)>/gi)) if (!/\ssrc="/i.test(m[1]!) && !/type="application\/ld\+json"/i.test(m[1]!)) add("SEO_INLINE_SCRIPT", p.file, `頁に直接書いたスクリプトがあります（${p.file}）。CSP で止まります。`);
+    // review #417 L3: inline event handlers (onclick="…" and the like) are scripts too
+    if (/<[a-z][^>]*\son[a-z]+\s*=/i.test(p.html)) add("SEO_INLINE_HANDLER", p.file, `頁に直接書いたイベント処理（onclick などの属性）があります（${p.file}）。CSP で止まります。`);
     if (/<iframe[\s>]/i.test(p.html)) add("SEO_CSP_FRAME", p.file, `埋め込み（iframe）があります（${p.file}）。地図などの埋め込みは CSP の frame-src の許可が要ります（csp.ts の MAPS_EMBED_CSP）。`);
   }
   for (const p of pages) if (!p.title) add("SEO_TITLE_MISSING", p.file, `頁の題名（title）がありません（${p.file}）。`);
@@ -258,11 +260,13 @@ export function parseHeaders(text: string): HeaderRule[] {
  * assumption, unverified on Pages), `:name` one path segment; absolute-URL patterns are not used by our files.
  * Header names in lower case.
  */
-export function headersFor(rules: readonly HeaderRule[], path: string): Record<string, string> {
+export function headersFor(rules: readonly HeaderRule[], path: string, o: { splatMatchesEmpty?: boolean } = {}): Record<string, string> {
   const out: Record<string, string> = {};
+  // (review #417 H: `splatMatchesEmpty: false` reads `*` as one or more characters — the other possible reading)
+  const splat = o.splatMatchesEmpty === false ? ".+" : ".*";
   for (const r of rules) {
     if (!r.pattern.startsWith("/")) continue;
-    const re = new RegExp(`^${r.pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/:[A-Za-z]\w*/g, "[^/]+")}$`);
+    const re = new RegExp(`^${r.pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, splat).replace(/:[A-Za-z]\w*/g, "[^/]+")}$`);
     if (!re.test(path)) continue;
     for (const h of r.headers) {
       const k = h.name.toLowerCase();
@@ -276,16 +280,20 @@ export function headersFor(rules: readonly HeaderRule[], path: string): Record<s
 /** What is wrong with the shop pages' CSP (empty: fine). `beacon`: a page carries the Web Analytics beacon. */
 export function cspProblems(csp: string, beacon: boolean): string[] {
   if (!csp) return ["店の頁に Content-Security-Policy がありません（_headers の「/*」）。"];
-  const d = new Map(csp.split(";").map((x) => x.trim()).filter(Boolean).map((x) => { const [k, ...v] = x.split(/\s+/); return [k!.toLowerCase(), v] as const; }));
+  const parse = (policy: string) => policy.split(";").map((x) => x.trim()).filter(Boolean).map((x) => { const [k, ...v] = x.split(/\s+/); return [k!.toLowerCase(), v.join(" ")] as const; });
+  const actual = parse(csp);
   const out: string[] = [];
-  const want = (k: string, v: string) => (d.get(k)?.join(" ") === v ? null : `CSP の ${k} は「${v}」にしてください（今は「${d.get(k)?.join(" ") ?? "なし"}」）。`);
-  for (const [k, v] of [["default-src", "'none'"], ["style-src", "'self'"], ["img-src", "'self'"], ["base-uri", "'self'"], ["form-action", "'self'"], ["object-src", "'none'"], ["frame-ancestors", "'none'"]] as const) {
-    const m = want(k, v);
-    if (m) out.push(m);
+  // review #417 L2: a directive named twice — browsers enforce the first and ignore the rest
+  const seen = new Set<string>();
+  for (const [k] of actual) {
+    if (seen.has(k)) out.push(`CSP に ${k} が 2 回あります（ブラウザは最初の 1 つだけを使います）。`);
+    seen.add(k);
   }
-  const scripts = beacon ? ANALYTICS_CSP["script-src"].join(" ") : "'none'";
-  const connect = beacon ? ANALYTICS_CSP["connect-src"].join(" ") : "'none'";
-  for (const m of [want("script-src", scripts), want("connect-src", connect)]) if (m) out.push(m);
+  // review #417 L1: every directive exactly as the site's features need (csp.ts), nothing missing, nothing extra
+  const expected = new Map(parse(shopCsp({ analytics: beacon })));
+  const got = new Map([...actual].reverse());
+  for (const [k, v] of expected) if (got.get(k) !== v) out.push(`CSP の ${k} は「${v}」にしてください（今は「${got.get(k) ?? "なし"}」）。`);
+  for (const k of got.keys()) if (!expected.has(k)) out.push(`CSP に要らない指定 ${k} があります（「${got.get(k)}」）。`);
   if (/'unsafe-inline'|'unsafe-eval'|'unsafe-hashes'|(^|\s)\*(\s|;|$)/.test(csp)) out.push("CSP に 'unsafe-inline'・'unsafe-eval'・* などの緩い許可があります。");
   return out;
 }

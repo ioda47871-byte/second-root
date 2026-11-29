@@ -60,7 +60,13 @@ describe("the shop pages' CSP: exactly what the site's features need", () => {
         const rules = parseHeaders(headersFile(indexing === "on" ? { indexing, siteUrl: "https://shop.example" } : { indexing }, shopCsp({ analytics })));
         const label = `${indexing}/${analytics}`;
         for (const path of ["/", "/works/abc/", "/404.html", "/style.css", "/media/a.png", "/design/b.jpg", "/robots.txt"]) expect(headersFor(rules, path)["content-security-policy"], `${label} ${path}`).toBe(analytics ? WITH_ANALYTICS : BASE);
-        for (const path of ["/admin/", "/admin/index.html", "/admin/config.yml"]) expect(headersFor(rules, path)["content-security-policy"], `${label} ${path}`).toBe(ADMIN_HEADER_CSP);
+        // review #417 H: the same whether `*` matches nothing (as we read it) or only something (the other reading)
+        for (const splatMatchesEmpty of [true, false])
+          for (const path of ["/admin/", "/admin/index.html", "/admin/config.yml"]) {
+            const h = headersFor(rules, path, { splatMatchesEmpty });
+            expect(h["content-security-policy"], `${label} ${path} ${splatMatchesEmpty}`).toBe(ADMIN_HEADER_CSP);
+            expect(h["x-robots-tag"], `${label} ${path} ${splatMatchesEmpty}`).toBe("noindex, nofollow");
+          }
         const robots = (p: string) => headersFor(rules, p)["x-robots-tag"];
         if (indexing === "off") for (const p of ["/", "/works/abc/", "/design/b.jpg", "/admin/"]) expect(robots(p), `${label} ${p}`).toBe("noindex, nofollow");
         else {
@@ -111,8 +117,19 @@ describe("the checker validates the CSP", () => {
     expect(await checked("off", (d) => edit(d, "_headers", (s) => s.replace("script-src 'none'", "script-src https://static.cloudflareinsights.com/beacon.min.js")))).toEqual(["SEO_CSP"]);
     expect(await checked("off", (d) => edit(d, "_headers", (s) => s.replace("script-src https://static.cloudflareinsights.com/beacon.min.js", "script-src 'none'")), true)).toEqual(["SEO_CSP"]);
     // the shop policy left on /admin/ (it would break Sveltia), or the admin rule missing
-    expect(await checked("off", (d) => edit(d, "_headers", (s) => s.replace("  ! Content-Security-Policy\n", "")))).toEqual(["SEO_CSP_ADMIN"]);
-    expect(await checked("off", (d) => edit(d, "_headers", (s) => s.replace("/admin/*\n  Content-Security-Policy: frame-ancestors 'none'\n", "")))).toEqual(["SEO_CSP_ADMIN"]);
+    expect(await checked("off", (d) => edit(d, "_headers", (s) => s.split("  ! Content-Security-Policy\n").join("")))).toEqual(["SEO_CSP_ADMIN"]);
+    expect(await checked("off", (d) => edit(d, "_headers", (s) => s.replace("/admin/\n  Content-Security-Policy: frame-ancestors 'none'\n", "")))).toEqual(["SEO_CSP_ADMIN"]);
+    // review #417 L1: every directive exactly — an extra directive, a changed font-src
+    expect(await checked("off", (d) => edit(d, "_headers", (s) => s.replace("frame-ancestors 'none'\n  X-Robots", "frame-ancestors 'none'; frame-src https://www.google.com/maps/embed/\n  X-Robots")))).toEqual(["SEO_CSP"]);
+    expect(await checked("off", (d) => edit(d, "_headers", (s) => s.replace("font-src 'self'", "font-src 'self' https://fonts.example")))).toEqual(["SEO_CSP"]);
+    // review #417 L2: a directive named twice (the browser keeps the first: here a loose one)
+    expect(await checked("off", (d) => edit(d, "_headers", (s) => s.replace("default-src 'none'; ", "img-src https:; default-src 'none'; ")))).toEqual(["SEO_CSP"]);
+    expect(cspProblems(`${BASE}; style-src 'self'`, false)).toEqual(["CSP に style-src が 2 回あります（ブラウザは最初の 1 つだけを使います）。"]);
+    expect(cspProblems(`img-src https:; ${BASE}`, false)).toEqual(["CSP に img-src が 2 回あります（ブラウザは最初の 1 つだけを使います）。", "CSP の img-src は「'self'」にしてください（今は「https:」）。"]);
+    expect(cspProblems(`${BASE}; frame-src https://www.google.com/maps/embed/`, false)).toEqual(["CSP に要らない指定 frame-src があります（「https://www.google.com/maps/embed/」）。"]);
+    expect(cspProblems(BASE, false)).toEqual([]);
+    // review #417 L3: an inline event handler
+    expect(await checked("off", (d) => edit(d, firstWork(d), (s) => s.replace('<a href="/#works">施工実績</a>', '<a href="/#works" onclick="x()">施工実績</a>')))).toEqual(["SEO_INLINE_HANDLER"]);
     expect(await checked("off", (d) => edit(d, firstWork(d), (s) => s.replace('<div class="shots-row', '<div style="color:red" class="shots-row')))).toEqual(["SEO_INLINE_STYLE"]);
     expect(await checked("off", (d) => edit(d, "index.html", (s) => s.replace("</head>", "<style>p{}</style></head>")))).toEqual(["SEO_INLINE_STYLE"]);
     expect(await checked("off", (d) => edit(d, "index.html", (s) => s.replace("</body>", "<script>1</script></body>")))).toEqual(["SEO_INLINE_SCRIPT"]);
@@ -130,6 +147,8 @@ describe("Chromium loads every page under its policy: zero CSP violations", () =
       ["on", await build(REAL, { seo: { indexing: "on", siteUrl: "https://shop.example" } }), false],
     ] as const) {
       if (label === "on") expect(readFileSync(join(b.outDir, "index.html"), "utf8")).toContain('<script type="application/ld+json">');
+      // the non-fictional builds carry the inquiry links (phone, LINE, email: plain links, no inline style)
+      if (label !== "off") for (const kind of ["tel:+81", "https://line.me/R/ti/p/%40", "mailto:"]) expect(readFileSync(join(b.outDir, "index.html"), "utf8"), `${label} ${kind}`).toContain(`<a class="contact-link" href="${kind}`);
       const out = tmp();
       const pages = [{ name: "top", path: "index.html" }, ...seoPagesToMeasure(b, label)];
       expect(pages.length).toBe(1 + 4 + 1);

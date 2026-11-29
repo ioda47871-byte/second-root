@@ -215,8 +215,8 @@ export const robotsTxt = (s: SeoSettings) => (s.indexing === "off" ? "User-agent
  * Cloudflare Pages' _headers (https://developers.cloudflare.com/pages/configuration/headers/): rules apply in order, a
  * URL matched by several inherits all their headers, and `! Name` removes what earlier rules added.
  *   /*        the shop pages' CSP (csp.ts) — and, with indexing "off", X-Robots-Tag noindex, nofollow for every file
- *   /admin/*  the shop CSP detached (the Sveltia page keeps its own <meta> CSP: unpkg, GitHub, Additions, wasm), then
- *             only `frame-ancestors 'none'` added; with "on" also X-Robots-Tag noindex, nofollow
+ *   /admin/, /admin/*  the shop CSP detached (the Sveltia page keeps its own <meta> CSP: unpkg, GitHub, Additions, wasm),
+ *             then on /admin/ and /admin/:file only `frame-ancestors 'none'` added; with "on" also X-Robots-Tag noindex, nofollow
  *   /design/* with "on": X-Robots-Tag noindex (the AI design pictures)
  * Unverified on Pages itself: whether `/admin/*` matches `/admin/` (an empty splat) and the detach-then-add order;
  * the local emulation (seo-check.ts headersFor) follows the documented rules.
@@ -224,8 +224,13 @@ export const robotsTxt = (s: SeoSettings) => (s.indexing === "off" ? "User-agent
 export const headersFile = (s: SeoSettings, csp: string) =>
   [
     `/*\n  Content-Security-Policy: ${csp}\n${s.indexing === "off" ? "  X-Robots-Tag: noindex, nofollow\n" : ""}`,
-    `/admin/*\n  ! Content-Security-Policy\n${s.indexing === "on" ? "  X-Robots-Tag: noindex, nofollow\n" : ""}`,
-    `/admin/*\n  Content-Security-Policy: ${ADMIN_HEADER_CSP}\n`,
+    // review #417 H: Cloudflare does not document whether `*` matches nothing, so /admin/ itself has its own rules;
+    // the detaches may overlap (harmless), the additions do not (/admin/ and /admin/:file are disjoint), so the admin
+    // header policy and X-Robots-Tag appear once whichever way `/admin/*` is read
+    "/admin/\n  ! Content-Security-Policy\n",
+    "/admin/*\n  ! Content-Security-Policy\n",
+    `/admin/\n  Content-Security-Policy: ${ADMIN_HEADER_CSP}\n${s.indexing === "on" ? "  X-Robots-Tag: noindex, nofollow\n" : ""}`,
+    `/admin/:file\n  Content-Security-Policy: ${ADMIN_HEADER_CSP}\n${s.indexing === "on" ? "  X-Robots-Tag: noindex, nofollow\n" : ""}`,
     ...(s.indexing === "on" ? ["/design/*\n  X-Robots-Tag: noindex\n"] : []),
   ].join("");
 
