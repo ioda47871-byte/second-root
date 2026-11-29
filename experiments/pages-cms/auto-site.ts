@@ -24,10 +24,11 @@
  */
 import type { Announcement, ShopInfo, ShopProfile, Work, WorkPhoto } from "./content-model";
 import { publicAddress, viewOf, worksOf, type ShopContent } from "./content-model";
+import type { InquiryLink } from "./inquiry";
 import { workAlt, type SiteSeo, type TopSeo, type WorkPageContext } from "./seo";
 
 // owner 2026-11-29: the car-care shop may keep its address private (the CMS shows the 「住所をサイトに表示する」 switch)
-export const AUTO_PROFILE: ShopProfile = { fixedName: "架空のカーケア工房 そらいろ", extensions: [], collections: ["works"], addressPrivacy: true };
+export const AUTO_PROFILE: ShopProfile = { fixedName: "架空のカーケア工房 そらいろ", extensions: [], collections: ["works"], addressPrivacy: true, inquiryLinks: true };
 
 /** The static design pictures the page uses (ids → file in the design folder). */
 export const AUTO_DESIGN_PICTURES = [
@@ -80,7 +81,13 @@ function sample(d: DesignAssets): string {
   return `<section class="section sample" id="sample" data-q1="section"><div class="section-title"><div><p class="eyebrow">FINISH STUDY / 02</p><h2>表示形式サンプル</h2></div><p>施工前後を見比べる表示の見本です。${AI_NOTE}で、実際の施工・車両ではありません。</p></div><div class="study">${fig(before, "BEFORE", "施工前")}${fig(after, "AFTER", "施工後")}</div><div class="study-meta"><div><p class="tag">FULL WRAP / MATTE FINISH</p><h3>架空車 SUV 2026年式</h3></div><p>シルバーからマットブラックへ。車体の輪郭と光の反射の違いを表現した架空のフルラッピングイメージです。</p></div></section>`;
 }
 
-function details(shop: ShopInfo, news: Announcement[], today: string): string {
+/** Inquiry paths (inquiry.ts): one bordered button per path the shop filled in (≥44px; the number / ID / address shown). */
+function contactList(links: readonly InquiryLink[]): string {
+  return `<ul class="contact">${links.map((l) => `<li><a class="contact-link" href="${e(l.href)}"><span>${e(l.label)}</span><span class="sub">${e(l.text)}</span></a></li>`).join("")}</ul>`;
+}
+
+/** fictional (default true): the demo's "not a real shop, no inquiries" note; inquiry: the real shop's paths. */
+function details(shop: ShopInfo, news: Announcement[], today: string, inquiry: readonly InquiryLink[] = [], fictional = true): string {
   const closures = shop.specialClosures.filter((c) => c.date >= today).sort((a, b) => (a.date < b.date ? -1 : 1));
   const hours = shop.hours.map((h) => `<tr><th scope="row">${e(DAY_LABEL[h.day])}</th><td>${h.closed ? "定休日" : h.open && h.close ? `${e(h.open)}–${e(h.close)}` : "—"}</td></tr>`).join("");
   const newsPanel = `<div class="detail-panel" id="news" data-q1="section"><p class="eyebrow">NEWS / 04</p><h2>お知らせ</h2>${
@@ -89,7 +96,7 @@ function details(shop: ShopInfo, news: Announcement[], today: string): string {
   const hoursPanel = `<div class="detail-panel" id="hours" data-q1="section"><p class="eyebrow">HOURS / 05</p><h2>営業時間</h2>${hours ? `<table class="week"><tbody>${hours}</tbody></table>` : '<p class="muted">営業時間はお問い合わせください。</p>'}${shop.hoursNote ? `<p class="muted">${e(shop.hoursNote)}</p>` : ""}${
     closures.length ? `<h3>臨時休業</h3><ul class="off">${closures.map((c) => `<li><time datetime="${e(c.date)}">${e(c.date)}</time>${c.note ? ` ${e(c.note)}` : ""}</li>`).join("")}</ul>` : ""
   }</div>`;
-  const infoPanel = `<div class="detail-panel" id="info" data-q1="section"><p class="eyebrow">INFORMATION / 06</p><h2>${e(shop.name)}</h2>${publicAddress(shop) ? `<p>${e(publicAddress(shop))}</p>` : ""}${shop.phone ? `<p class="tel">${e(shop.phone)}</p>` : ""}<p class="muted">実在する店舗ではありません。営業・予約・お問い合わせは受け付けていません。</p></div>`;
+  const infoPanel = `<div class="detail-panel" id="info" data-q1="section"><p class="eyebrow">INFORMATION / 06</p><h2>${e(shop.name)}</h2>${publicAddress(shop) ? `<p>${e(publicAddress(shop))}</p>` : ""}${inquiry.some((l) => l.kind === "tel") ? "" : shop.phone ? `<p class="tel">${e(shop.phone)}</p>` : ""}${inquiry.length ? `${contactList(inquiry)}<p class="muted">受付の時間は営業時間のとおりです。</p>` : ""}${fictional ? '<p class="muted">実在する店舗ではありません。営業・予約・お問い合わせは受け付けていません。</p>' : ""}</div>`;
   return `<section class="section details" aria-label="店舗情報">${newsPanel}${hoursPanel}${infoPanel}</section>`;
 }
 
@@ -111,7 +118,7 @@ export function renderAuto(content: ShopContent, today: string, slotOf?: (image:
 <body>
 <div class="shell">
 <div class="notice" data-q1="section"><span>提案用デモ（架空の店）/ デザインの写真はAI生成</span><span>SECOND ROOT — CMS DESIGN STUDY</span></div>
-<header class="head" data-q1="section"><a class="brand" href="#top" aria-label="SORAIRO トップ"><span class="mark">S</span><span><span class="word">SORAIRO</span><span class="sub">${e(v.shop.name)}</span></span></a><nav aria-label="主要メニュー"><a href="#works">施工実績</a><a href="#services">サービス</a><a href="#info" class="link">店舗情報 <span>↗</span></a></nav></header>
+<header class="head" data-q1="section"><a class="brand" href="#top" aria-label="SORAIRO トップ"><span class="mark">S</span><span><span class="word">SORAIRO</span><span class="sub">${e(v.shop.name)}</span></span></a><nav aria-label="主要メニュー"><a href="#works">施工実績</a><a href="#services">サービス</a><a href="#info" class="link">${seo?.inquiry.length ? "お問い合わせ" : "店舗情報"} <span>↗</span></a></nav></header>
 <main id="top">
 <section class="hero" aria-label="トップ" data-q1="section"><div class="hero-label"><span>CAR WRAPPING / VEHICLE PROTECTION</span><span>CONCEPT 01</span></div><div class="hero-grid"><div class="intro"><p class="eyebrow">A DIFFERENT FINISH.</p><h1><span class="nb">愛車の表情を、</span><br><span class="nb">一枚のフィルムで。</span></h1><p class="lead">カラーを変える。質感を選ぶ。<br>カーラッピングと車両保護の架空専門店、そらいろ。</p><a class="cta" href="#works">施工実績を見る <span>↘</span></a></div>${
     hero ? `<figure class="hero-art"><img src="${e(hero.src)}" alt="${e(hero.alt)}" width="1086" height="724"><figcaption class="photo-note">${AI_NOTE}</figcaption><span class="hero-code">MATTE CHARCOAL / CONCEPT</span></figure>` : '<div class="hero-art"></div>'
@@ -120,7 +127,7 @@ export function renderAuto(content: ShopContent, today: string, slotOf?: (image:
 <section class="section" id="works" data-q1="section"><div class="section-title"><div><p class="eyebrow">WORKS / 01</p><h2>施工実績</h2></div><p>お店が更新する施工の記録です。</p></div>${gallery}</section>
 ${sample(design)}
 <section class="section service" id="services" data-q1="section"><div class="section-title"><div><p class="eyebrow">SERVICE MENU / 03</p><h2>変える。守る。整える。</h2></div><p>以下は架空店舗のサービス構成例です。実際の提供内容・料金はありません。</p></div><div class="service-list"><div class="service-item" id="service-wrap"><span>01 / WRAP</span><h3>フルラッピング</h3><p>車体全体の色や質感を変える施工のイメージ。</p></div><div class="service-item" id="service-ppf"><span>02 / PPF</span><h3>車両保護フィルム</h3><p>ボディ表面を保護する透明フィルムの紹介。</p></div><div class="service-item" id="service-detail"><span>03 / DETAIL</span><h3>部分ラッピング</h3><p>ルーフやミラーなど、部分ごとの仕上げを紹介。</p></div></div></section>
-${details(v.shop, v.news, today)}
+${details(v.shop, v.news, today, seo?.inquiry ?? [], seo?.fictional ?? true)}
 </main>
 <footer class="footer" data-q1="section"><span>SORAIRO / ${e(v.shop.name)}<br>DESIGN STUDY BY SECOND ROOT</span>${hero ? `<span>「${AI_NOTE}」の写真は生成した画像素材で、店の写真ではありません。</span>` : ""}<a href="#top">BACK TO TOP ↑</a></footer>
 </div>
@@ -131,8 +138,8 @@ ${details(v.shop, v.news, today)}
 }
 
 const NOTICE = '<div class="notice" data-q1="section"><span>提案用デモ（架空の店）/ デザインの写真はAI生成</span><span>SECOND ROOT — CMS DESIGN STUDY</span></div>';
-const subHeader = (shopName: string) =>
-  `<header class="head" data-q1="section"><a class="brand" href="/" aria-label="SORAIRO トップ"><span class="mark">S</span><span><span class="word">SORAIRO</span><span class="sub">${e(shopName)}</span></span></a><nav aria-label="主要メニュー"><a href="/#works">施工実績</a><a href="/#services">サービス</a><a href="/#info" class="link">店舗情報 <span>↗</span></a></nav></header>`;
+const subHeader = (shopName: string, inquiry = false) =>
+  `<header class="head" data-q1="section"><a class="brand" href="/" aria-label="SORAIRO トップ"><span class="mark">S</span><span><span class="word">SORAIRO</span><span class="sub">${e(shopName)}</span></span></a><nav aria-label="主要メニュー"><a href="/#works">施工実績</a><a href="/#services">サービス</a><a href="/#info" class="link">${inquiry ? "お問い合わせ" : "店舗情報"} <span>↗</span></a></nav></header>`;
 const subFooter = (shopName: string) => `<footer class="footer" data-q1="section"><span>SORAIRO / ${e(shopName)}<br>DESIGN STUDY BY SECOND ROOT</span><a href="#top">BACK TO TOP ↑</a></footer>`;
 const subPage = (title: string, head: string, body: string) => `<!doctype html>
 <html lang="ja">
@@ -189,9 +196,13 @@ export function renderAutoWork(c: WorkPageContext): { html: string; css: string 
   const related = c.related.length
     ? `<section class="section related" data-q1="section" aria-labelledby="related-title"><div class="section-title"><div><p class="eyebrow">RELATED WORKS</p><h2 id="related-title">同じ施工種別の実績</h2></div><p>${e(w.service)}の、ほかの施工の記録です。</p></div><ol class="jobs">${c.related.map((r) => job(r.work, undefined, r.href)).join("")}</ol></section>`
     : "";
-  const ask = c.fictional ? "<p>架空の店のため、実際のご相談・お問い合わせは受け付けていません。</p>" : "<p>施工のご相談・お見積りは、店舗情報のお問い合わせ先からどうぞ。</p>";
+  const ask = c.fictional
+    ? "<p>架空の店のため、実際のご相談・お問い合わせは受け付けていません。</p>"
+    : c.inquiry.length
+      ? `<p>施工のご相談・お見積りは、こちらからどうぞ。</p>${contactList(c.inquiry)}`
+      : "<p>施工のご相談・お見積りは、店舗情報のお問い合わせ先からどうぞ。</p>";
   const body = `${NOTICE}
-${subHeader(c.shopName)}
+${subHeader(c.shopName, c.inquiry.length > 0)}
 <main id="top">
 <nav class="crumbs" aria-label="パンくずリスト" data-q1="section"><ol><li><a href="/">ホーム</a></li><li><a href="/#works">施工実績</a></li><li aria-current="page">${e(w.vehicle)}</li></ol></nav>
 <article class="section work" data-q1="section"><div class="work-head"><p class="eyebrow">WORKS</p><p class="tag">${e(w.service)}</p><h1>${e(w.vehicle)}</h1></div>${photos}<div class="work-body">${w.description ? `<p class="work-desc">${e(w.description)}</p>` : ""}<p class="work-service"><a href="${e(c.service.href)}">このサービスについて：${e(c.service.label)} <span>→</span></a></p></div></article>
@@ -342,6 +353,11 @@ a:focus-visible{outline:2px solid #c9ba92;outline-offset:5px}
 .ask h2{font-size:clamp(26px,3vw,40px);line-height:1.3;margin-top:8px}
 .ask p{color:#bfc2bf;font-size:14px;margin-top:12px}
 .ask .cta{border:1px solid #787b78;padding:0 22px;gap:22px;margin-top:24px}
+.contact{list-style:none;margin:18px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:10px}
+.contact li{max-width:100%}
+.contact-link{display:inline-flex;flex-direction:column;justify-content:center;min-height:52px;min-width:44px;max-width:100%;padding:6px 18px;border:1px solid #c9ba92;color:#f5f3ed;font-size:14px;line-height:1.35}
+.contact-link .sub{font-size:12px;color:#c0c3c1}
+.details .contact-link .sub{margin-top:0}
 @media(min-width:1140px){.intro h1 .nb{white-space:nowrap}}
 @media(max-width:1080px){.jobs{grid-template-columns:repeat(2,minmax(0,1fr))}.details{grid-template-columns:1fr 1fr}}
 @media(max-width:800px){.head{flex-wrap:wrap;padding:18px 5%;gap:12px}.head nav{width:100%;justify-content:space-between;gap:12px;font-size:13px}.head nav .link{padding:0 10px;gap:6px}.notice span:last-child{display:none}.hero{padding-bottom:35px}.hero-grid{grid-template-columns:1fr;min-height:0}.intro{padding:24px 0 28px}.intro h1{font-size:40px;margin:14px 0}.intro .lead{max-width:unset}.hero-art{min-height:0;aspect-ratio:4/3}.hero-code{display:none}.photo-note{left:10px;bottom:10px}.bar div{padding:13px 8px 13px 0;display:block;font-size:12px;line-height:1.5}.bar div+div{padding-left:10px}.bar b{display:block;margin-bottom:5px}.section{padding:48px 5%}.section-title{display:block;margin-bottom:22px}.section-title p{margin-top:12px}.jobs{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 10px}.job{padding-top:10px}.role{padding:3px 6px;gap:4px}.role .en{display:none}.job h3{font-size:15px}.desc{font-size:13px}.study{padding:12px 0}.study img{aspect-ratio:4/3}.study figcaption{padding:5px 7px;gap:5px}.study .ai{position:static;display:block;background:none;padding:6px 2px 4px;font-size:12px;line-height:1.4;color:#c0c3c1}.study-meta{grid-template-columns:1fr;gap:9px;padding-top:14px}.study-meta h3{font-size:21px}.service-item{grid-template-columns:72px 1fr;gap:7px 10px;padding:20px 0}.service-item p{grid-column:2}.service-item h3{font-size:19px}.details{grid-template-columns:1fr;gap:30px}.footer{flex-wrap:wrap;padding:24px 5%}.work{padding-top:20px}.work-head h1{font-size:30px}.work-photos{--cap:480px}.work-body{grid-template-columns:1fr;gap:12px}.work-desc{font-size:14px}}

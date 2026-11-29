@@ -123,13 +123,14 @@ const WORKS_ENTRY = {
 
 /** What a shop's .pages.yml depends on: its trade extensions, (Issue #380) the collections it shows and (owner
  * 2026-11-29) whether the shop can keep its address off the site (addressPrivacy: the 「住所をサイトに表示する」 switch). */
-export type PagesOptions = { extensions?: readonly TradeExtension[]; collections?: readonly ShopCollection[]; addressPrivacy?: boolean };
+export type PagesOptions = { extensions?: readonly TradeExtension[]; collections?: readonly ShopCollection[]; addressPrivacy?: boolean; inquiryLinks?: boolean };
 
 /** The CMS schema of a shop's profile — the one input of pagesConfig / pagesYaml / sveltiaConfig for that shop. */
-export const cmsSchema = (p: { extensions: readonly TradeExtension[]; collections?: readonly ShopCollection[]; addressPrivacy?: boolean }): PagesOptions => ({
+export const cmsSchema = (p: { extensions: readonly TradeExtension[]; collections?: readonly ShopCollection[]; addressPrivacy?: boolean; inquiryLinks?: boolean }): PagesOptions => ({
   extensions: p.extensions,
   ...(p.collections ? { collections: p.collections } : {}),
   ...(p.addressPrivacy ? { addressPrivacy: true } : {}),
+  ...(p.inquiryLinks ? { inquiryLinks: true } : {}),
 });
 
 /**
@@ -165,7 +166,7 @@ export function pagesConfig(o: PagesOptions = {}) {
     content: [
       ...(on.includes("works") ? [WORKS_ENTRY] : []),
       ...(on.includes("menu") ? menuEntries(menuFields) : []),
-      o.addressPrivacy ? shopEntryWithAddressSwitch() : SHOP_ENTRY,
+      o.addressPrivacy || o.inquiryLinks ? shopEntryOf(o) : SHOP_ENTRY,
       NEWS_ENTRY,
     ],
   };
@@ -173,9 +174,13 @@ export function pagesConfig(o: PagesOptions = {}) {
 
 /** Owner 2026-11-29: a shop that keeps its address private turns this off — no address on the page or in structured data. */
 const ADDRESS_PUBLIC: Field = { name: "addressPublic", label: "住所をサイトに表示する", type: "boolean", default: true, description: "オフにすると、住所は頁にも検索エンジン向けの情報にも出ません" };
-const shopEntryWithAddressSwitch = () => {
+/** Owner 2026-11-29 (inquiry paths, inquiry.ts): optional email and LINE ID, shown as links on the page when filled in. */
+const EMAIL_FIELD: Field = { name: "email", label: "問い合わせのメールアドレス", type: "string", pattern: { regex: "^([^\\s@<>\"'()\\\\,;:?#&%]+@[^\\s@<>\"'()\\\\,;:?#&%]+\\.[^\\s@<>\"'()\\\\,;:?#&%]+)?$", message: "例: info@example.jp（空なら表示しません）" }, options: { maxlength: 120 } };
+const LINE_FIELD: Field = { name: "lineId", label: "LINE 公式アカウントの ID", type: "string", pattern: { regex: "^(@[A-Za-z0-9._-]{2,40})?$", message: "@ から始まる ID（例: @example）。空なら表示しません" }, options: { maxlength: 41 } };
+const shopEntryOf = (o: PagesOptions) => {
   const fields = [...SHOP_ENTRY.fields];
-  fields.splice(fields.findIndex((f) => f.name === "address") + 1, 0, ADDRESS_PUBLIC as (typeof fields)[number]);
+  if (o.addressPrivacy) fields.splice(fields.findIndex((f) => f.name === "address") + 1, 0, ADDRESS_PUBLIC as (typeof fields)[number]);
+  if (o.inquiryLinks) fields.splice(fields.findIndex((f) => f.name === "phone") + 1, 0, EMAIL_FIELD as (typeof fields)[number], LINE_FIELD as (typeof fields)[number]);
   return { ...SHOP_ENTRY, fields };
 };
 

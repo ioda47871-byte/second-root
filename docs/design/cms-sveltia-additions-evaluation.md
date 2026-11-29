@@ -1,5 +1,7 @@
 # Sveltia CMS Additions の評価（Issue #380、案 B）
 
+> **2026-11-29 追記**: その後の実環境の試験で、2026-11-28 に iPhone（Brave）から Additions の ID・パスワードで入り、写真 3 枚つきの施工実績の保存 → GitHub への保存 → Cloudflare の自動の公開が**成功した（管理者のアカウントで。編集者の権限・HEIC・Safari は未検証）**。結果は [`cms-live-trial-results.md`](cms-live-trial-results.md)。本書の「iPhone の実機は未検証」などの記述は 2026-11-28 時点の調べのまま残す。
+
 2026-11-28。状態: **調べだけ**。サインイン・アカウント作成・Deploy・送信・公開の変更は何もしていない。
 出典はすべて公式の頁か一次の資料（Sveltia の文書、`sveltia/sveltia-cms-additions` の README・ソース、Cloudflare と GitHub の文書）で、**アクセス日はすべて 2026-11-28**。引用は原文のまま（長いものは一部）。
 資料に書かれていないものは **未確認**、資料にはあるが実機で確かめていないものは **未検証**、Second Root の見積もりは **見積もり** と書く。

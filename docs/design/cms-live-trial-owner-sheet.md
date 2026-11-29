@@ -1,5 +1,7 @@
 # CMS の実環境の試験: オーナーの操作の 1 枚と、方式の比較（Issue #380）
 
+> **置き換え済み（2026-11-29）**: これは hosted の Pages CMS の時期（2026-11-27）の手順で、記録のために残す。試験は実際には Organization `sr-cms-trial` で行い、顧客向けのログインは Sveltia CMS Additions に変えた。今の試験の手順は [`cms-additions-trial-steps.md`](cms-additions-trial-steps.md)、納品の標準は [`cms-delivery-standard.md`](cms-delivery-standard.md)、結果は [`cms-live-trial-results.md`](cms-live-trial-results.md)。Cloudflare の設定・rollback・費用の節は今も参照されている。
+
 2026-11-27。状態: **文書だけ**。アカウントの作成・サインイン・GitHub App の導入・Cloudflare の接続・課金・外への送信は、どれもしていない。
 実案件（自動車の施工店。名前・ロゴ・写真・連絡先はこの repo に書かない）の 11/30 の打ち合わせの前に、
 **別の明示の承認の後**に行う実環境の試験（Issue #380 P0 の 5 つ目）の準備として書く。出典はすべて公式の資料で、アクセス日は 2026-11-27（§6 は 2026-11-26 の調べを含む）。

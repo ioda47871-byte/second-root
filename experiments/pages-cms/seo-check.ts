@@ -19,12 +19,15 @@
  *   - CSP (csp.ts): the shop pages' policy is present and strict (default-src 'none', no 'unsafe-inline' …), allows the
  *     Web Analytics hosts exactly when a page carries the beacon, /admin/ gets only frame-ancestors 'none' from the
  *     header (its <meta> does the rest); no inline style / script and no iframe on the pages
+ *   - inquiry links (inquiry.ts): tel: is +81 and digits (never empty), mailto: an address, LINE the official
+ *     https://line.me/R/ti/p/%40ID form; a fictional site has none
  * Pure reading: it changes nothing.
  */
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, posix, resolve } from "node:path";
 import { ANALYTICS_CSP, BEACON_SRC } from "./analytics";
 import { ADMIN_HEADER_CSP } from "./csp";
+import { LINE_HREF, MAILTO_HREF, TEL_HREF } from "./inquiry";
 import type { SeoSettings } from "./seo";
 
 export type SeoFinding = { code: string; file: string; message: string };
@@ -169,6 +172,12 @@ export async function checkDist(o: SeoCheckInput): Promise<SeoFinding[]> {
   for (const p of pages) {
     for (const m of p.html.matchAll(/<(a|link)\s[^>]*href="([^"]*)"[^>]*>/g)) {
       const href = decode(m[2]!);
+      // inquiry paths (inquiry.ts): right formats; none at all on a fictional site
+      const contact = /^tel:/i.test(href) ? "tel" : /^mailto:/i.test(href) ? "mail" : /^https?:\/\/(line\.me|lin\.ee|page\.line\.me)\//i.test(href) ? "line" : null;
+      if (contact && o.fictional) add("SEO_CONTACT_FICTIONAL", p.file, `架空の店（デモ）の頁に、実際の問い合わせ先のリンクがあります（${href}）。`);
+      else if (contact === "tel" && !TEL_HREF.test(href)) add("SEO_CONTACT_TEL", p.file, `電話のリンクの形が正しくありません（「${href}」）。tel:+81 から始まる数字だけにしてください（空の tel: は押してもつながりません）。`);
+      else if (contact === "mail" && !MAILTO_HREF.test(href)) add("SEO_CONTACT_MAIL", p.file, `メールのリンクの形が正しくありません（「${href}」）。`);
+      else if (contact === "line" && !LINE_HREF.test(href)) add("SEO_CONTACT_LINE", p.file, `LINE のリンクが公式の形（https://line.me/R/ti/p/%40ID）ではありません（「${href}」）。`);
       if (isOffSite(href) || href === "") continue;
       await checkTarget(o.dist, p, href, all, text, add);
     }

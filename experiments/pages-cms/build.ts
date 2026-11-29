@@ -18,6 +18,7 @@ import { checkPhotos, loadDesignMaterials, loadGeneratedEntries, photoProvenance
 import { priceDisplayReport, type PriceReport } from "./price-display";
 import { checkAnalytics, withBeacon } from "./analytics";
 import { shopCsp } from "./csp";
+import { inquiryLinks } from "./inquiry";
 import { breadcrumbs, checkSeoSettings, checkUnique, headersFile, headTags, localBusiness, relatedWorks, robotsTxt, SeoError, serviceLink, sitemapXml, workAlt, workDescription, workGates, workPath, workTitles, type SeoPage, type SeoSettings, type TopSeo } from "./seo";
 import { BAKERY_SITE, type ShopSite } from "./shop-site";
 
@@ -112,7 +113,8 @@ function planSeo(site: ShopSite, settings: SeoSettings, content: Awaited<ReturnT
   const files: Record<string, string> = {};
   const pages: SeoPage[] = [];
   const cssRules = new Set<string>();
-  const top = { head: headTags({ settings, description: seo.topDescription, path: "/", indexable: on, data: on ? [localBusiness(seo, content.shop, settings.siteUrl!)].filter((x) => x !== null) : [] }), workHref: workPath };
+  const inquiry = inquiryLinks(content.shop, seo.fictional);
+  const top = { inquiry, fictional: seo.fictional, head: headTags({ settings, description: seo.topDescription, path: "/", indexable: on, data: on ? [localBusiness(seo, content.shop, settings.siteUrl!)].filter((x) => x !== null) : [] }), workHref: workPath };
   const gates = workGates(shown);
   const unique: { path: string; title: string; description: string }[] = on ? [{ path: "/", title: seo.topTitle(shopName), description: seo.topDescription }] : [];
   // #406 review L1: two jobs whose descriptions differ only after the meta description's clip would share one meta
@@ -140,6 +142,7 @@ function planSeo(site: ShopSite, settings: SeoSettings, content: Awaited<ReturnT
       related: relatedWorks(shown, w).map((r) => ({ work: r, href: workPath(r) })),
       workHref: workPath,
       fictional: seo.fictional,
+      inquiry,
     });
     files[`works/${w.id}/index.html`] = rendered.html;
     for (const rule of rendered.css.split("\n").filter(Boolean)) cssRules.add(rule);

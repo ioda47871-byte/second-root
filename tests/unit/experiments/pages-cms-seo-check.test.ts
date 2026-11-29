@@ -125,12 +125,25 @@ describe("SEO checker: each rule fires (one thing broken), with a Japanese messa
   });
 
   it("review L3: links with any scheme (tel:, mailto:, sms:, line:, https:) and protocol-relative //host are not checked as site files", async () => {
-    const links = ["tel:+81300000002", "mailto:shop@example.invalid?subject=%E7%9B%B8%E8%AB%87", "sms:+81300000002", "line://ti/p/@example", "https://line.me/R/ti/p/@example", "//cdn.example/x", "HTTPS://EXAMPLE.COM/"];
-    expect(await codesAfter("off", (d) => edit(d, work("seo-2"), (s) => s.replace("</main>", `${links.map((h) => `<a href="${h}">連絡</a>`).join("")}</main>`)))).toEqual([]);
+    // (a non-fictional build: a fictional one may carry no real inquiry link at all — see the inquiry rules below)
+    const links = ["tel:+81300000002", "mailto:shop@example.invalid?subject=%E7%9B%B8%E8%AB%87", "sms:+81300000002", "line://ti/p/@example", "https://line.me/R/ti/p/%40example", "//cdn.example/x", "HTTPS://EXAMPLE.COM/"];
+    expect(await codesAfter("on", (d) => edit(d, work("seo-2"), (s) => s.replace("</main>", `${links.map((h) => `<a href="${h}">連絡</a>`).join("")}</main>`)))).toEqual([]);
     for (const h of links) expect(isOffSite(h), h).toBe(true);
     for (const h of ["/works/x/", "style.css", "#top", "/#works", "../x.html", "tel", "media/a.png"]) expect(isOffSite(h), h).toBe(false);
     // a site path that does not exist is still caught next to them
-    expect(await codesAfter("off", (d) => edit(d, work("seo-2"), (s) => s.replace("</main>", '<a href="tel:+81300000002">電話</a><a href="/works/none/">x</a></main>')))).toEqual(["SEO_LINK_BROKEN_WORK"]);
+    expect(await codesAfter("on", (d) => edit(d, work("seo-2"), (s) => s.replace("</main>", '<a href="tel:+81300000002">電話</a><a href="/works/none/">x</a></main>')))).toEqual(["SEO_LINK_BROKEN_WORK"]);
+  });
+
+  it("inquiry links: tel: is +81 and digits (an empty tel: is the known defect), mailto: an address, LINE the official form; none on a fictional site", async () => {
+    const add = (html: string) => (d: string) => edit(d, work("seo-2"), (s) => s.replace("</main>", `${html}</main>`));
+    // the built site's own links pass (phone, LINE, email from the shop's fields)
+    expect(await codesAfter("on", () => undefined)).toEqual([]);
+    for (const bad of ['<a href="tel:">電話</a>', '<a href="tel:03-0000-0002">電話</a>', '<a href="tel:+81">電話</a>', '<a href="tel:+8130000000２">電話</a>']) expect(await codesAfter("on", add(bad)), bad).toEqual(["SEO_CONTACT_TEL"]);
+    for (const bad of ['<a href="mailto:">メール</a>', '<a href="mailto:shop">メール</a>', '<a href="mailto:a b@example.invalid">メール</a>']) expect(await codesAfter("on", add(bad)), bad).toEqual(["SEO_CONTACT_MAIL"]);
+    for (const bad of ['<a href="https://line.me/R/ti/p/@example">LINE</a>', '<a href="https://line.me/R/ti/p/%40">LINE</a>', '<a href="https://lin.ee/abc">LINE</a>']) expect(await codesAfter("on", add(bad)), bad).toEqual(["SEO_CONTACT_LINE"]);
+    // a fictional site: any real inquiry link is a finding (the demo keeps 「お問い合わせは受け付けていません」)
+    expect(await codesAfter("off", add('<a href="tel:+81300000002">電話</a>'))).toEqual(["SEO_CONTACT_FICTIONAL"]);
+    expect(await codesAfter("off", add('<a href="https://line.me/R/ti/p/%40example">LINE</a>'))).toEqual(["SEO_CONTACT_FICTIONAL"]);
   });
 
   it("JSON-LD: must parse and hold only text visible on the page", async () => {
@@ -156,7 +169,8 @@ describe("SEO checker: each rule fires (one thing broken), with a Japanese messa
     edit(other, work("seo-1"), (s) => s.replace("</main>", "<p>架空県架空市 7-8-9</p></main>"));
     expect(await checkDist({ ...b.input, dist: other, privateAddress: "架空県架空市7-8-9（試験用）" })).toEqual([]);
     const on = await built("on");
-    expect((await checkDist({ ...on.input, fictional: true })).map((x) => x.code)).toEqual(["SEO_FICTIONAL_ON"]);
+    // (the non-fictional build links the shop's phone / LINE / email: on a fictional site those are findings too)
+    expect([...new Set((await checkDist({ ...on.input, fictional: true })).map((x) => x.code))].sort()).toEqual(["SEO_CONTACT_FICTIONAL", "SEO_FICTIONAL_ON"]);
   });
 
   it("every message is Japanese, names the file or the URL, and the report lists them", async () => {

@@ -38,6 +38,7 @@ export const SITE_FILES = [
   "csp.ts",
   "fixtures.ts",
   "image-meta.ts",
+  "inquiry.ts",
   "migrate-ids.ts",
   "pages-config.ts",
   "photo-slots.ts",
