@@ -7,7 +7,7 @@ import { buildSite, writePagesYaml } from "@/experiments/pages-cms/build";
 import { ContentError, loadContent, WORK_PHOTO_MAX, worksOf } from "@/experiments/pages-cms/content-model";
 import { generatedRecord, GENERATED_RECORD } from "@/experiments/pages-cms/photos";
 import { provenanceDirOf, Q1_TODAY, solidPng, writeFixture } from "@/experiments/pages-cms/fixtures";
-import { checkPagesConfig, pagesConfig, pagesYaml } from "@/experiments/pages-cms/pages-config";
+import { checkPagesConfig, cmsSchema, pagesConfig, pagesYaml } from "@/experiments/pages-cms/pages-config";
 import { factsOf } from "@/experiments/pages-cms/q1-render";
 import { AUTO_SITE, BAKERY_SITE, CAFE_SITE } from "@/experiments/pages-cms/shop-site";
 import { stageDesignPictures } from "@/experiments/pages-cms/design-pictures";
@@ -278,14 +278,14 @@ describe("Issue #380: what the build refuses in a job (and keeps the last good o
 describe("Issue #380: the car-care shop's .pages.yml (customer-editable fields only)", () => {
   it("the committed auto.pages.yml is exactly what the generator writes; it matches the documented keys", async () => {
     const yml = readFileSync(join(__dirname, "../../../experiments/pages-cms/auto.pages.yml"), "utf8");
-    expect(yml).toBe(pagesYaml({ extensions: AUTO_SITE.profile.extensions, collections: AUTO_SITE.profile.collections }));
+    expect(yml).toBe(pagesYaml(cmsSchema(AUTO_SITE.profile)));
     const repo = await repoOf(AUTO_SITE, "works-3");
     expect(await writePagesYaml(repo, AUTO_SITE)).toBe(yml);
-    expect(checkPagesConfig(pagesConfig({ collections: AUTO_SITE.profile.collections }))).toEqual([]);
+    expect(checkPagesConfig(pagesConfig(cmsSchema(AUTO_SITE.profile)))).toEqual([]);
   });
 
   it("works first, no menu or categories; a job's editable fields, 1 to WORK_PHOTO_MAX photos (labelled provisional); no class, record or build setting", () => {
-    const config = pagesConfig({ extensions: AUTO_SITE.profile.extensions, collections: AUTO_SITE.profile.collections });
+    const config = pagesConfig(cmsSchema(AUTO_SITE.profile));
     expect(config.content.map((c) => c.name)).toEqual(["works", "shop", "news"]);
     const works = config.content[0]! as unknown as { path: string; fields: { name: string; type: string; readonly?: boolean; hidden?: boolean; list?: { min?: number; max?: number }; label: string; fields?: { name: string; type: string; required?: boolean }[] }[] };
     expect(works.path).toBe("content/works");
@@ -307,7 +307,7 @@ describe("Issue #380: the car-care shop's .pages.yml (customer-editable fields o
       ["role", "select"],
     ]);
     expect(photos.fields!.find((f) => f.name === "image")!.required).toBe(true);
-    const yml = pagesYaml({ extensions: AUTO_SITE.profile.extensions, collections: AUTO_SITE.profile.collections });
+    const yml = pagesYaml(cmsSchema(AUTO_SITE.profile));
     // no class choice (a job's photo is the customer's; generated is refused), no record, no slot, no page code
     expect(yml).not.toMatch(/imageKind|generated|provenance|photo-slots|sr-origin|style\.css|index\.html|build/);
     expect(yml).not.toMatch(/name: "menu"|name: "categories"|soldOut|priceDisplay/);
@@ -340,7 +340,7 @@ describe("Issue #380 SORAIRO (owner 2026-11-28): the static design pictures and 
       ["design/sorairo-silver.jpg", null, null, null, "2026-11-28"],
     ]);
     expect(r.html).toContain('<img src="design/sorairo-matte-black.jpg" alt="AI生成によるマットブラックの架空SUV"');
-    expect(pagesYaml({ extensions: AUTO_SITE.profile.extensions, collections: AUTO_SITE.profile.collections })).not.toMatch(/design|sorairo|generated/);
+    expect(pagesYaml(cmsSchema(AUTO_SITE.profile))).not.toMatch(/design|sorairo|generated/);
   });
 
   it("refused: a design picture whose bytes are not the recorded ones, a missing record, a missing picture", async () => {

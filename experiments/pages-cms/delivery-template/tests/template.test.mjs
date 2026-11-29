@@ -23,7 +23,7 @@ const TODAY = "2026-12-01";
 register();
 const { build, explain } = await import(pathToFileURL(join(ROOT, "build.mjs")).href);
 const site = (name) => import(pathToFileURL(join(ROOT, "site", name)).href);
-const { pagesConfig, pagesYaml } = await site("pages-config.ts");
+const { cmsSchema, pagesConfig, pagesYaml } = await site("pages-config.ts");
 const { SHOP_SITES } = await site("shop-site.ts");
 const { writeFixture, q1Fixtures } = await site("fixtures.ts");
 const { PHOTO_LIMITS } = await site("photos.ts");
@@ -50,7 +50,7 @@ const codeOf = (p) => p.then(
 const config = async (dir) => {
   const id = (await readJson(join(dir, "site.config.json"))).site;
   const s = SHOP_SITES.find((x) => x.id === id);
-  return pagesConfig({ extensions: s.profile.extensions, ...(s.profile.collections ? { collections: s.profile.collections } : {}) });
+  return pagesConfig(cmsSchema(s.profile));
 };
 
 /** What Pages CMS writes for an entry: configured keys only, in their order, empty values removed. */
@@ -267,7 +267,7 @@ test("Sveltia CMS (optional, Issue #380 PoC): admin/config.yml must be the gener
   await rm(join(dir, "admin"), { recursive: true, force: true });
   const siteId = cfg.site;
   const s = SHOP_SITES.find((x) => x.id === siteId);
-  const schema = { extensions: s.profile.extensions, ...(s.profile.collections ? { collections: s.profile.collections } : {}) };
+  const schema = cmsSchema(s.profile);
   const backend = { repo: "fictional-owner/shop-site", branch: "main" };
   await mkdir(join(dir, "admin"), { recursive: true });
   await writeFile(join(dir, "admin", "index.html"), sveltiaAdminHtml(backend));

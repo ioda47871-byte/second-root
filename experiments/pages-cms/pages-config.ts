@@ -121,8 +121,16 @@ const WORKS_ENTRY = {
   ] as Field[],
 };
 
-/** What a shop's .pages.yml depends on: its trade extensions and (Issue #380) the collections it shows. */
-export type PagesOptions = { extensions?: readonly TradeExtension[]; collections?: readonly ShopCollection[] };
+/** What a shop's .pages.yml depends on: its trade extensions, (Issue #380) the collections it shows and (owner
+ * 2026-11-29) whether the shop can keep its address off the site (addressPrivacy: the 「住所をサイトに表示する」 switch). */
+export type PagesOptions = { extensions?: readonly TradeExtension[]; collections?: readonly ShopCollection[]; addressPrivacy?: boolean };
+
+/** The CMS schema of a shop's profile — the one input of pagesConfig / pagesYaml / sveltiaConfig for that shop. */
+export const cmsSchema = (p: { extensions: readonly TradeExtension[]; collections?: readonly ShopCollection[]; addressPrivacy?: boolean }): PagesOptions => ({
+  extensions: p.extensions,
+  ...(p.collections ? { collections: p.collections } : {}),
+  ...(p.addressPrivacy ? { addressPrivacy: true } : {}),
+});
 
 /**
  * The configuration as data (what `.pages.yml` holds), for a shop with the given trade extensions turned on. Issue #380:
@@ -157,11 +165,19 @@ export function pagesConfig(o: PagesOptions = {}) {
     content: [
       ...(on.includes("works") ? [WORKS_ENTRY] : []),
       ...(on.includes("menu") ? menuEntries(menuFields) : []),
-      SHOP_ENTRY,
+      o.addressPrivacy ? shopEntryWithAddressSwitch() : SHOP_ENTRY,
       NEWS_ENTRY,
     ],
   };
 }
+
+/** Owner 2026-11-29: a shop that keeps its address private turns this off — no address on the page or in structured data. */
+const ADDRESS_PUBLIC: Field = { name: "addressPublic", label: "住所をサイトに表示する", type: "boolean", default: true, description: "オフにすると、住所は頁にも検索エンジン向けの情報にも出ません" };
+const shopEntryWithAddressSwitch = () => {
+  const fields = [...SHOP_ENTRY.fields];
+  fields.splice(fields.findIndex((f) => f.name === "address") + 1, 0, ADDRESS_PUBLIC as (typeof fields)[number]);
+  return { ...SHOP_ENTRY, fields };
+};
 
 const menuEntries = (menuFields: Field[]) => [
   {

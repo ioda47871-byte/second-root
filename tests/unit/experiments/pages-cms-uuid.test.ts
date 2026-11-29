@@ -8,7 +8,7 @@ import { buildSite } from "@/experiments/pages-cms/build";
 import { Q1_TODAY, writeFixture } from "@/experiments/pages-cms/fixtures";
 import { migrateIds } from "@/experiments/pages-cms/migrate-ids";
 import { cmsSaveIssues } from "@/experiments/pages-cms/pages-cms-validate";
-import { pagesConfig } from "@/experiments/pages-cms/pages-config";
+import { cmsSchema, pagesConfig } from "@/experiments/pages-cms/pages-config";
 import { AUTO_SITE, SHOP_SITES, type ShopSite } from "@/experiments/pages-cms/shop-site";
 import { isUuid, uuidV5 } from "@/experiments/pages-cms/uuid";
 import { autoSiteWithDesign, writeSyntheticDesign } from "./synthetic-design";
@@ -29,7 +29,7 @@ afterAll(() => {
 const DESIGN = join(tmp(), "design");
 writeSyntheticDesign(DESIGN);
 const AUTO = autoSiteWithDesign(DESIGN);
-const configOf = (site: ShopSite) => pagesConfig({ extensions: site.profile.extensions, ...(site.profile.collections ? { collections: site.profile.collections } : {}) });
+const configOf = (site: ShopSite) => pagesConfig(cmsSchema(site.profile));
 
 /** Every fixture entry of every collection of a site, with the collection's fields. */
 function entries(site: ShopSite) {
