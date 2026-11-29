@@ -68,6 +68,8 @@ export function withBeacon(html: string, a: AnalyticsSettings | null): string {
  * The note for the site's privacy section (Japanese, factual; each sentence from Cloudflare's docs, read 2026-11-29:
  * web-analytics/about, web-analytics/data-metrics/data-origin-and-collection, speed/observatory/rum-beacon,
  * www.cloudflare.com/web-analytics, web-analytics/faq).
+ * The IP-address / processing-region sentence (4th) is from https://developers.cloudflare.com/speed/observatory/rum-beacon/
+ * (read 2026-11-29).
  */
 export const ANALYTICS_PRIVACY_NOTE_JA = [
   "当サイトは、表示の速さと閲覧数を知るために Cloudflare Web Analytics を使っています。",

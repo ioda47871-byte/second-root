@@ -1,14 +1,14 @@
 # 店舗サイトの障害と戻し方（Sveltia CMS + Additions + GitHub + Cloudflare Pages）
 
 - 位置づけ: Issue #380（DEV-380）。**社内の手順書**（お客様向けの版は、契約の後にこれから作る）。お客様の名前は書かない。
-- 印: **【試験済】** = 架空の店の試験（[`cms-live-trial-results.md`](cms-live-trial-results.md)、以下「記録」）で起きた・確かめた。**【ローカル】** = ローカルの試験だけ。**【未検証】** = 文書・ソースからの手順で、まだ試していない。
+- 印: **【試験済】** = 架空の店の試験（[`cms-live-trial-results.md`](cms-live-trial-results.md)、以下「記録」）で起きた・確かめた。**【文書】** = 各社の公式の文書に基づく理解（試験していない）。**【ローカル】** = ローカルの試験だけ。**【未検証】** = 文書・ソースからの手順で、まだ試していない。
 - 秘密（`ADMIN_SECRET`・パスワード）はチャット・ファイル・スクリーンショットに書かない（[`cms-additions-trial-steps.md`](cms-additions-trial-steps.md) の「秘密の扱い」）。
 - 最初に見るもの: ① GitHub のサイトの repo の Commits（何が保存されたか）② Cloudflare の Workers & Pages → サイト → Deployments（構築の成功・失敗と記録）③ 公開のサイト。
 
 ## 1. 構築が失敗した（保存したのにサイトが変わらない）
 
-- **前に公開していたサイトは残る**。Cloudflare は成功した構築だけを本番にする。納品用の構築も「a stopped build leaves dist/ as it was」（`delivery-template/README.md`）。
-  - 状態: 構築の止まり方と「前の出力が残る」は【ローカル】（`delivery-template/tests`）。実環境でわざと壊して確かめる試験は【未検証】（[`cms-live-trial-owner-sheet.md`](cms-live-trial-owner-sheet.md) 付録 A の 11、記録の「残りの確認」）。
+- **前に公開していたサイトは残る（設計上の見込み）**。失敗した構築は本番に出ず前の deployment が本番のまま、というのは **Cloudflare の文書に基づく理解で、試験では確かめていない**（repo の文書に引用があるのは rollback の対象が「成功した本番の deployment だけ」という点まで。[`cms-live-trial-owner-sheet.md`](cms-live-trial-owner-sheet.md) §1.3）。納品用の構築も「a stopped build leaves dist/ as it was」（`delivery-template/README.md`）。
+  - 状態: Cloudflare の挙動は【文書】。構築の止まり方と「前の出力が残る」は【ローカル】（`delivery-template/tests`）。実環境でわざと壊して確かめる試験は【未検証】（[`cms-live-trial-owner-sheet.md`](cms-live-trial-owner-sheet.md) 付録 A の 11、記録の「残りの確認」）。
 - 手順:
   1. Cloudflare の Deployments で失敗した構築を開き、記録の最後を読む。`build.mjs` が**日本語の理由**を出す（写真の形式・大きさ、`SEO_CHECK_FAILED` の一覧、非公開の住所、リンク切れなど。`photos.ts`・`seo-check.ts`）。
   2. 理由が指す content（`content/works/*.json` など）を CMS で直す。CMS で直せなければ GitHub の画面でその JSON を直すか消す。
