@@ -115,10 +115,11 @@ describe("Cloudflare Web Analytics: off by default, on only with consent", () =>
       expect(readFileSync(join(r.outDir, page), "utf8")).toContain(BEACON_SRC);
       for (const view of ["pc", "sp"] as const) expect(await serveAndMeasure(browser, r.outDir, "cfwa", view, out, [], page, true), view).toEqual([]);
       writeFileSync(join(r.outDir, page), readFileSync(join(r.outDir, page), "utf8").replace("</main>", '<img src="https://example.com/x.png" alt="x" width="1" height="1"></main>'));
-      // (Q1 never fetches it, so the picture is also broken)
+      // (with the site's CSP applied the browser blocks it before any request — img-src 'self' — so it is a CSP
+      // violation and a broken picture; it never leaves the site)
       expect((await serveAndMeasure(browser, r.outDir, "cfwa", "pc", out, [], page, true)).map((f) => [f.code, f.detail]).sort()).toEqual([
         ["Q1_BROKEN_IMAGE", "https://example.com/x.png"],
-        ["Q1_EXTERNAL_REQUEST", "example.com"],
+        ["Q1_CSP_VIOLATION", "Loading the image 'https://example.com/x.png' violates the following Content Security Policy directive: \"img-src 'self'\". The action has been blocked."],
       ]);
     } finally {
       await browser.close();

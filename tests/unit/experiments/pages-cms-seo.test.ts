@@ -103,8 +103,11 @@ describe("SEO step 1: a page per shown work, linked from the list", () => {
     expect(r.css).toMatch(/@media\(max-width:800px\)\{[^\n]*\.work-photos\{--cap:480px\}/);
     const rows = read(r.outDir, `works/${autoEntryId("works", "seo-1")}/index.html`);
     // the pair (two 800×600) shares a row: Σ ratio 2.6667, one gap; the 600×800 photo is its own row: 0.75
-    expect(rows).toContain('<div class="shots-row" style="--r:2.6667;--g:2px"><figure class="shot" style="--w:1.3333">');
-    expect(rows).toContain('<div class="shots-row" style="--r:0.7500;--g:0px"><figure class="shot" style="--w:0.7500">');
+    // (CSP: no style="" — the ratios are classes whose rules are in style.css)
+    expect(rows).toContain('<div class="shots-row r2_6667 g1"><figure class="shot w1_3333">');
+    expect(rows).toContain('<div class="shots-row r0_7500 g0"><figure class="shot w0_7500">');
+    expect(rows).not.toMatch(/\sstyle="/);
+    for (const rule of [".r2_6667{--r:2.6667}", ".g1{--g:2px}", ".w1_3333{--w:1.3333}", ".r0_7500{--r:0.7500}", ".g0{--g:0px}", ".w0_7500{--w:0.7500}"]) expect(r.css, rule).toContain(rule);
   });
 
   it("titles are unique: the same 車種 + 施工種別 twice gets （2）; every page title differs from the top page's", async () => {
@@ -156,7 +159,8 @@ describe("SEO step 1: indexing off (the default, the demo) and on", () => {
       }
       expect(read(r.outDir, "robots.txt")).toBe("User-agent: *\nAllow: /\n");
       expect(read(r.outDir, "robots.txt")).not.toMatch(/Disallow|Sitemap/);
-      expect(read(r.outDir, "_headers")).toBe("/*\n  X-Robots-Tag: noindex, nofollow\n");
+      // + the shop pages' CSP on every path, detached on /admin/ (its own <meta> CSP) except frame-ancestors
+      expect(read(r.outDir, "_headers")).toBe("/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'\n  X-Robots-Tag: noindex, nofollow\n/admin/*\n  ! Content-Security-Policy\n/admin/*\n  Content-Security-Policy: frame-ancestors 'none'\n");
       expect(existsSync(join(r.outDir, "sitemap.xml"))).toBe(false);
       expect(r.seo!.pages.every((p) => !p.indexable && p.reasons.includes("indexing_off"))).toBe(true);
       // the demo's top page keeps no absolute URL (the fictional page links nowhere outside)
@@ -170,7 +174,7 @@ describe("SEO step 1: indexing off (the default, the demo) and on", () => {
     const r = await build(repo, { seo: { indexing: "on", siteUrl: "https://shop.example/" }, lastmod }, REAL);
     expect(r.seo!.settings).toEqual(ON);
     expect(read(r.outDir, "robots.txt")).toBe("User-agent: *\nAllow: /\n\nSitemap: https://shop.example/sitemap.xml\n");
-    expect(read(r.outDir, "_headers")).toBe("/admin/*\n  X-Robots-Tag: noindex, nofollow\n/design/*\n  X-Robots-Tag: noindex\n");
+    expect(read(r.outDir, "_headers")).toBe("/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'\n/admin/*\n  ! Content-Security-Policy\n  X-Robots-Tag: noindex, nofollow\n/admin/*\n  Content-Security-Policy: frame-ancestors 'none'\n/design/*\n  X-Robots-Tag: noindex\n");
     const sitemap = read(r.outDir, "sitemap.xml");
     const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
     const indexable = r.seo!.pages.filter((p) => p.indexable);

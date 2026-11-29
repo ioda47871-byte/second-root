@@ -117,7 +117,9 @@ test("the sample builds: the shop's page, its pictures, no script; a changed .pa
     assert.equal((cfg.seo ?? { indexing: "off" }).indexing, "off");
     const dist = (rel) => readFile(join(dir, "dist", rel), "utf8");
     assert.equal(await dist("robots.txt"), "User-agent: *\nAllow: /\n");
-    assert.equal(await dist("_headers"), "/*\n  X-Robots-Tag: noindex, nofollow\n");
+    const headers = await dist("_headers");
+    assert.match(headers, /^\/\*\n  Content-Security-Policy: default-src 'none'; [^\n]*frame-ancestors 'none'\n  X-Robots-Tag: noindex, nofollow\n/);
+    assert.match(headers, /\/admin\/\*\n  ! Content-Security-Policy\n/);
     await assert.rejects(readFile(join(dir, "dist", "sitemap.xml")));
     assert.match(await dist("404.html"), /noindex/);
     for (const n of (await readdir(join(dir, "content", "works"))).filter((x) => x.endsWith(".json"))) {

@@ -73,7 +73,8 @@ describe("SEO checker: each rule fires (one thing broken), with a Japanese messa
   it("off: a page without noindex, nofollow; _headers missing or wrong; a Disallow; a Sitemap line; a sitemap.xml", async () => {
     expect(await codesAfter("off", (d) => edit(d, work("seo-1"), (s) => s.replace('<meta name="robots" content="noindex, nofollow">\n', "")))).toEqual(["SEO_ROBOTS_META"]);
     expect(await codesAfter("off", (d) => rmSync(join(d, "_headers")))).toEqual(["SEO_HEADERS_MISSING"]);
-    expect(await codesAfter("off", (d) => writeFileSync(join(d, "_headers"), "/admin/*\n  X-Robots-Tag: noindex\n"))).toEqual(["SEO_HEADERS"]);
+    // (only the X-Robots-Tag line changes; the CSP stays)
+    expect(await codesAfter("off", (d) => edit(d, "_headers", (s) => s.replace("  X-Robots-Tag: noindex, nofollow\n", "")))).toEqual(["SEO_HEADERS"]);
     expect(await codesAfter("off", (d) => writeFileSync(join(d, "robots.txt"), "User-agent: *\nDisallow: /\n"))).toEqual(["SEO_ROBOTS_DISALLOW"]);
     expect(await codesAfter("off", (d) => writeFileSync(join(d, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`))).toEqual(["SEO_ROBOTS_SITEMAP"]);
     expect(await codesAfter("off", (d) => writeFileSync(join(d, "sitemap.xml"), "<urlset></urlset>"))).toEqual(["SEO_SITEMAP_PRESENT"]);
@@ -99,8 +100,8 @@ describe("SEO checker: each rule fires (one thing broken), with a Japanese messa
   it("on: robots.txt (Sitemap line, Disallow of an indexable page), _headers (site-wide noindex, /admin/), the top page noindex, the 404 page indexable", async () => {
     expect(await codesAfter("on", (d) => writeFileSync(join(d, "robots.txt"), "User-agent: *\nAllow: /\n"))).toEqual(["SEO_ROBOTS_SITEMAP"]);
     expect(await codesAfter("on", (d) => edit(d, "robots.txt", (s) => s.replace("Allow: /", "Disallow: /works/")))).toEqual(["SEO_ROBOTS_DISALLOW"]);
-    expect(await codesAfter("on", (d) => writeFileSync(join(d, "_headers"), "/*\n  X-Robots-Tag: noindex\n/admin/*\n  X-Robots-Tag: noindex, nofollow\n"))).toEqual(["SEO_HEADERS"]);
-    expect(await codesAfter("on", (d) => writeFileSync(join(d, "_headers"), "/design/*\n  X-Robots-Tag: noindex\n"))).toEqual(["SEO_HEADERS"]);
+    expect(await codesAfter("on", (d) => edit(d, "_headers", (s) => s.replace("frame-ancestors 'none'\n", "frame-ancestors 'none'\n  X-Robots-Tag: noindex\n")))).toEqual(["SEO_HEADERS"]);
+    expect(await codesAfter("on", (d) => edit(d, "_headers", (s) => s.replace("  ! Content-Security-Policy\n  X-Robots-Tag: noindex, nofollow\n", "  ! Content-Security-Policy\n")))).toEqual(["SEO_HEADERS"]);
     expect(await codesAfter("on", (d) => edit(d, "index.html", (s) => s.replace("<link rel=\"canonical\"", '<meta name="robots" content="noindex">\n<link rel="canonical"')))).toEqual(["SEO_ROBOTS_META", "SEO_SITEMAP_NOINDEX"]);
     expect(await codesAfter("on", (d) => edit(d, "404.html", (s) => s.replace('<meta name="robots" content="noindex">', "")))).toEqual(["SEO_ROBOTS_META"]);
   });

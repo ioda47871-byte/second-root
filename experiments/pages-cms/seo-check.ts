@@ -16,10 +16,15 @@
  *   - internal links and pictures resolve (a missing /works/ page, a missing #anchor); every <img> has alt, width, height
  *   - JSON-LD parses and holds only text that is visible on that page (name, address, phone, hours, breadcrumb names)
  *   - a private address (shop.addressPublic false) appears in no published file
+ *   - CSP (csp.ts): the shop pages' policy is present and strict (default-src 'none', no 'unsafe-inline' …), allows the
+ *     Web Analytics hosts exactly when a page carries the beacon, /admin/ gets only frame-ancestors 'none' from the
+ *     header (its <meta> does the rest); no inline style / script and no iframe on the pages
  * Pure reading: it changes nothing.
  */
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, posix, resolve } from "node:path";
+import { ANALYTICS_CSP, BEACON_SRC } from "./analytics";
+import { ADMIN_HEADER_CSP } from "./csp";
 import type { SeoSettings } from "./seo";
 
 export type SeoFinding = { code: string; file: string; message: string };
@@ -82,6 +87,11 @@ export async function checkDist(o: SeoCheckInput): Promise<SeoFinding[]> {
     if (on && p.file === "404.html" && !p.noindex) add("SEO_ROBOTS_META", p.file, "404 の頁に noindex がありません。");
     if (on && p.file === "index.html" && p.noindex) add("SEO_ROBOTS_META", p.file, "検索に出す設定なのに、トップ頁が noindex になっています。");
   }
+  for (const p of pages) {
+    if (/<style[\s>]|\sstyle="/i.test(p.html)) add("SEO_INLINE_STYLE", p.file, `頁に直接書いたスタイル（style 属性・<style>）があります（${p.file}）。CSP（style-src 'self'）で止まるので、style.css に移してください。`);
+    for (const m of p.html.matchAll(/<script\b([^>]*)>/gi)) if (!/\ssrc="/i.test(m[1]!) && !/type="application\/ld\+json"/i.test(m[1]!)) add("SEO_INLINE_SCRIPT", p.file, `頁に直接書いたスクリプトがあります（${p.file}）。CSP で止まります。`);
+    if (/<iframe[\s>]/i.test(p.html)) add("SEO_CSP_FRAME", p.file, `埋め込み（iframe）があります（${p.file}）。地図などの埋め込みは CSP の frame-src の許可が要ります（csp.ts の MAPS_EMBED_CSP）。`);
+  }
   for (const p of pages) if (!p.title) add("SEO_TITLE_MISSING", p.file, `頁の題名（title）がありません（${p.file}）。`);
 
   // _headers
@@ -89,11 +99,17 @@ export async function checkDist(o: SeoCheckInput): Promise<SeoFinding[]> {
   if (headers === undefined) add("SEO_HEADERS_MISSING", "_headers", "_headers がありません（検索に出さない指示をファイルにも付けるために必要です）。");
   else {
     const rules = parseHeaders(headers);
-    const sitewide = rules.find((r) => r.pattern === "/*")?.headers.find((h) => h.name.toLowerCase() === "x-robots-tag")?.value ?? "";
+    // the headers a request would get, by Cloudflare's documented rules (headersFor)
+    const at = (path: string) => headersFor(rules, path);
+    const sitewide = at("/")["x-robots-tag"] ?? "";
     if (!on && sitewide.replace(/\s/g, "") !== "noindex,nofollow") add("SEO_HEADERS", "_headers", "検索に出さない設定なのに、_headers の「/*」に「X-Robots-Tag: noindex, nofollow」がありません。");
     if (on && /noindex/.test(sitewide)) add("SEO_HEADERS", "_headers", "検索に出す設定なのに、_headers がサイト全体を noindex にしています。");
-    const admin = rules.find((r) => r.pattern === "/admin/*")?.headers.find((h) => h.name.toLowerCase() === "x-robots-tag")?.value ?? "";
-    if (on && !/noindex/.test(admin)) add("SEO_HEADERS", "_headers", "管理画面（/admin/）に X-Robots-Tag: noindex がありません。");
+    if (on && !/noindex/.test(at("/admin/")["x-robots-tag"] ?? "")) add("SEO_HEADERS", "_headers", "管理画面（/admin/）に X-Robots-Tag: noindex がありません。");
+    // Content-Security-Policy (csp.ts): present, strict, exactly the hosts the site's features need
+    const beacon = [...text.entries()].some(([f, t]) => f.endsWith(".html") && !f.startsWith("admin/") && t.includes(BEACON_SRC));
+    for (const msg of cspProblems(at("/")["content-security-policy"] ?? "", beacon)) add("SEO_CSP", "_headers", msg);
+    const adminCsp = at("/admin/")["content-security-policy"] ?? "";
+    if (adminCsp !== ADMIN_HEADER_CSP) add("SEO_CSP_ADMIN", "_headers", `管理画面（/admin/）のヘッダの CSP は「${ADMIN_HEADER_CSP}」だけにしてください（店の頁の CSP が重なると管理画面が動きません）。今は「${adminCsp || "なし"}」です。`);
   }
 
   // robots.txt
@@ -211,16 +227,58 @@ async function checkTarget(dist: string, page: Page, href: string, all: readonly
 }
 
 /** Cloudflare Pages' _headers: a path line, then indented `Name: value` lines (developers.cloudflare.com/pages/configuration/headers/). */
-export function parseHeaders(text: string): { pattern: string; headers: { name: string; value: string }[] }[] {
-  const rules: { pattern: string; headers: { name: string; value: string }[] }[] = [];
+export type HeaderRule = { pattern: string; headers: { name: string; value: string; detach?: true }[] };
+export function parseHeaders(text: string): HeaderRule[] {
+  const rules: HeaderRule[] = [];
   for (const line of text.split("\n")) {
     if (!line.trim() || line.trim().startsWith("#")) continue;
     if (/^\s/.test(line)) {
-      const m = /^\s+([^:]+):\s*(.*)$/.exec(line);
-      if (m && rules.length) rules[rules.length - 1]!.headers.push({ name: m[1]!.trim(), value: m[2]!.trim() });
+      const detach = /^\s+!\s*(\S+)\s*$/.exec(line);
+      const m = /^\s+([^:!]+):\s*(.*)$/.exec(line);
+      if (detach && rules.length) rules[rules.length - 1]!.headers.push({ name: detach[1]!, value: "", detach: true });
+      else if (m && rules.length) rules[rules.length - 1]!.headers.push({ name: m[1]!.trim(), value: m[2]!.trim() });
     } else rules.push({ pattern: line.trim(), headers: [] });
   }
   return rules;
+}
+
+/**
+ * The headers Cloudflare Pages would send for a path, by its documented rules (developers.cloudflare.com/pages/
+ * configuration/headers/): rules in file order; every matching rule's headers are inherited; a header set twice is
+ * joined with ", "; `! Name` removes what earlier rules set. `*` is one greedy splat (it may match nothing here — an
+ * assumption, unverified on Pages), `:name` one path segment; absolute-URL patterns are not used by our files.
+ * Header names in lower case.
+ */
+export function headersFor(rules: readonly HeaderRule[], path: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const r of rules) {
+    if (!r.pattern.startsWith("/")) continue;
+    const re = new RegExp(`^${r.pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/:[A-Za-z]\w*/g, "[^/]+")}$`);
+    if (!re.test(path)) continue;
+    for (const h of r.headers) {
+      const k = h.name.toLowerCase();
+      if (h.detach) delete out[k];
+      else out[k] = out[k] ? `${out[k]}, ${h.value}` : h.value;
+    }
+  }
+  return out;
+}
+
+/** What is wrong with the shop pages' CSP (empty: fine). `beacon`: a page carries the Web Analytics beacon. */
+export function cspProblems(csp: string, beacon: boolean): string[] {
+  if (!csp) return ["店の頁に Content-Security-Policy がありません（_headers の「/*」）。"];
+  const d = new Map(csp.split(";").map((x) => x.trim()).filter(Boolean).map((x) => { const [k, ...v] = x.split(/\s+/); return [k!.toLowerCase(), v] as const; }));
+  const out: string[] = [];
+  const want = (k: string, v: string) => (d.get(k)?.join(" ") === v ? null : `CSP の ${k} は「${v}」にしてください（今は「${d.get(k)?.join(" ") ?? "なし"}」）。`);
+  for (const [k, v] of [["default-src", "'none'"], ["style-src", "'self'"], ["img-src", "'self'"], ["base-uri", "'self'"], ["form-action", "'self'"], ["object-src", "'none'"], ["frame-ancestors", "'none'"]] as const) {
+    const m = want(k, v);
+    if (m) out.push(m);
+  }
+  const scripts = beacon ? ANALYTICS_CSP["script-src"].join(" ") : "'none'";
+  const connect = beacon ? ANALYTICS_CSP["connect-src"].join(" ") : "'none'";
+  for (const m of [want("script-src", scripts), want("connect-src", connect)]) if (m) out.push(m);
+  if (/'unsafe-inline'|'unsafe-eval'|'unsafe-hashes'|(^|\s)\*(\s|;|$)/.test(csp)) out.push("CSP に 'unsafe-inline'・'unsafe-eval'・* などの緩い許可があります。");
+  return out;
 }
 
 /** The plain report (one line per finding, Japanese). */

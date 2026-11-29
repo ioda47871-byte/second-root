@@ -23,6 +23,7 @@
  *             pictures (/design/: X-Robots-Tag noindex), unreferenced media (never published: build.ts).
  */
 import { publicAddress, type ShopInfo, type Work, type WorkPhoto } from "./content-model";
+import { ADMIN_HEADER_CSP } from "./csp";
 
 export type SeoIndexing = "off" | "on";
 export type SeoSettings = { indexing: SeoIndexing; siteUrl?: string };
@@ -39,7 +40,8 @@ export type SiteSeo = {
   topTitle: (shopName: string) => string;
   /** The site's service sections, matched in order against a work's 施工種別 (first keyword hit wins). */
   services: readonly { anchor: string; label: string; keywords: readonly string[] }[];
-  renderWork: (ctx: WorkPageContext) => string;
+  /** the page, and the CSS rules it needs (merged into style.css: no inline style under the CSP) */
+  renderWork: (ctx: WorkPageContext) => { html: string; css: string };
   renderNotFound: (ctx: { shopName: string; head: string }) => string;
 };
 
@@ -208,9 +210,23 @@ export function breadcrumbs(siteUrl: string, w: Work): Record<string, unknown> {
 /** Never `Disallow`: crawlers must reach the pages to see their noindex. "off" has no Sitemap line. */
 export const robotsTxt = (s: SeoSettings) => (s.indexing === "off" ? "User-agent: *\nAllow: /\n" : `User-agent: *\nAllow: /\n\nSitemap: ${s.siteUrl}/sitemap.xml\n`);
 
-/** Cloudflare Pages' _headers: the demo blocks every file; a live site keeps /admin/ and the AI design pictures out. */
-export const headersFile = (s: SeoSettings) =>
-  s.indexing === "off" ? "/*\n  X-Robots-Tag: noindex, nofollow\n" : "/admin/*\n  X-Robots-Tag: noindex, nofollow\n/design/*\n  X-Robots-Tag: noindex\n";
+/**
+ * Cloudflare Pages' _headers (https://developers.cloudflare.com/pages/configuration/headers/): rules apply in order, a
+ * URL matched by several inherits all their headers, and `! Name` removes what earlier rules added.
+ *   /*        the shop pages' CSP (csp.ts) — and, with indexing "off", X-Robots-Tag noindex, nofollow for every file
+ *   /admin/*  the shop CSP detached (the Sveltia page keeps its own <meta> CSP: unpkg, GitHub, Additions, wasm), then
+ *             only `frame-ancestors 'none'` added; with "on" also X-Robots-Tag noindex, nofollow
+ *   /design/* with "on": X-Robots-Tag noindex (the AI design pictures)
+ * Unverified on Pages itself: whether `/admin/*` matches `/admin/` (an empty splat) and the detach-then-add order;
+ * the local emulation (seo-check.ts headersFor) follows the documented rules.
+ */
+export const headersFile = (s: SeoSettings, csp: string) =>
+  [
+    `/*\n  Content-Security-Policy: ${csp}\n${s.indexing === "off" ? "  X-Robots-Tag: noindex, nofollow\n" : ""}`,
+    `/admin/*\n  ! Content-Security-Policy\n${s.indexing === "on" ? "  X-Robots-Tag: noindex, nofollow\n" : ""}`,
+    `/admin/*\n  Content-Security-Policy: ${ADMIN_HEADER_CSP}\n`,
+    ...(s.indexing === "on" ? ["/design/*\n  X-Robots-Tag: noindex\n"] : []),
+  ].join("");
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 export function sitemapXml(siteUrl: string, entries: readonly { path: string; lastmod?: string }[]): string {
