@@ -156,7 +156,7 @@
 | トップ | `{店名}｜{地域}の{主な業種}`（地域・業種は事実表で確定した語） | 店の紹介文（事実表から作り、お客様が確認した文）。**サイト全体の説明はここだけ** | `shop.name`・事実表 |
 | 作業の頁 | `{作業名}｜{店名}` | その作業の実際の説明の冒頭（工程・所要時間・料金の目安など、ある事実だけ） | 作業の欄（作業の collection を作る場合） |
 | 施工実績の一覧 | `施工実績｜{店名}` | 実績の件数や最近の作業の種類から組み立て（例: 「{最近の作業名}など、実際に手がけた作業の写真」）。一覧は集約頁なので site-level でも可 | `works[]` |
-| 施工実績の個別（品質の門を通ったものだけ） | `{vehicle}の{service}｜{店名}` | `description` の先頭（無ければ頁を作らない。§11） | `vehicle`・`service`・`description` |
+| 施工実績の個別（品質の門を通ったものだけ） | `{車種}｜{施工種別}の施工実績｜{店名}`（実装 `seo.ts` と同じ。2026-11-29 に前の版の `{vehicle}の{service}｜{店名}` から更新） | `description` の先頭（無ければ頁を作らない。§11） | `vehicle`・`service`・`description` |
 | お知らせの個別 | `{title}｜{店名}` | `body` の先頭 | `title`・`body` |
 | アクセス・営業時間 | `アクセス・営業時間｜{店名}` | 住所と営業時間の事実から組み立て（公式の良い例も営業時間と所在地を含む） | `shop.address`・`shop.hours` |
 | プライバシー等 | `{頁名}｜{店名}` | 省略可（Google が本文から作る） | — |
@@ -518,8 +518,10 @@ Google の数値は §6.1 の 3 つ（LCP 2.5 秒以内・INP 200 ミリ秒未�
   - https://www.cloudflare.com/web-analytics/ : "Privacy-first, lightweight, accurate web analytics—for free" / "Cloudflare Web Analytics does not use any client-side state, such as cookies or localStorage, to collect usage metrics." / "We also don’t “fingerprint” individuals via their IP address, User Agent string, or any other data..."
   - https://developers.cloudflare.com/web-analytics/about/ : "Cloudflare Web Analytics provides free, privacy-first analytics for your website without changing your DNS or using Cloudflare’s proxy." / "Cloudflare Web Analytics does not collect or use your visitors’ personal data."（Cloudflare のアカウントと頁の JavaScript の断片が要る）
   - https://developers.cloudflare.com/pages/how-to/web-analytics/ : "Cloudflare Pages offers a one-click setup for Web Analytics:" / "Cloudflare will automatically add the JavaScript snippet to your Pages site on the next deployment." / "For Cloudflare to automatically add the JavaScript snippet, your pages need to have valid HTML."
-- 技術の判断: **無料・cookie なし・個人データを集めない**と公式が明記しているので、店のサイトの任意の計測として採用できる。Pages の「Metrics → Enable」で次のデプロイから自動で断片が入る。
-- 注意: ①断片は `static.cloudflareinsights.com` などへの通信を足すので、CSP（`script-src`・`connect-src`）の許可が要る（具体のホスト名は**未確認**、有効化後に実際の HTML で確かめる）。既存の「店の頁から第三者へ通信しない」検査との調整が要る。②Pages のプロジェクトを持つ Cloudflare アカウント（お客様名義か Second Root か）の画面でしか数字が見えない。名義は引き渡しの設計と合わせる。
+- 技術の判断: **無料・cookie なし・個人データを集めない**と公式が明記しているので、店のサイトの任意の計測として採用できる。
+- **入れ方（2026-11-29 更新、実装に合わせた）**: Pages の「Metrics → Enable」（ワンクリック）は**使わない**。実装（`experiments/pages-cms/analytics.ts`、PR #410）は、`site.config.json` の `analytics.cloudflare` に site token と `consent: true` がある場合だけ、構築が Cloudflare の手動の beacon の断片を全頁に入れる。`consent` が無ければ構築が止まり（`ANALYTICS_CONSENT_MISSING`）、架空の店では入れられない（`ANALYTICS_FICTIONAL_SITE`）。ワンクリックを有効にすると、Cloudflare が断片を自動で入れるので、この同意と架空の店の検査を通らずに計測が始まり、手動の断片と重なって**二重に数える**おそれがある。
+- プライバシーの説明の文（IP アドレスは最寄りのデータセンターで破棄され保存されない、データは閲覧者の国・地域とは別の場所で処理されうる）の出典は Cloudflare の RUM beacon の頁（Speed の Observatory の文書） https://developers.cloudflare.com/speed/observatory/rum-beacon/ （`analytics.ts` の `ANALYTICS_PRIVACY_NOTE_JA` の注記が挙げる出典、参照 2026-11-29）。ほかの文は上の 3 頁と https://developers.cloudflare.com/web-analytics/data-metrics/data-origin-and-collection/ ・ https://developers.cloudflare.com/web-analytics/faq/ 。
+- 注意: ①断片は `static.cloudflareinsights.com` などへの通信を足すので、CSP（`script-src`・`connect-src`）の許可が要る（2026-11-29 更新: 手動の断片は `https://static.cloudflareinsights.com/beacon.min.js` を読み、`https://cloudflareinsights.com/cdn-cgi/rum` へ送る。CSP の項目は `analytics.ts` の `ANALYTICS_CSP`。実環境での確認はまだ）。既存の「店の頁から第三者へ通信しない」検査との調整が要る。②Pages のプロジェクトを持つ Cloudflare アカウント（お客様名義か Second Root か）の画面でしか数字が見えない。名義は引き渡しの設計と合わせる。
 - 標準の位置づけ: 使う場合も、**計測のスクリプトは Cloudflare の 1 つだけ**。他の計測は入れない。標準として採る（決定済み、§14-4）。通信先・CSP・プライバシーへの影響を確かめ、**顧客の同意の後に**有効にする。
 
 ### 10.3 月 1 回のお客様向けの報告（1 枚）
@@ -553,7 +555,7 @@ Google の数値は §6.1 の 3 つ（LCP 2.5 秒以内・INP 200 ミリ秒未�
 | 実際の写真が 1 枚以上 | `photos` が 1 枚以上で、画像ファイルが存在 |
 | 写真に説明がある | 少なくとも 1 枚の `imageAlt` が空でない（または §6.2 の組み立てが可能） |
 
-- 文字数の下限は設けない（Google は文字数を求めていない）。判定は「その頁にしか無い事実があるか」で行う。
+- **説明文は空白を除いて 30 字以上**（実装: `experiments/pages-cms/seo.ts` の `WORK_INDEX_RULES.minDescriptionChars: 30`）。これは **Second Root の社内の規則で、Google の基準ではない**（Google は文字数を求めていない。§1.1）。理由: 説明が無いと個別頁は一覧の札（車種・施工種別・写真）の繰り返しになるので、「その頁にしか無い事実」が少なくとも 1 文あることの目安として小さな下限を置く。文字数の目標として水増しを求めるものではない（§1.3）。30 字未満の項目も頁は表示され、`noindex` で sitemap から外れるだけ（`description_short`）。（2026-11-29 更新: 前の版の「文字数の下限は設けない」を実装に合わせた）
 - 門を通らない項目も、**一覧の頁には出してよい**（一覧の頁の中身として価値がある）。
 - 門の判定は構築で行い、結果（index / 一覧のみ）を構築の記録に出す。CMS の注意書きに「説明文を書くと、この実績が単独の頁として検索に出る対象になります」と書き、お客様に理由が分かるようにする。
 
@@ -633,7 +635,7 @@ Google の数値は §6.1 の 3 つ（LCP 2.5 秒以内・INP 200 ミリ秒未�
 
 | 事項 | 状態 |
 |---|---|
-| Cloudflare Web Analytics の費用・cookie の有無・Pages での有効化 | 確認済み（§10.2）。断片の通信先のホスト名と CSP への影響は**未確認** |
+| Cloudflare Web Analytics の費用・cookie の有無・Pages での有効化 | 確認済み（§10.2）。断片の通信先と CSP の項目は `analytics.ts` に記載（2026-11-29）。実環境での確認は**未確認**。ワンクリックは使わない（§10.2） |
 | Google トレンドの数値の意味（公式ヘルプ） | 確認済み（§2.2） |
 | Search Console のデータ保存期間（16 か月） | 2018 年の公式ブログでのみ確認（§10.1）。現行ヘルプでは**未確認** |
 | Search Console を「月 1 回」見る推奨 | 公式の推奨としては**未確認**（社内の運用として採用） |

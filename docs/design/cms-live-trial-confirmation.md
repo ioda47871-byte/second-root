@@ -1,5 +1,7 @@
 # CMS の実環境の試験: 最終確認の依頼（オーナーの署名用、Issue #380）
 
+> **置き換え済み（2026-11-29）**: これは hosted の Pages CMS の時期（2026-11-27）の確認の依頼で、記録のために残す。試験は実際には Organization `sr-cms-trial` で行い（§1 の「個人のアカウント・組織は作らない」とは違う）、顧客向けのログインは Sveltia CMS Additions に変えた。今の試験の手順は [`cms-additions-trial-steps.md`](cms-additions-trial-steps.md)、納品の標準は [`cms-delivery-standard.md`](cms-delivery-standard.md)、結果は [`cms-live-trial-results.md`](cms-live-trial-results.md)。
+
 2026-11-27。状態: **確認の依頼だけ**。Claude はサインイン・アカウントの作成・GitHub App の導入・公開・送信をしていない。
 オーナーは 2026-11-27 に実環境の試験（Pages CMS + GitHub + Cloudflare Pages、**架空の自動車施工店のデータだけ**）を承認した。
 実際の導入・作成・公開は、**この頁の対象と権限を見たうえでのオーナーの最終確認の後**に行う。問い合わせの送信は承認されていない。

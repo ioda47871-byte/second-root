@@ -1,5 +1,7 @@
 # CMS のサインイン方式の選択（Issue #380）: Additions か「Sign In with GitHub」か
 
+> **2026-11-29 追記**: 案 1（Additions）の実環境の試験で、2026-11-28 に iPhone（Brave）から ID・パスワードで入り、写真 3 枚つきの施工実績の保存と自動の公開が**成功した（管理者のアカウントで。編集者の権限・HEIC・Safari・利用者の管理は未検証）**。結果は [`cms-live-trial-results.md`](cms-live-trial-results.md)。本書の「iPhone の実機で試すまで『動く』とは言わない」などの記述は 2026-11-28 時点の調べのまま残す。
+
 2026-11-28。状態: **調べだけ**。サインイン・アカウント作成・Deploy・送信・公開の変更は何もしていない。
 対象: 架空の車の店の試験サイト（GitHub の Organization の repo + Cloudflare Pages、Sveltia CMS 5.0.3、GitHub backend）。
 オーナーは「顧客が token を作って貼る」サインインを不可とした。残る 2 案を、オーナーの必須条件で比べる。
