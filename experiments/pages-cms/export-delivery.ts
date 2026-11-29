@@ -43,6 +43,7 @@ export const SITE_FILES = [
   "price-display.ts",
   "provenance.ts",
   "seo.ts",
+  "seo-check.ts",
   "shop-site.ts",
   "sveltia-config.ts",
   "uuid.ts",
