@@ -134,7 +134,26 @@ test("the sample builds: the shop's page, its pictures, no script; a changed .pa
     await writeJson(join(dir, "site.config.json"), { ...cfg, seo: { indexing: "on" } });
     assert.equal(await codeOf(build({ root: dir, today: TODAY })), "SEO_FICTIONAL_SITE");
     assert.deepEqual(await snapshot(dir), before);
+    // Cloudflare Web Analytics without the customer's consent is refused; dist/ stays
+    await writeJson(join(dir, "site.config.json"), { ...cfg, analytics: { cloudflare: { consent: false } } });
+    assert.equal(await codeOf(build({ root: dir, today: TODAY })), "ANALYTICS_CONSENT_MISSING");
+    assert.deepEqual(await snapshot(dir), before);
     await writeJson(join(dir, "site.config.json"), cfg);
+    // the pre-publication SEO check runs on every build: the address turned off but typed into 営業時間の補足 is found,
+    // the build stops with a Japanese message and dist/ stays
+    if (shopSite.profile.addressPrivacy) {
+      const shopFile = join(dir, "content", "shop.json");
+      const shop = await readJson(shopFile);
+      await writeJson(shopFile, { ...shop, addressPublic: false, hoursNote: `場所は${shop.address}です` });
+      const err = await build({ root: dir, today: TODAY }).catch((e) => e);
+      assert.equal(err.code, "SEO_CHECK_FAILED");
+      assert.match(err.message, /非公開にした住所が公開のファイルに入っています/);
+      assert.deepEqual(await snapshot(dir), before);
+      await writeJson(shopFile, { ...shop, addressPublic: false });
+      await build({ root: dir, today: TODAY });
+      assert.doesNotMatch(await readFile(join(dir, "dist", "index.html"), "utf8"), new RegExp(shop.address.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+      await writeJson(shopFile, shop);
+    }
   }
   await writeFile(join(dir, ".pages.yml"), `${await readFile(join(dir, ".pages.yml"), "utf8")}# edited\n`);
   assert.equal(await codeOf(build({ root: dir, today: TODAY })), "PAGES_YML_CHANGED");

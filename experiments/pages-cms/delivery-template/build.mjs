@@ -11,6 +11,8 @@
 //      page from the working copy with every content and photo check.
 //      A site with SEO (the car-care site) also gets a page per shown work (works/<id>/), 404.html, robots.txt,
 //      _headers and, only with site.config.json `seo.indexing: "on"`, sitemap.xml. Absent `seo` = "off" (noindex).
+//      Then the SEO check (site/seo-check.ts) reads the new dist/: any finding stops the build (SEO_CHECK_FAILED, with
+//      a Japanese line per problem).
 //   5. Only when everything passed does the new page replace dist/. A stopped build leaves dist/ as it was (and on
 //      Cloudflare Pages the last successful deployment stays published).
 //
@@ -40,7 +42,7 @@ let unregister;
 async function siteModules(root) {
   unregister ??= register();
   const load = (name) => import(pathToFileURL(join(root, "site", name)).href);
-  const [build, shopSite, pagesConfig, contentModel, photos, provenance, sveltiaConfig] = await Promise.all([
+  const [build, shopSite, pagesConfig, contentModel, photos, provenance, sveltiaConfig, seoCheck] = await Promise.all([
     load("build.ts"),
     load("shop-site.ts"),
     load("pages-config.ts"),
@@ -48,8 +50,9 @@ async function siteModules(root) {
     load("photos.ts"),
     load("provenance.ts"),
     load("sveltia-config.ts"),
+    load("seo-check.ts"),
   ]);
-  return { build, shopSite, pagesConfig, contentModel, photos, provenance, sveltiaConfig };
+  return { build, shopSite, pagesConfig, contentModel, photos, provenance, sveltiaConfig, seoCheck };
 }
 
 const exists = (p) => stat(p).then(() => true, () => false);
@@ -91,11 +94,18 @@ export async function build({ root = HERE, today = tokyoToday() } = {}) {
   const next = join(work, "dist");
   // (SEO: site.config.json `seo` — absent means indexing "off"; the site code refuses "on" for a fictional shop)
   const seo = site.seo ? { ...(config.seo !== undefined ? { seo: config.seo } : {}), lastmod: await workLastmod(root) } : config.seo !== undefined ? { seo: config.seo } : {};
-  const result = await m.build.buildSite({ repo, outDir: next, today, site, ...seo });
+  // (Cloudflare Web Analytics: site.config.json `analytics` — absent means off; refused without the customer's consent)
+  const result = await m.build.buildSite({ repo, outDir: next, today, site, ...seo, ...(config.analytics !== undefined ? { analytics: config.analytics } : {}) });
   // the Sveltia admin page (its own page: it loads the pinned Sveltia script; the shop's page never links to it)
   if (config.sveltia) {
     await mkdir(join(next, "admin"), { recursive: true });
     for (const f of ["index.html", "config.yml"]) await cp(join(root, "admin", f), join(next, "admin", f));
+  }
+  // 4b. SEO: the pre-publication check over the new dist/ (site/seo-check.ts); any finding stops the build, dist/ stays
+  if (site.seo && result.seo) {
+    const privateAddress = content.shop.addressPublic === false && content.shop.address ? content.shop.address : undefined;
+    const findings = await m.seoCheck.checkDist({ dist: next, settings: result.seo.settings, fictional: site.seo.fictional, ...(privateAddress ? { privateAddress } : {}) });
+    if (findings.length) throw new TemplateBuildError("SEO_CHECK_FAILED", `\n${m.seoCheck.seoReport(findings)}`);
   }
   // 5. swap in only now
   const dist = join(root, "dist");

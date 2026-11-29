@@ -27,6 +27,7 @@ const TEMPLATE = join(HERE, "delivery-template");
 
 /** The page code and checks the build needs (build.ts's import closure), copied verbatim into site/. */
 export const SITE_FILES = [
+  "analytics.ts",
   "auto-fixtures.ts",
   "auto-site.ts",
   "bakery-site.ts",
@@ -43,6 +44,7 @@ export const SITE_FILES = [
   "price-display.ts",
   "provenance.ts",
   "seo.ts",
+  "seo-check.ts",
   "shop-site.ts",
   "sveltia-config.ts",
   "uuid.ts",
