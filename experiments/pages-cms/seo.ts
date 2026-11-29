@@ -22,7 +22,7 @@
  *   never     hidden works (no page at all), /admin/ (noindex meta + X-Robots-Tag, never robots.txt), the site's AI design
  *             pictures (/design/: X-Robots-Tag noindex), unreferenced media (never published: build.ts).
  */
-import type { ShopInfo, Work, WorkPhoto } from "./content-model";
+import { publicAddress, type ShopInfo, type Work, type WorkPhoto } from "./content-model";
 
 export type SeoIndexing = "off" | "on";
 export type SeoSettings = { indexing: SeoIndexing; siteUrl?: string };
@@ -183,16 +183,18 @@ export function headTags(o: { settings: SeoSettings; description: string; path: 
 }
 
 const DAY: Record<ShopInfo["hours"][number]["day"], string> = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
-/** LocalBusiness from the shop's entered facts only (no reviews, ratings, prices or geo); null without an address. */
+/** LocalBusiness from the shop's entered facts only (no reviews, ratings, prices or geo); null without a PUBLIC address
+ * (owner 2026-11-29: a shop that keeps its address private gets no LocalBusiness, and the address appears nowhere). */
 export function localBusiness(seo: SiteSeo, shop: ShopInfo, siteUrl: string): Record<string, unknown> | null {
-  if (!shop.address) return null;
+  const address = publicAddress(shop);
+  if (!address) return null;
   const hours = shop.hours.filter((h) => !h.closed && h.open && h.close).map((h) => ({ "@type": "OpeningHoursSpecification", dayOfWeek: `https://schema.org/${DAY[h.day]}`, opens: h.open, closes: h.close }));
   return {
     "@context": "https://schema.org",
     "@type": seo.businessType,
     name: shop.name,
     url: `${siteUrl}/`,
-    address: { "@type": "PostalAddress", streetAddress: shop.address },
+    address: { "@type": "PostalAddress", streetAddress: address },
     ...(shop.phone ? { telephone: shop.phone } : {}),
     ...(hours.length ? { openingHoursSpecification: hours } : {}),
   };

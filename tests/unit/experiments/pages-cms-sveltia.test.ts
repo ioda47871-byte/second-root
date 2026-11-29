@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { buildSite } from "@/experiments/pages-cms/build";
 import { checkSveltiaBackend, exportDelivery } from "@/experiments/pages-cms/export-delivery";
 import { Q1_TODAY, writeFixture } from "@/experiments/pages-cms/fixtures";
-import { pagesConfig } from "@/experiments/pages-cms/pages-config";
+import { cmsSchema, pagesConfig } from "@/experiments/pages-cms/pages-config";
 import { AUTO_SITE } from "@/experiments/pages-cms/shop-site";
 import { SVELTIA_SCRIPT, SVELTIA_TRANSFORM, SVELTIA_VERSION, sveltiaAdminHtml, sveltiaConfig, sveltiaCsp, sveltiaYaml } from "@/experiments/pages-cms/sveltia-config";
 import { autoSiteWithDesign, writeSyntheticDesign } from "./synthetic-design";
@@ -27,7 +27,7 @@ afterAll(() => {
 const DESIGN = join(tmp(), "design");
 writeSyntheticDesign(DESIGN);
 const AUTO = autoSiteWithDesign(DESIGN);
-const schema = { extensions: AUTO_SITE.profile.extensions, collections: AUTO_SITE.profile.collections };
+const schema = cmsSchema(AUTO_SITE.profile);
 type F = { name: string; widget: string; required?: boolean; fields?: F[]; field?: F; options?: { value: string }[]; default?: unknown; [k: string]: unknown };
 
 describe("admin/config.yml is generated from the same schema as .pages.yml", () => {

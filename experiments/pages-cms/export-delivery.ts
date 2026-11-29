@@ -17,7 +17,7 @@ import { basename, join, relative, resolve } from "node:path";
 import { writeFixture } from "./fixtures";
 import { DEFAULT_DESIGN_DIR, stageDesignPictures } from "./design-pictures";
 import { loadDesignMaterials } from "./photos";
-import { pagesYaml } from "./pages-config";
+import { cmsSchema, pagesYaml } from "./pages-config";
 import { sveltiaAdminHtml, sveltiaYaml, type SveltiaBackend } from "./sveltia-config";
 import { SHOP_SITES } from "./shop-site";
 
@@ -152,13 +152,13 @@ async function writeExport(out: string, site: (typeof SHOP_SITES)[number], fixtu
   }
   await mkdir(join(out, "tests"), { recursive: true });
   for (const [from, to] of Object.entries(TEMPLATE_FILES)) await copyFile(join(TEMPLATE, from), join(out, to));
-  await writeFile(join(out, ".pages.yml"), pagesYaml({ extensions: site.profile.extensions, ...(site.profile.collections ? { collections: site.profile.collections } : {}) }));
+  await writeFile(join(out, ".pages.yml"), pagesYaml(cmsSchema(site.profile)));
   // Issue #380 PoC (opt-in): the Sveltia CMS admin page beside Pages CMS — admin/index.html (pinned script) and the
   // generated admin/config.yml, and the backend in site.config.json (the build checks the config against it)
   if (sveltia) {
     await mkdir(join(out, "admin"), { recursive: true });
     await writeFile(join(out, "admin", "index.html"), sveltiaAdminHtml(sveltia));
-    await writeFile(join(out, "admin", "config.yml"), sveltiaYaml({ extensions: site.profile.extensions, ...(site.profile.collections ? { collections: site.profile.collections } : {}) }, sveltia));
+    await writeFile(join(out, "admin", "config.yml"), sveltiaYaml(cmsSchema(site.profile), sveltia));
   }
   // SEO step 1: a site with SEO starts with indexing "off" (noindex everywhere) until a real customer site is approved
   await writeFile(join(out, "site.config.json"), `${JSON.stringify({ site: site.id, ...(sveltia ? { sveltia } : {}), ...(site.seo ? { seo: { indexing: "off" } } : {}) }, null, 2)}\n`);

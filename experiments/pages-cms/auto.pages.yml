@@ -109,6 +109,11 @@ content:
           message: "住所は 120 字まで。記号 < > とリンク（http・www）は書けません。前後の空白は保存されたまま残り、構築のときに除きます"
         options:
           maxlength: 120
+      - name: "addressPublic"
+        label: "住所をサイトに表示する"
+        type: "boolean"
+        default: true
+        description: "オフにすると、住所は頁にも検索エンジン向けの情報にも出ません"
       - name: "phone"
         label: "電話"
         type: "string"

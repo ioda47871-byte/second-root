@@ -7,7 +7,7 @@
  * or scripts. It turns on the `sizes` extension (a café's S / M / L), not the bakery's allergens / shelf life.
  */
 import type { Announcement, MenuItem, ShopInfo, ShopProfile } from "./content-model";
-import { shownGenerated, viewOf, type ShopContent } from "./content-model";
+import { publicAddress, shownGenerated, viewOf, type ShopContent } from "./content-model";
 
 export const CAFE_PROFILE: ShopProfile = { fixedName: "架空のカフェ 木洩れ日珈琲", extensions: ["sizes"] };
 
@@ -55,7 +55,7 @@ export function renderCafe(content: ShopContent, today: string, slotOf?: (image:
 <main id="menu" class="menu">${menu}</main>
 ${side(v.shop, v.news, today)}
 </div>
-<footer data-q1="section"><p>${e(v.shop.name)}</p>${v.shop.address ? `<p>${e(v.shop.address)}</p>` : ""}${v.shop.phone ? `<p>${e(v.shop.phone)}</p>` : ""}${shownGenerated(v) ? '<p class="note">「イメージ」の写真は生成した画像素材で、店の写真ではありません。</p>' : ""}</footer>
+<footer data-q1="section"><p>${e(v.shop.name)}</p>${publicAddress(v.shop) ? `<p>${e(publicAddress(v.shop))}</p>` : ""}${v.shop.phone ? `<p>${e(v.shop.phone)}</p>` : ""}${shownGenerated(v) ? '<p class="note">「イメージ」の写真は生成した画像素材で、店の写真ではありません。</p>' : ""}</footer>
 </body>
 </html>
 `;

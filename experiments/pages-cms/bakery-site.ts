@@ -9,7 +9,7 @@
  * is a plain rectangle with a fixed aspect (object-fit: cover), so a replaced picture of any shape keeps the layout.
  */
 import type { Announcement, MenuItem, ShopInfo, ShopProfile } from "./content-model";
-import { shownGenerated, viewOf, type ShopContent } from "./content-model";
+import { publicAddress, shownGenerated, viewOf, type ShopContent } from "./content-model";
 
 /**
  * What this shop's page code declares (owner decision 2026-11-26): its name is fixed (the brand is this code), and it
@@ -70,7 +70,7 @@ ${news(v.news)}
 <div id="menu" class="menu">${menu}</div>
 ${hours(v.shop, today)}
 </main>
-<footer data-q1="section"><p>${e(v.shop.name)}</p>${v.shop.address ? `<p>${e(v.shop.address)}</p>` : ""}${v.shop.phone ? `<p>${e(v.shop.phone)}</p>` : ""}${shownGenerated(v) ? '<p class="note">「イメージ」の写真は生成した画像素材で、店の写真ではありません。</p>' : ""}</footer>
+<footer data-q1="section"><p>${e(v.shop.name)}</p>${publicAddress(v.shop) ? `<p>${e(publicAddress(v.shop))}</p>` : ""}${v.shop.phone ? `<p>${e(v.shop.phone)}</p>` : ""}${shownGenerated(v) ? '<p class="note">「イメージ」の写真は生成した画像素材で、店の写真ではありません。</p>' : ""}</footer>
 </body>
 </html>
 `;
