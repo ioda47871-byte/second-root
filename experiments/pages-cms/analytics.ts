@@ -16,6 +16,11 @@
  * of their own), so there is nothing to extend; a page that adds a CSP must add exactly these. Unverified: the token's
  * format (the docs show only "$SITE_TOKEN"), so the check is a safe character set, not Cloudflare's own rule; no SRI
  * (the docs: the beacon is not version-pinned, "no current way to safely apply an integrity attribute").
+ *
+ * Q1 (review #410): Q1's rule "no request leaves the site" would flag the beacon on a real site with analytics on. The
+ * exception is q1-check.ts Q1_ANALYTICS_EXCEPTION — only when analytics is on, only GET of the beacon script and POST
+ * to https://cloudflareinsights.com/cdn-cgi/rum, answered by Q1 itself (nothing is sent out). Every other outside
+ * request is still a finding.
  */
 export type AnalyticsSettings = { cloudflare: { token: string } };
 

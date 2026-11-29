@@ -134,6 +134,10 @@ test("the sample builds: the shop's page, its pictures, no script; a changed .pa
     await writeJson(join(dir, "site.config.json"), { ...cfg, seo: { indexing: "on" } });
     assert.equal(await codeOf(build({ root: dir, today: TODAY })), "SEO_FICTIONAL_SITE");
     assert.deepEqual(await snapshot(dir), before);
+    // Cloudflare Web Analytics without the customer's consent is refused; dist/ stays
+    await writeJson(join(dir, "site.config.json"), { ...cfg, analytics: { cloudflare: { consent: false } } });
+    assert.equal(await codeOf(build({ root: dir, today: TODAY })), "ANALYTICS_CONSENT_MISSING");
+    assert.deepEqual(await snapshot(dir), before);
     await writeJson(join(dir, "site.config.json"), cfg);
   }
   await writeFile(join(dir, ".pages.yml"), `${await readFile(join(dir, ".pages.yml"), "utf8")}# edited\n`);

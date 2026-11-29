@@ -1,4 +1,6 @@
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chromium } from "playwright";
+import { analyticsRequestAllowed, Q1_ANALYTICS_EXCEPTION, serveAndMeasure } from "@/experiments/pages-cms/q1-check";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -80,6 +82,48 @@ describe("Cloudflare Web Analytics: off by default, on only with consent", () =>
     await expect(build(AUTO, { cloudflare: { token: TOKEN, consent: true } })).rejects.toThrow("ANALYTICS_FICTIONAL_SITE");
     await expect(build(REAL, { cloudflare: { token: TOKEN } })).rejects.toThrow("ANALYTICS_CONSENT_MISSING");
   });
+
+  it("Q1: only with analytics on, only the beacon's GET of its script and POST of its data are allowed (answered locally)", () => {
+    expect(Q1_ANALYTICS_EXCEPTION).toEqual([
+      { method: "GET", url: "https://static.cloudflareinsights.com/beacon.min.js" },
+      { method: "POST", url: "https://cloudflareinsights.com/cdn-cgi/rum" },
+    ]);
+    expect(analyticsRequestAllowed("GET", BEACON_SRC, true)).toBe(true);
+    expect(analyticsRequestAllowed("POST", "https://cloudflareinsights.com/cdn-cgi/rum", true)).toBe(true);
+    // off: nothing is allowed
+    expect(analyticsRequestAllowed("GET", BEACON_SRC, false)).toBe(false);
+    expect(analyticsRequestAllowed("POST", "https://cloudflareinsights.com/cdn-cgi/rum", false)).toBe(false);
+    // on: anything else stays a finding (other method, path, host, look-alike)
+    for (const [method, url] of [
+      ["POST", BEACON_SRC],
+      ["GET", "https://cloudflareinsights.com/cdn-cgi/rum"],
+      ["GET", "https://static.cloudflareinsights.com/other.js"],
+      ["POST", "https://cloudflareinsights.com/other"],
+      ["GET", "https://static.cloudflareinsights.com.evil.example/beacon.min.js"],
+      ["GET", "http://static.cloudflareinsights.com/beacon.min.js"],
+      ["GET", "https://example.com/beacon.min.js"],
+    ] as const) expect(analyticsRequestAllowed(method, url, true), `${method} ${url}`).toBe(false);
+  });
+
+  it("Q1 on a built page with analytics on: no finding (the exception); an outside picture is still found", async () => {
+    const r = await build(REAL, { cloudflare: { token: TOKEN, consent: true } });
+    const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
+    try {
+      const out = tmp();
+      // a work page (the top page's design pictures are synthetic test bytes here); it carries the beacon too
+      const page = htmlFiles(r.outDir).find((f) => f.startsWith("works/"))!;
+      expect(readFileSync(join(r.outDir, page), "utf8")).toContain(BEACON_SRC);
+      for (const view of ["pc", "sp"] as const) expect(await serveAndMeasure(browser, r.outDir, "cfwa", view, out, [], page, true), view).toEqual([]);
+      writeFileSync(join(r.outDir, page), readFileSync(join(r.outDir, page), "utf8").replace("</main>", '<img src="https://example.com/x.png" alt="x" width="1" height="1"></main>'));
+      // (Q1 never fetches it, so the picture is also broken)
+      expect((await serveAndMeasure(browser, r.outDir, "cfwa", "pc", out, [], page, true)).map((f) => [f.code, f.detail]).sort()).toEqual([
+        ["Q1_BROKEN_IMAGE", "https://example.com/x.png"],
+        ["Q1_EXTERNAL_REQUEST", "example.com"],
+      ]);
+    } finally {
+      await browser.close();
+    }
+  }, 120_000);
 
   it("the CSP entries are the docs' for a manual embed; the privacy note is Japanese and factual", () => {
     expect(ANALYTICS_CSP).toEqual({ "script-src": ["https://static.cloudflareinsights.com/beacon.min.js"], "connect-src": ["https://cloudflareinsights.com"] });
