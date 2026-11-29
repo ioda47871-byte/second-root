@@ -16,6 +16,7 @@ import { pagesYaml } from "./pages-config";
 import { appliedSlots, checkPhotoSlots, loadPhotoSlots, slotCss, type AppliedSlot, type SlotContext } from "./photo-slots";
 import { checkPhotos, loadDesignMaterials, loadGeneratedEntries, photoProvenance, type PhotoCheck, type PhotoProvenance } from "./photos";
 import { priceDisplayReport, type PriceReport } from "./price-display";
+import { checkAnalytics, withBeacon } from "./analytics";
 import { breadcrumbs, checkSeoSettings, checkUnique, headersFile, headTags, localBusiness, relatedWorks, robotsTxt, SeoError, serviceLink, sitemapXml, workAlt, workDescription, workGates, workPath, workTitles, type SeoPage, type SeoSettings, type TopSeo } from "./seo";
 import { BAKERY_SITE, type ShopSite } from "./shop-site";
 
@@ -51,12 +52,16 @@ export type BuildResult = { html: string; css: string; media: string[]; photos: 
  * shown content references (media/) and the site's recorded design pictures are ever published.
  * SEO step 1 (2026-11-29, seo.ts): a site with `seo` also gets a page per shown work (works/<id>/index.html), 404.html,
  * robots.txt, _headers and — with indexing "on" — sitemap.xml. `seo` is site.config.json's raw `seo` (absent = "off";
- * refused for a site without `seo`); `lastmod` maps a work id to its last change (YYYY-MM-DD, e.g. from git), optional. */
-export async function buildSite(o: { repo: string; outDir: string; today: string; site?: ShopSite; provenanceDir?: string; delivery?: boolean; slotContext?: SlotContext; seo?: unknown; lastmod?: Readonly<Record<string, string>> }): Promise<BuildResult> {
+ * refused for a site without `seo`); `lastmod` maps a work id to its last change (YYYY-MM-DD, e.g. from git), optional.
+ * `analytics` is site.config.json's raw `analytics` (analytics.ts: off when absent; refused without consent, on a
+ * fictional site or a site without `seo`); when on, every page gets the Cloudflare Web Analytics beacon before </body>. */
+export async function buildSite(o: { repo: string; outDir: string; today: string; site?: ShopSite; provenanceDir?: string; delivery?: boolean; slotContext?: SlotContext; seo?: unknown; lastmod?: Readonly<Record<string, string>>; analytics?: unknown }): Promise<BuildResult> {
   if (o.delivery && !o.provenanceDir) throw new ContentError("CONTENT_DELIVERY_RIGHTS_DIR_MISSING", "provenanceDir");
   const site = o.site ?? BAKERY_SITE;
   if (!site.seo && o.seo !== undefined) throw new SeoError("SEO_UNSUPPORTED_SITE", "seo");
   const settings = site.seo ? checkSeoSettings(o.seo, site) : null;
+  // Cloudflare Web Analytics (analytics.ts): off unless site.config.json turns it on with the customer's consent
+  const analytics = checkAnalytics(o.analytics, site);
   const content = await loadContent(o.repo, site.profile);
   const existing = await lstat(o.outDir).catch(() => null);
   if (existing && (!existing.isDirectory() || (await readdir(o.outDir)).length > 0)) throw new BuildError("BUILD_OUT_NOT_EMPTY", basename(o.outDir));
@@ -75,7 +80,7 @@ export async function buildSite(o: { repo: string; outDir: string; today: string
   const plan = site.seo && settings ? planSeo(site, settings, content, photos, o.lastmod ?? {}) : null;
   const designAssets = site.design ? Object.fromEntries(site.design.pictures.map((p) => [p.id, { src: `design/${p.file}`, alt: p.alt }])) : undefined;
   const page = plan ? site.render(content, o.today, slotFn, designAssets ?? {}, plan.top) : designAssets ? site.render(content, o.today, slotFn, designAssets) : site.render(content, o.today, slotFn);
-  const html = page.html;
+  const html = withBeacon(page.html, analytics);
   const css = page.css + slotCss(slots, site.spMaxWidth);
   const named = photos.map((p) => p.file);
   await mkdir(join(o.outDir, "media"), { recursive: true });
@@ -87,7 +92,7 @@ export async function buildSite(o: { repo: string; outDir: string; today: string
   await writeFile(join(o.outDir, "style.css"), css);
   for (const [rel, text] of Object.entries(plan?.files ?? {})) {
     await mkdir(dirname(join(o.outDir, rel)), { recursive: true });
-    await writeFile(join(o.outDir, rel), text);
+    await writeFile(join(o.outDir, rel), rel.endsWith(".html") ? withBeacon(text, analytics) : text);
   }
   return { html, css, media: named, photos, provenance, slots, price_report: priceDisplayReport(content), design: designFiles, seo: plan && settings ? { settings, pages: plan.pages, files: plan.files } : null };
 }
