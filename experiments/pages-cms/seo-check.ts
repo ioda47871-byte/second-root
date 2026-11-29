@@ -153,7 +153,7 @@ export async function checkDist(o: SeoCheckInput): Promise<SeoFinding[]> {
   for (const p of pages) {
     for (const m of p.html.matchAll(/<(a|link)\s[^>]*href="([^"]*)"[^>]*>/g)) {
       const href = decode(m[2]!);
-      if (/^(https?:|mailto:|tel:)/i.test(href) || href === "") continue;
+      if (isOffSite(href) || href === "") continue;
       await checkTarget(o.dist, p, href, all, text, add);
     }
     for (const m of p.html.matchAll(/<img\s[^>]*>/g)) {
@@ -161,7 +161,7 @@ export async function checkDist(o: SeoCheckInput): Promise<SeoFinding[]> {
       const src = attrOf(tag, "src") ?? "";
       if (attrOf(tag, "alt") === null || attrOf(tag, "alt")!.trim() === "") add("SEO_IMG_ALT", p.file, `写真に説明（alt）がありません（${src}）。`);
       if (attrOf(tag, "width") === null || attrOf(tag, "height") === null) add("SEO_IMG_SIZE", p.file, `写真に幅と高さ（width / height）がありません（${src}）。`);
-      if (src && !/^https?:/i.test(src)) await checkTarget(o.dist, p, src, all, text, add);
+      if (src && !isOffSite(src)) await checkTarget(o.dist, p, src, all, text, add);
     }
   }
 
@@ -181,9 +181,13 @@ export async function checkDist(o: SeoCheckInput): Promise<SeoFinding[]> {
   }
 
   // a private address appears nowhere
-  if (o.privateAddress) for (const [f, t] of text) if (t.includes(o.privateAddress)) add("SEO_PRIVATE_ADDRESS", f, `非公開にした住所が公開のファイルに入っています（${f}）。`);
+  // (review L1: the exact stored address string only — a differently written form of it is not caught)
+  if (o.privateAddress) for (const [f, t] of text) if (t.includes(o.privateAddress)) add("SEO_PRIVATE_ADDRESS", f, `非公開にした住所が公開のファイルに入っています（${f}）。営業時間の補足・臨時休業・お知らせ・施工実績の説明を確かめてください。`);
   return out;
 }
+
+/** Not a file of this site: any URL with a scheme (https:, mailto:, tel:, sms:, line: …) or protocol-relative (//host). */
+export const isOffSite = (href: string) => /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//");
 
 /** The string facts of a JSON-LD value: every string leaf except @context / @type and URLs (url, item, dayOfWeek). */
 function jsonLdTexts(v: unknown, key = ""): string[] {

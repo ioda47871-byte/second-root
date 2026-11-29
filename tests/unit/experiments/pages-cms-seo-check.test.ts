@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { buildSite } from "@/experiments/pages-cms/build";
 import { autoEntryId } from "@/experiments/pages-cms/auto-fixtures";
 import { Q1_TODAY, writeFixture } from "@/experiments/pages-cms/fixtures";
-import { checkDist, inputOfRepo, parseHeaders, seoReport, visibleText, type SeoCheckInput } from "@/experiments/pages-cms/seo-check";
+import { checkDist, inputOfRepo, isOffSite, parseHeaders, seoReport, visibleText, type SeoCheckInput } from "@/experiments/pages-cms/seo-check";
 import { AUTO_SITE, type ShopSite } from "@/experiments/pages-cms/shop-site";
 import { autoSiteWithDesign, writeSyntheticDesign } from "./synthetic-design";
 
@@ -123,6 +123,15 @@ describe("SEO checker: each rule fires (one thing broken), with a Japanese messa
     expect(await codesAfter("off", (d) => edit(d, work("seo-2"), (s) => s.replace(/(<img [^>]*) width="\d+"/, "$1")))).toEqual(["SEO_IMG_SIZE"]);
   });
 
+  it("review L3: links with any scheme (tel:, mailto:, sms:, line:, https:) and protocol-relative //host are not checked as site files", async () => {
+    const links = ["tel:+81300000002", "mailto:shop@example.invalid?subject=%E7%9B%B8%E8%AB%87", "sms:+81300000002", "line://ti/p/@example", "https://line.me/R/ti/p/@example", "//cdn.example/x", "HTTPS://EXAMPLE.COM/"];
+    expect(await codesAfter("off", (d) => edit(d, work("seo-2"), (s) => s.replace("</main>", `${links.map((h) => `<a href="${h}">連絡</a>`).join("")}</main>`)))).toEqual([]);
+    for (const h of links) expect(isOffSite(h), h).toBe(true);
+    for (const h of ["/works/x/", "style.css", "#top", "/#works", "../x.html", "tel", "media/a.png"]) expect(isOffSite(h), h).toBe(false);
+    // a site path that does not exist is still caught next to them
+    expect(await codesAfter("off", (d) => edit(d, work("seo-2"), (s) => s.replace("</main>", '<a href="tel:+81300000002">電話</a><a href="/works/none/">x</a></main>')))).toEqual(["SEO_LINK_BROKEN_WORK"]);
+  });
+
   it("JSON-LD: must parse and hold only text visible on the page", async () => {
     expect(await codesAfter("on", (d) => edit(d, "index.html", (s) => s.replace('"telephone":"03-0000-0002"', '"telephone":"03-9999-9999"')))).toEqual(["SEO_JSONLD_NOT_VISIBLE"]);
     expect(await codesAfter("on", (d) => edit(d, "index.html", (s) => s.replace('"@type":"AutomotiveBusiness",', '"@type":"AutomotiveBusiness","aggregateRating":{"ratingValue":"4.9"},')))).toEqual(["SEO_JSONLD_NOT_VISIBLE"]);
@@ -139,7 +148,12 @@ describe("SEO checker: each rule fires (one thing broken), with a Japanese messa
     edit(leak, work("seo-1"), (s) => s.replace("</main>", "<p>架空県架空市7-8-9（試験用）</p></main>"));
     const f = await checkDist({ ...b.input, dist: leak, privateAddress: "架空県架空市7-8-9（試験用）" });
     expect(f.map((x) => x.code)).toEqual(["SEO_PRIVATE_ADDRESS"]);
-    expect(f[0]!.message).toBe(`非公開にした住所が公開のファイルに入っています（${work("seo-1")}）。`);
+    expect(f[0]!.message).toBe(`非公開にした住所が公開のファイルに入っています（${work("seo-1")}）。営業時間の補足・臨時休業・お知らせ・施工実績の説明を確かめてください。`);
+    // review L1: only the exact stored string is matched — a differently written form is not caught (documented)
+    const other = join(tmp(), "other");
+    cpSync(b.dist, other, { recursive: true });
+    edit(other, work("seo-1"), (s) => s.replace("</main>", "<p>架空県架空市 7-8-9</p></main>"));
+    expect(await checkDist({ ...b.input, dist: other, privateAddress: "架空県架空市7-8-9（試験用）" })).toEqual([]);
     const on = await built("on");
     expect((await checkDist({ ...on.input, fictional: true })).map((x) => x.code)).toEqual(["SEO_FICTIONAL_ON"]);
   });
