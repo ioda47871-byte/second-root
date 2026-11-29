@@ -12,7 +12,7 @@
 import { copyFile, lstat, mkdir, readdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { ContentError, loadContent, worksOf } from "./content-model";
-import { pagesYaml } from "./pages-config";
+import { cmsSchema, pagesYaml } from "./pages-config";
 import { appliedSlots, checkPhotoSlots, loadPhotoSlots, slotCss, type AppliedSlot, type SlotContext } from "./photo-slots";
 import { checkPhotos, loadDesignMaterials, loadGeneratedEntries, photoProvenance, type PhotoCheck, type PhotoProvenance } from "./photos";
 import { priceDisplayReport, type PriceReport } from "./price-display";
@@ -153,7 +153,7 @@ function planSeo(site: ShopSite, settings: SeoSettings, content: Awaited<ReturnT
 
 /** Writes the generated .pages.yml at the repository root (the CMS configuration, derived from the content model). */
 export async function writePagesYaml(repo: string, site: ShopSite = BAKERY_SITE): Promise<string> {
-  const text = pagesYaml({ extensions: site.profile.extensions, ...(site.profile.collections ? { collections: site.profile.collections } : {}) });
+  const text = pagesYaml(cmsSchema(site.profile));
   await writeFile(join(repo, ".pages.yml"), text);
   return text;
 }

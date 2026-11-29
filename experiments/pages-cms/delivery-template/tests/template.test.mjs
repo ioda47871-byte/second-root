@@ -23,7 +23,7 @@ const TODAY = "2026-12-01";
 register();
 const { build, explain } = await import(pathToFileURL(join(ROOT, "build.mjs")).href);
 const site = (name) => import(pathToFileURL(join(ROOT, "site", name)).href);
-const { pagesConfig, pagesYaml } = await site("pages-config.ts");
+const { cmsSchema, pagesConfig, pagesYaml } = await site("pages-config.ts");
 const { SHOP_SITES } = await site("shop-site.ts");
 const { writeFixture, q1Fixtures } = await site("fixtures.ts");
 const { PHOTO_LIMITS } = await site("photos.ts");
@@ -50,7 +50,7 @@ const codeOf = (p) => p.then(
 const config = async (dir) => {
   const id = (await readJson(join(dir, "site.config.json"))).site;
   const s = SHOP_SITES.find((x) => x.id === id);
-  return pagesConfig({ extensions: s.profile.extensions, ...(s.profile.collections ? { collections: s.profile.collections } : {}) });
+  return pagesConfig(cmsSchema(s.profile));
 };
 
 /** What Pages CMS writes for an entry: configured keys only, in their order, empty values removed. */
@@ -139,6 +139,21 @@ test("the sample builds: the shop's page, its pictures, no script; a changed .pa
     assert.equal(await codeOf(build({ root: dir, today: TODAY })), "ANALYTICS_CONSENT_MISSING");
     assert.deepEqual(await snapshot(dir), before);
     await writeJson(join(dir, "site.config.json"), cfg);
+    // the pre-publication SEO check runs on every build: the address turned off but typed into 営業時間の補足 is found,
+    // the build stops with a Japanese message and dist/ stays
+    if (shopSite.profile.addressPrivacy) {
+      const shopFile = join(dir, "content", "shop.json");
+      const shop = await readJson(shopFile);
+      await writeJson(shopFile, { ...shop, addressPublic: false, hoursNote: `場所は${shop.address}です` });
+      const err = await build({ root: dir, today: TODAY }).catch((e) => e);
+      assert.equal(err.code, "SEO_CHECK_FAILED");
+      assert.match(err.message, /非公開にした住所が公開のファイルに入っています/);
+      assert.deepEqual(await snapshot(dir), before);
+      await writeJson(shopFile, { ...shop, addressPublic: false });
+      await build({ root: dir, today: TODAY });
+      assert.doesNotMatch(await readFile(join(dir, "dist", "index.html"), "utf8"), new RegExp(shop.address.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+      await writeJson(shopFile, shop);
+    }
   }
   await writeFile(join(dir, ".pages.yml"), `${await readFile(join(dir, ".pages.yml"), "utf8")}# edited\n`);
   assert.equal(await codeOf(build({ root: dir, today: TODAY })), "PAGES_YML_CHANGED");
@@ -271,7 +286,7 @@ test("Sveltia CMS (optional, Issue #380 PoC): admin/config.yml must be the gener
   await rm(join(dir, "admin"), { recursive: true, force: true });
   const siteId = cfg.site;
   const s = SHOP_SITES.find((x) => x.id === siteId);
-  const schema = { extensions: s.profile.extensions, ...(s.profile.collections ? { collections: s.profile.collections } : {}) };
+  const schema = cmsSchema(s.profile);
   const backend = { repo: "fictional-owner/shop-site", branch: "main" };
   await mkdir(join(dir, "admin"), { recursive: true });
   await writeFile(join(dir, "admin", "index.html"), sveltiaAdminHtml(backend));

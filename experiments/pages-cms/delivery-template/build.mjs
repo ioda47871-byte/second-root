@@ -11,6 +11,8 @@
 //      page from the working copy with every content and photo check.
 //      A site with SEO (the car-care site) also gets a page per shown work (works/<id>/), 404.html, robots.txt,
 //      _headers and, only with site.config.json `seo.indexing: "on"`, sitemap.xml. Absent `seo` = "off" (noindex).
+//      Then the SEO check (site/seo-check.ts) reads the new dist/: any finding stops the build (SEO_CHECK_FAILED, with
+//      a Japanese line per problem).
 //   5. Only when everything passed does the new page replace dist/. A stopped build leaves dist/ as it was (and on
 //      Cloudflare Pages the last successful deployment stays published).
 //
@@ -40,7 +42,7 @@ let unregister;
 async function siteModules(root) {
   unregister ??= register();
   const load = (name) => import(pathToFileURL(join(root, "site", name)).href);
-  const [build, shopSite, pagesConfig, contentModel, photos, provenance, sveltiaConfig] = await Promise.all([
+  const [build, shopSite, pagesConfig, contentModel, photos, provenance, sveltiaConfig, seoCheck] = await Promise.all([
     load("build.ts"),
     load("shop-site.ts"),
     load("pages-config.ts"),
@@ -48,8 +50,9 @@ async function siteModules(root) {
     load("photos.ts"),
     load("provenance.ts"),
     load("sveltia-config.ts"),
+    load("seo-check.ts"),
   ]);
-  return { build, shopSite, pagesConfig, contentModel, photos, provenance, sveltiaConfig };
+  return { build, shopSite, pagesConfig, contentModel, photos, provenance, sveltiaConfig, seoCheck };
 }
 
 const exists = (p) => stat(p).then(() => true, () => false);
@@ -64,7 +67,7 @@ export async function build({ root = HERE, today = tokyoToday() } = {}) {
   const site = m.shopSite.SHOP_SITES.find((s) => s.id === config.site);
   if (!site) throw new TemplateBuildError("SITE_UNKNOWN", String(config.site));
   // 1. the CMS configuration is fixed (each one that exists; at least one)
-  const schema = { extensions: site.profile.extensions, ...(site.profile.collections ? { collections: site.profile.collections } : {}) };
+  const schema = m.pagesConfig.cmsSchema(site.profile);
   const pagesYml = await readFile(join(root, ".pages.yml"), "utf8").catch(() => null);
   if (pagesYml !== null && pagesYml !== m.pagesConfig.pagesYaml(schema)) throw new TemplateBuildError("PAGES_YML_CHANGED", ".pages.yml");
   const adminYml = await readFile(join(root, "admin", "config.yml"), "utf8").catch(() => null);
@@ -97,6 +100,12 @@ export async function build({ root = HERE, today = tokyoToday() } = {}) {
   if (config.sveltia) {
     await mkdir(join(next, "admin"), { recursive: true });
     for (const f of ["index.html", "config.yml"]) await cp(join(root, "admin", f), join(next, "admin", f));
+  }
+  // 4b. SEO: the pre-publication check over the new dist/ (site/seo-check.ts); any finding stops the build, dist/ stays
+  if (site.seo && result.seo) {
+    const privateAddress = content.shop.addressPublic === false && content.shop.address ? content.shop.address : undefined;
+    const findings = await m.seoCheck.checkDist({ dist: next, settings: result.seo.settings, fictional: site.seo.fictional, ...(privateAddress ? { privateAddress } : {}) });
+    if (findings.length) throw new TemplateBuildError("SEO_CHECK_FAILED", `\n${m.seoCheck.seoReport(findings)}`);
   }
   // 5. swap in only now
   const dist = join(root, "dist");
