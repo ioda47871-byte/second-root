@@ -155,7 +155,9 @@ ${body}
  * CSS as the top page. Only the shop's job: its photos (never a design picture), 施工種別, 車種, description; a link to
  * the matching service section, to other jobs of the same 施工種別, and the inquiry block (this fictional shop says it
  * takes no inquiries). Photos keep their own shape (no crop): width / height are the checked pixel sizes; #406 review L2:
- * a very tall photo is capped in height (720px PC / 480px SP) and shown whole inside its frame (object-fit: contain).
+ * a very tall photo is capped in height (720px PC / 480px SP) and shown whole. Design check (2026-11-29): each photo's
+ * frame is the photo's own size (no grey letterbox bars around a photo that does not fill the column), and the inquiry
+ * link is the bordered button of the SORAIRO header (「店舗情報」), so it reads as the page's call to action.
  */
 export function renderAutoWork(c: WorkPageContext): string {
   const w = c.work;
@@ -310,8 +312,8 @@ a:focus-visible{outline:2px solid #c9ba92;outline-offset:5px}
 .work-photos{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;border-top:1px solid #454745;padding-top:20px}
 .work-photos.is-pair,.work-photos.more-shots{grid-template-columns:repeat(2,minmax(0,1fr))}
 .more-shots{border-top:0;padding-top:2px}
-.shot{position:relative;margin:0;background:#222;min-width:0}
-.shot img{max-height:720px;object-fit:contain}
+.shot{position:relative;margin:0;min-width:0;width:fit-content;max-width:100%}
+.shot img{width:auto;max-width:100%;height:auto;max-height:720px}
 .work-body{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:end;padding-top:24px}
 .work-desc{font-size:15px;color:#d8dad7;white-space:pre-line}
 .work-service a{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-size:13px;border-bottom:1px solid #c9ba92}
@@ -319,6 +321,7 @@ a:focus-visible{outline:2px solid #c9ba92;outline-offset:5px}
 .ask{border-top:1px solid #3c3e3d}
 .ask h2{font-size:clamp(26px,3vw,40px);line-height:1.3;margin-top:8px}
 .ask p{color:#bfc2bf;font-size:14px;margin-top:12px}
+.ask .cta{border:1px solid #787b78;padding:0 22px;gap:22px;margin-top:24px}
 @media(min-width:1140px){.intro h1 .nb{white-space:nowrap}}
 @media(max-width:1080px){.jobs{grid-template-columns:repeat(2,minmax(0,1fr))}.details{grid-template-columns:1fr 1fr}}
 @media(max-width:800px){.head{flex-wrap:wrap;padding:18px 5%;gap:12px}.head nav{width:100%;justify-content:space-between;gap:12px;font-size:13px}.head nav .link{padding:0 10px;gap:6px}.notice span:last-child{display:none}.hero{padding-bottom:35px}.hero-grid{grid-template-columns:1fr;min-height:0}.intro{padding:24px 0 28px}.intro h1{font-size:40px;margin:14px 0}.intro .lead{max-width:unset}.hero-art{min-height:0;aspect-ratio:4/3}.hero-code{display:none}.photo-note{left:10px;bottom:10px}.bar div{padding:13px 8px 13px 0;display:block;font-size:12px;line-height:1.5}.bar div+div{padding-left:10px}.bar b{display:block;margin-bottom:5px}.section{padding:48px 5%}.section-title{display:block;margin-bottom:22px}.section-title p{margin-top:12px}.jobs{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 10px}.job{padding-top:10px}.role{padding:3px 6px;gap:4px}.role .en{display:none}.job h3{font-size:15px}.desc{font-size:13px}.study{padding:12px 0}.study img{aspect-ratio:4/3}.study figcaption{padding:5px 7px;gap:5px}.study .ai{position:static;display:block;background:none;padding:6px 2px 4px;font-size:12px;line-height:1.4;color:#c0c3c1}.study-meta{grid-template-columns:1fr;gap:9px;padding-top:14px}.study-meta h3{font-size:21px}.service-item{grid-template-columns:72px 1fr;gap:7px 10px;padding:20px 0}.service-item p{grid-column:2}.service-item h3{font-size:19px}.details{grid-template-columns:1fr;gap:30px}.footer{flex-wrap:wrap;padding:24px 5%}.work{padding-top:20px}.work-head h1{font-size:30px}.shot img{max-height:480px}.work-body{grid-template-columns:1fr;gap:12px}.work-desc{font-size:14px}}

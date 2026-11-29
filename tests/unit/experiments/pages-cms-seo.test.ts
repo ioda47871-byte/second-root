@@ -93,7 +93,11 @@ describe("SEO step 1: a page per shown work, linked from the list", () => {
     // the top page's service sections carry those anchors
     for (const a of ["service-wrap", "service-ppf", "service-detail"]) expect(r.html).toContain(`id="${a}"`);
     // #406 L2: a very tall photo is capped in height at both widths and shown whole (contain, never cropped)
-    expect(r.css).toContain(".shot img{max-height:720px;object-fit:contain}");
+    expect(r.css).toContain(".shot img{width:auto;max-width:100%;height:auto;max-height:720px}");
+    // design check: the frame is the photo's own size (no letterbox), never cropped (no object-fit: cover on it)
+    expect(r.css).toContain(".shot{position:relative;margin:0;min-width:0;width:fit-content;max-width:100%}");
+    expect(r.css).not.toMatch(/\.shot img\{[^}]*object-fit:cover/);
+    expect(r.css).toContain(".ask .cta{border:1px solid #787b78;");
     expect(r.css).toMatch(/@media\(max-width:800px\)\{[^\n]*\.shot img\{max-height:480px\}/);
   });
 
