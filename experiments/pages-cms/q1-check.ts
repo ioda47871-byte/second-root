@@ -35,6 +35,7 @@ import { basename, extname, isAbsolute, join, relative, resolve } from "node:pat
 import { chromium, type Browser } from "playwright";
 import { waitForFrame } from "../../lib/design-agent/frame-ready";
 import { BEACON_SRC, checkAnalytics } from "./analytics";
+import { headersFor, parseHeaders } from "./seo-check";
 import { buildSite } from "./build";
 import { DEFAULT_DESIGN_DIR, stageDesignPictures } from "./design-pictures";
 import { Q1_TODAY, solidPng, writeFixture } from "./fixtures";
@@ -56,7 +57,8 @@ export type Q1Finding = { fixture: string; viewport: "pc" | "sp"; code:
     | "Q1_SLOT_ASPECT"
     | "Q1_SLOT_POSITION"
     | "Q1_SUBJECT_CROPPED"
-    | "Q1_SLOT_MISSING";
+    | "Q1_SLOT_MISSING"
+    | "Q1_CSP_VIOLATION";
   detail: string;
 };
 
@@ -124,6 +126,9 @@ export const analyticsRequestAllowed = (method: string, url: string, analyticsOn
  * `analyticsOn`: the site has Cloudflare Web Analytics on (Q1_ANALYTICS_EXCEPTION applies). */
 export async function serveAndMeasure(browser: Browser, dist: string, fixture: string, view: "pc" | "sp", outDir: string, slots: readonly AppliedSlot[] = [], path = "index.html", analyticsOn = false): Promise<Q1Finding[]> {
   const findings: Q1Finding[] = [];
+  // CSP (csp.ts): every response gets the headers the built _headers gives its path (Cloudflare's documented rules,
+  // seo-check.ts headersFor), so the page is measured under its real policy; a CSP violation is Q1_CSP_VIOLATION
+  const rules = parseHeaders(await readFile(join(dist, "_headers"), "utf8").catch(() => ""));
   const ctx = await browser.newContext({ viewport: VIEWPORTS[view], javaScriptEnabled: false, deviceScaleFactor: 1 });
   try {
     await ctx.route("**/*", async (route) => {
@@ -135,9 +140,12 @@ export async function serveAndMeasure(browser: Browser, dist: string, fixture: s
       const body = inside ? await readFile(file).catch(() => null) : null;
       if (!inside) findings.push({ fixture, viewport: view, code: "Q1_EXTERNAL_REQUEST", detail: url.host });
       if (body === null) return route.fulfill({ status: 404, body: "" });
-      return route.fulfill({ status: 200, body, contentType: TYPES[extname(file)] ?? "application/octet-stream" });
+      return route.fulfill({ status: 200, body, contentType: TYPES[extname(file)] ?? "application/octet-stream", headers: headersFor(rules, url.pathname) });
     });
     const page = await ctx.newPage();
+    page.on("console", (m) => {
+      if (/Content Security Policy/i.test(m.text())) findings.push({ fixture, viewport: view, code: "Q1_CSP_VIOLATION", detail: m.text().slice(0, 200) });
+    });
     await page.goto(`http://q1.invalid/${path}`, { waitUntil: "load" });
     const m = (await page.evaluate(MEASURE)) as { overflow: number; broken: string[]; overlap: string[]; small: string[]; clipped: string[]; slots: SlotMeasure[]; height: number };
     if (m.overflow > 0) findings.push({ fixture, viewport: view, code: "Q1_OVERFLOW_X", detail: `${m.overflow}px` });

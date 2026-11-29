@@ -168,20 +168,29 @@ ${body}
  * row is centred on the page background (no grey letterbox, no ragged heights, nothing cropped), and the inquiry
  * link is the bordered button of the SORAIRO header (「店舗情報」), so it reads as the page's call to action.
  */
-export function renderAutoWork(c: WorkPageContext): string {
+export function renderAutoWork(c: WorkPageContext): { html: string; css: string } {
   const w = c.work;
+  // CSP (style-src 'self', no 'unsafe-inline'): the ratios are classes (ratioClass) whose rules go into style.css
+  const rules = new Set<string>();
+  const cls = (prop: "w" | "r", value: number) => {
+    const name = ratioClass(prop, value);
+    rules.add(`.${name}{--${prop}:${value.toFixed(4)}}`);
+    return name;
+  };
   const before = c.photos.find((p) => p.role === "before");
   const after = c.photos.find((p) => p.role === "after");
   const lead = before && after ? [before, after] : [c.photos[0]!];
   const rest = c.photos.filter((p) => !lead.includes(p));
   const shot = (p: WorkPageContext["photos"][number], first: boolean) =>
-    `<figure class="shot" style="--w:${(p.width / p.height).toFixed(4)}"><img src="${e(p.src)}" alt="${e(p.alt)}" width="${p.width}" height="${p.height}"${first ? "" : ' loading="lazy"'}>${roleCaption(p)}</figure>`;
+    `<figure class="shot ${cls("w", p.width / p.height)}"><img src="${e(p.src)}" alt="${e(p.alt)}" width="${p.width}" height="${p.height}"${first ? "" : ' loading="lazy"'}>${roleCaption(p)}</figure>`;
   // review #411: each row (the lead photo or 施工前 / 施工後 pair, then the rest) is a justified row — every photo's
   // flex share is its own width / height, so the photos of a row share one height, none is cropped; the row is capped
   // (--cap: 720px PC / 480px SP) by max-width = cap × Σ ratio and centred on the page background
   const row = (list: WorkPageContext["photos"], firstRow: boolean) => {
     const sum = list.reduce((n, p) => n + p.width / p.height, 0);
-    return `<div class="shots-row" style="--r:${sum.toFixed(4)};--g:${(list.length - 1) * 2}px">${list.map((p, k) => shot(p, firstRow && k === 0)).join("")}</div>`;
+    const gap = `g${list.length - 1}`;
+    rules.add(`.${gap}{--g:${(list.length - 1) * 2}px}`);
+    return `<div class="shots-row ${cls("r", sum)} ${gap}">${list.map((p, k) => shot(p, firstRow && k === 0)).join("")}</div>`;
   };
   const photos = `<div class="work-photos">${row(lead, true)}${rest.length ? row(rest, false) : ""}</div>`;
   const related = c.related.length
@@ -201,8 +210,11 @@ ${related}
 <section class="section ask" data-q1="section" aria-labelledby="ask-title"><p class="eyebrow">CONTACT</p><h2 id="ask-title">施工のご相談</h2>${ask}<a class="cta" href="/#info">店舗情報を見る <span>↘</span></a></section>
 </main>
 ${subFooter(c.shopName)}`;
-  return subPage(c.title, c.head, body);
+  return { html: subPage(c.title, c.head, body), css: [...rules].sort().join("\n") };
 }
+
+/** A ratio's class name (e.g. w1_3333 for --w:1.3333): the same value always gives the same class. */
+export const ratioClass = (prop: "w" | "r", value: number) => `${prop}${value.toFixed(4).replace(".", "_")}`;
 
 /** The 404 page (Cloudflare Pages serves it for a removed job's URL, with status 404; without one it would serve the top page). */
 export function renderAutoNotFound(c: { shopName: string; head: string }): string {
