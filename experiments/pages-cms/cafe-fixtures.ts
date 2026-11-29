@@ -4,7 +4,7 @@
  * announcements, pictures of every shape and none) plus the café's `sizes` extension with its price texts.
  */
 import type { Announcement, Category, MenuItem, ShopInfo } from "./content-model";
-import { photoVariety, solidPng, uniqueColour, withPhotoSlots, type Fixture } from "./fixtures";
+import { entryId, photoVariety, solidPng, uniqueColour, withPhotoSlots, type Fixture } from "./fixtures";
 
 const SHOP: ShopInfo = {
   name: "架空のカフェ 木洩れ日珈琲",
@@ -15,9 +15,9 @@ const SHOP: ShopInfo = {
   specialClosures: [],
 };
 const CATEGORIES: Category[] = [
-  { id: "coffee", name: "コーヒー", displayOrder: 1, visible: true },
-  { id: "tea", name: "ティー", displayOrder: 2, visible: true },
-  { id: "sweets", name: "焼き菓子", displayOrder: 3, visible: true },
+  { id: entryId("categories", "coffee"), name: "コーヒー", displayOrder: 1, visible: true },
+  { id: entryId("categories", "tea"), name: "ティー", displayOrder: 2, visible: true },
+  { id: entryId("categories", "sweets"), name: "焼き菓子", displayOrder: 3, visible: true },
 ];
 const SHAPES: ([number, number] | null)[] = [[500, 500], [600, 400], null, [400, 600]];
 const COLOURS: [number, number, number][] = [
@@ -44,9 +44,9 @@ function items(n: number): { menu: MenuItem[]; media: Record<string, Buffer> } {
     const file = shape ? `cafe-${k + 1}.png` : "";
     if (shape) media[file] = solidPng(shape[0], shape[1], uniqueColour(COLOURS[k % 3]!, k));
     const category = CATEGORIES[k % 3]!.id;
-    const drink = category !== "sweets";
+    const drink = category !== entryId("categories", "sweets");
     return {
-      id: `cafe-${k + 1}`,
+      id: entryId("menu", `cafe-${k + 1}`),
       name: `試験の品 ${k + 1}`,
       category,
       description: k % 2 ? "架空の説明です。" : "",
@@ -92,21 +92,21 @@ function make(): Record<string, Fixture> {
   };
   f["hours-closures"] = hours;
   const one = base(3);
-  one.news = [{ id: "news-1", title: "冬のブレンドを始めました", body: "試験用のお知らせです。", publishedAt: "2026-11-30", visible: true }];
+  one.news = [{ id: entryId("news", "news-1"), title: "冬のブレンドを始めました", body: "試験用のお知らせです。", publishedAt: "2026-11-30", visible: true }];
   f["news-1"] = one;
   const many = base(3);
-  many.news = Array.from({ length: 12 }, (_, k) => ({ id: `news-${k + 1}`, title: k === 0 ? `${LONG_NAME}のお知らせ` : `お知らせ ${k + 1}`, body: k % 2 ? "" : "試験用の本文です。".repeat(k + 1), publishedAt: `2026-11-${String(k + 1).padStart(2, "0")}`, visible: k !== 3 }));
+  many.news = Array.from({ length: 12 }, (_, k) => ({ id: entryId("news", `news-${k + 1}`), title: k === 0 ? `${LONG_NAME}のお知らせ` : `お知らせ ${k + 1}`, body: k % 2 ? "" : "試験用の本文です。".repeat(k + 1), publishedAt: `2026-11-${String(k + 1).padStart(2, "0")}`, visible: k !== 3 }));
   f["news-many"] = many;
   // the sizes extension with each price-text class of the 総額表示 report
   const sizes = base(4);
   sizes.menu = sizes.menu.map((m, k) =>
     k === 0
-      ? { ...m, category: "coffee", priceDisplay: "", sizes: [{ label: "S", priceDisplay: "450円（税込）" }, { label: "M", priceDisplay: "500円（税別）" }] }
+      ? { ...m, category: entryId("categories", "coffee"), priceDisplay: "", sizes: [{ label: "S", priceDisplay: "450円（税込）" }, { label: "M", priceDisplay: "500円（税別）" }] }
       : k === 1
-        ? { ...m, category: "tea", priceDisplay: "", sizes: [{ label: "ポット", priceDisplay: "¥900" }] }
+        ? { ...m, category: entryId("categories", "tea"), priceDisplay: "", sizes: [{ label: "ポット", priceDisplay: "¥900" }] }
         : k === 2
-          ? { ...m, category: "sweets", priceDisplay: "S400/M500/L600円（税込）", sizes: undefined }
-          : { ...m, category: "coffee", priceDisplay: "", sizes: [{ label: "S", priceDisplay: "" }, { label: "M", priceDisplay: "本体500円（税込550円）" }] },
+          ? { ...m, category: entryId("categories", "sweets"), priceDisplay: "S400/M500/L600円（税込）", sizes: undefined }
+          : { ...m, category: entryId("categories", "coffee"), priceDisplay: "", sizes: [{ label: "S", priceDisplay: "" }, { label: "M", priceDisplay: "本体500円（税込550円）" }] },
   );
   f["sizes-prices"] = sizes;
   f["photos-large-odd"] = photoVariety(base(6), "cafe");

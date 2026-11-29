@@ -6,7 +6,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import { BAKERY_PROFILE, renderBakery } from "@/experiments/pages-cms/bakery-site";
 import { BuildError, buildSite, writePagesYaml } from "@/experiments/pages-cms/build";
 import { addressOk, ContentError, loadContent, PHONE_MAX, phoneOk, viewOf } from "@/experiments/pages-cms/content-model";
-import { fictionalRights, PHOTO_VARIETY, provenanceDirOf, Q1_TODAY, q1Fixtures, solidPng, writeFixture } from "@/experiments/pages-cms/fixtures";
+import { entryId, fictionalRights, PHOTO_VARIETY, provenanceDirOf, Q1_TODAY, q1Fixtures, solidPng, writeFixture } from "@/experiments/pages-cms/fixtures";
+// trade generalisation step 1: fixture menu ids are UUIDs (entryId); the file name is the id
+const M = (key: string) => entryId("menu", key);
 import { Provenance, PROVENANCE_INDEX, PROVENANCE_ROLES, ProvenanceB } from "@/experiments/pages-cms/provenance";
 import { imageMeta } from "@/experiments/pages-cms/image-meta";
 import { checkPagesConfig, cmsSchema, PHOTO_HINT, pagesConfig, pagesYaml, toYaml } from "@/experiments/pages-cms/pages-config";
@@ -96,7 +98,7 @@ describe("DEV-303 Pages CMS experiment: the content model and the fictional bake
 
   it("escapes every text from the content; the content cannot add markup, styles or scripts", async () => {
     const repo = await fixtureRepo("items-3");
-    const file = join(repo, "content", "menu", "item-1.json");
+    const file = join(repo, "content", "menu", `${M("item-1")}.json`);
     const item = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
     writeFileSync(file, JSON.stringify({ ...item, name: '<img src=x onerror=alert(1)>"', description: "<style>body{display:none}</style>&" }));
     const { html, css } = renderBakery(await loadContent(repo), Q1_TODAY);
@@ -108,7 +110,7 @@ describe("DEV-303 Pages CMS experiment: the content model and the fictional bake
 
   it("refuses content it cannot trust: unknown keys, an unknown category, duplicate ids, a picture path outside media/, a missing picture", async () => {
     const code = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e instanceof ContentError || e instanceof BuildError ? e.code : String(e)));
-    const edit = async (patch: Record<string, unknown>, name = "item-1.json") => {
+    const edit = async (patch: Record<string, unknown>, name = `${M("item-1")}.json`) => {
       const repo = await fixtureRepo("items-3");
       const file = join(repo, "content", "menu", name);
       writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), ...patch }));
@@ -116,7 +118,7 @@ describe("DEV-303 Pages CMS experiment: the content model and the fictional bake
     };
     expect(await code(loadContent(await edit({ css: "body{}" })))).toBe("CONTENT_INVALID");
     expect(await code(loadContent(await edit({ category: "drinks" })))).toBe("CONTENT_UNKNOWN_CATEGORY");
-    expect(await code(loadContent(await edit({ id: "item-2" })))).toBe("CONTENT_DUPLICATE_ID");
+    expect(await code(loadContent(await edit({ id: M("item-2") })))).toBe("CONTENT_DUPLICATE_ID");
     expect(await code(loadContent(await edit({ image: "https://example.invalid/a.png" })))).toBe("CONTENT_INVALID");
     expect(await code(loadContent(await edit({ image: "/media/../secret.png" })))).toBe("CONTENT_INVALID");
     expect(await code(buildSite({ repo: await edit({ image: "/media/absent.png" }), outDir: join(tmp(), "dist"), today: Q1_TODAY }))).toBe("CONTENT_PHOTO_MISSING");
@@ -202,13 +204,13 @@ describe("DEV-303 Pages CMS content model (owner decisions 2026-11-26): fixed na
     expect(r.html).toContain("<dt>日持ち</dt><dd>当日中</dd>");
     // review L6: the extension texts are escaped like every other text
     const evil = await fixtureRepo("trade-extensions");
-    const evilFile = join(evil, "content", "menu", "item-1.json");
+    const evilFile = join(evil, "content", "menu", `${M("item-1")}.json`);
     writeFileSync(evilFile, JSON.stringify({ ...(JSON.parse(readFileSync(evilFile, "utf8")) as object), allergens: ["<script>", '"><img src=x>'], shelfLife: "<b>当日</b>" }));
     const escaped = (await buildSite({ repo: evil, outDir: join(tmp(), "dist"), today: Q1_TODAY })).html;
     expect(escaped).not.toMatch(/<script>|<img src=x>|<b>当日/);
     expect(escaped).toContain("<dd>&lt;script&gt;・&quot;&gt;&lt;img src=x&gt;</dd>");
     expect(escaped).toContain("<dd>&lt;b&gt;当日&lt;/b&gt;</dd>");
-    const file = join(repo, "content", "menu", "item-1.json");
+    const file = join(repo, "content", "menu", `${M("item-1")}.json`);
     writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), sizes: [{ label: "大", priceDisplay: "500円（税込）" }] }));
     expect(await code(buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY }))).toBe("CONTENT_EXTENSION_OFF");
     expect(await code(loadContent(repo, { ...BAKERY_PROFILE, extensions: [...BAKERY_PROFILE.extensions, "sizes"] }))).toBe("ok");
@@ -256,16 +258,17 @@ describe("DEV-303 Pages CMS content model (owner decisions 2026-11-26): fixed na
     const repo = await fixtureRepo("trade-extensions");
     const r = await buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY });
     expect(r.price_report).toMatchObject({ status: "owner_check", counts: { tax_included: 2, tax_excluded_only: 1, no_tax_wording: 1, no_amount: 1, empty: 1 } });
-    expect(r.price_report.findings.map((f) => [f.item, f.class, f.text])).toEqual([
-      ["item-2", "tax_excluded_only", "300円（税別）"],
-      ["item-3", "no_tax_wording", "¥1,280"],
-    ]);
+    // (in load order — the files are named by their UUID ids — so compared without order)
+    expect(r.price_report.findings.map((f) => [f.item, f.class, f.text]).sort()).toEqual([
+      [M("item-2"), "tax_excluded_only", "300円（税別）"],
+      [M("item-3"), "no_tax_wording", "¥1,280"],
+    ].sort());
     // the page shows the texts exactly as written
     expect(r.html).toContain("300円（税別）");
     // hidden items are not shown, so not reported; sizes are reported per size
     const loaded = await loadContent(repo);
-    const menu = loaded.menu.map((m, k) => (k === 1 ? { ...m, visible: false } : k === 2 ? { ...m, priceDisplay: "500円（税込）", sizes: [{ label: "大", priceDisplay: "700円" }] } : m));
-    expect(priceDisplayReport({ categories: loaded.categories, menu }).findings.map((f) => [f.item, f.field])).toEqual([["item-3", "sizes.0.priceDisplay"]]);
+    const menu = loaded.menu.map((m) => (m.id === M("item-2") ? { ...m, visible: false } : m.id === M("item-3") ? { ...m, priceDisplay: "500円（税込）", sizes: [{ label: "大", priceDisplay: "700円" }] } : m));
+    expect(priceDisplayReport({ categories: loaded.categories, menu }).findings.map((f) => [f.item, f.field])).toEqual([[M("item-3"), "sizes.0.priceDisplay"]]);
     // review L3: an item in a hidden category is not on the page, so not reported (as viewOf)
     const hiddenCat = loaded.categories.map((c) => (c.id === menu[2]!.category ? { ...c, visible: false } : c));
     expect(priceDisplayReport({ categories: hiddenCat, menu }).findings).toEqual([]);
@@ -354,8 +357,8 @@ describe("DEV-303 Pages CMS content model (owner decisions 2026-11-26): fixed na
       ["500円", "excluded"],
     ]);
     const loaded = await loadContent(await fixtureRepo("trade-extensions"));
-    const menu = loaded.menu.map((m, k) => (k === 0 ? { ...m, priceDisplay: "S 400円（税込）/ M 500円（税別）/ L 600円" } : m));
-    const finding = priceDisplayReport({ categories: loaded.categories, menu }).findings.find((f) => f.item === "item-1")!;
+    const menu = loaded.menu.map((m) => (m.id === M("item-1") ? { ...m, priceDisplay: "S 400円（税込）/ M 500円（税別）/ L 600円" } : m));
+    const finding = priceDisplayReport({ categories: loaded.categories, menu }).findings.find((f) => f.item === M("item-1"))!;
     expect([finding.class, finding.amounts]).toEqual(["tax_excluded_only", ["500円", "600円"]]);
     // PR (3): a list's members without 円 are named too, with the class of the member that carries the 円 and tax words
     expect(priceAmounts("1,000〜1,500円+税").map((a) => [a.text, a.class])).toEqual([
@@ -488,7 +491,7 @@ describe("DEV-303 Pages CMS (3): the shop-site interface and a second, non-baker
     expect(r.css).not.toBe(BAKERY_SITE.render(await loadContent((await buildOf(BAKERY_SITE, "items-3")).repo), Q1_TODAY).css);
     // the café turns on sizes only: an allergen list is refused, and its fixed name is held
     const { repo } = await buildOf(CAFE_SITE, "items-3");
-    const file = join(repo, "content", "menu", "cafe-1.json");
+    const file = join(repo, "content", "menu", `${M("cafe-1")}.json`);
     writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), allergens: ["乳"] }));
     await expect(buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY, site: CAFE_SITE })).rejects.toMatchObject({ code: "CONTENT_EXTENSION_OFF" });
     const bakeryRepo = (await buildOf(BAKERY_SITE, "items-3")).repo;
@@ -498,8 +501,8 @@ describe("DEV-303 Pages CMS (3): the shop-site interface and a second, non-baker
   it("the café's 総額表示 report checks each size's price text; its committed cafe.pages.yml shows sizes and not the bakery's fields", async () => {
     const { r } = await buildOf(CAFE_SITE, "sizes-prices");
     expect(r.price_report.findings.map((f) => [f.item, f.field, f.class, f.amounts])).toEqual([
-      ["cafe-1", "sizes.1.priceDisplay", "tax_excluded_only", ["500円"]],
-      ["cafe-2", "sizes.0.priceDisplay", "no_tax_wording", ["¥900"]],
+      [M("cafe-1"), "sizes.1.priceDisplay", "tax_excluded_only", ["500円"]],
+      [M("cafe-2"), "sizes.0.priceDisplay", "no_tax_wording", ["¥900"]],
     ]);
     const yml = readFileSync(join(__dirname, "../../../experiments/pages-cms/cafe.pages.yml"), "utf8");
     expect(yml).toBe(pagesYaml({ extensions: CAFE_SITE.profile.extensions }));
@@ -597,7 +600,7 @@ describe("DEV-303 Pages CMS (4): photos — header-only size limits, generated v
       const repo = join(tmp(), "repo");
       await writeFixture(repo, BAKERY_SITE.fixtures()["items-3"]!);
       writeFileSync(join(repo, "media", name), bytes);
-      const file = join(repo, "content", "menu", "item-1.json");
+      const file = join(repo, "content", "menu", `${M("item-1")}.json`);
       writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), image: `/media/${name}`, visible }));
       return buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY }).then(() => "ok", (e: unknown) => (e instanceof ContentError ? e.code : String(e)));
     };
@@ -636,7 +639,7 @@ describe("DEV-303 Pages CMS (4): photos — header-only size limits, generated v
       const fx = BAKERY_SITE.fixtures()["photos-large-odd"]!;
       await writeFixture(repo, record ? fx : { ...fx, generated: undefined });
       // the customer marks a generated picture (item-1) as the shop's own photo
-      const file = join(repo, "content", "menu", "item-1.json");
+      const file = join(repo, "content", "menu", `${M("item-1")}.json`);
       writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), imageKind: "shop" }));
       return buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY }).then(
         (r) => (r.html.match(/イメージ<\/figcaption>/g) ?? []).length,
@@ -650,7 +653,7 @@ describe("DEV-303 Pages CMS (4): photos — header-only size limits, generated v
     const repo = join(tmp(), "repo");
     await writeFixture(repo, BAKERY_SITE.fixtures()["photos-large-odd"]!);
     writeFileSync(join(repo, "media", "item-photo-1.png"), solidPng(1200, 800, [9, 9, 9]));
-    const file = join(repo, "content", "menu", "item-1.json");
+    const file = join(repo, "content", "menu", `${M("item-1")}.json`);
     writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), imageKind: "shop" }));
     await expect(buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY })).resolves.toBeTruthy();
     // a broken record stops the build; the record is nowhere in the CMS configuration
@@ -683,7 +686,7 @@ describe("DEV-303 Pages CMS (4): photos — header-only size limits, generated v
     await writeFixture(repo, BAKERY_SITE.fixtures()["items-3"]!);
     writeFileSync(join(repo, "media", "IMG_0001.PNG"), solidPng(800, 600, [1, 2, 3]));
     writeFileSync(join(repo, "media", "IMG_0002.JPG"), solidPng(800, 600, [1, 2, 3]));
-    const file = join(repo, "content", "menu", "item-1.json");
+    const file = join(repo, "content", "menu", `${M("item-1")}.json`);
     const item = JSON.parse(readFileSync(file, "utf8")) as object;
     writeFileSync(file, JSON.stringify({ ...item, image: "/media/IMG_0001.PNG" }));
     const r = await buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY });
@@ -697,7 +700,8 @@ describe("DEV-303 Pages CMS (4): photos — header-only size limits, generated v
     const image = menu.find((f) => f.name === "image")!;
     expect(image.description).toBe(PHOTO_HINT);
     for (const v of [`${PHOTO_LIMITS.bytes / 1024 / 1024}MB`, `${PHOTO_LIMITS.maxSide}px`, `${PHOTO_LIMITS.minSide}px`, `${PHOTO_LIMITS.maxRatio}:1`, `${PHOTO_LIMITS.maxPixels / 10_000} 万画素`]) expect(PHOTO_HINT).toContain(v);
-    expect(menu.find((f) => f.name === "imageKind")!.options!.values!.map((v) => v.name)).toEqual(["generated", "shop"]);
+    // trade generalisation step 1b: the model's three values (an entry saved with any of them is a valid option)
+    expect(menu.find((f) => f.name === "imageKind")!.options!.values!.map((v) => v.name)).toEqual(["generated", "shop_provided", "customer_cms"]);
     expect(checkPagesConfig(pagesConfig())).toEqual([]);
   });
 });
@@ -713,7 +717,7 @@ describe("DEV-364 PR 2a: photo provenance A (generated) / B (shop_provided, righ
   /** The fixture as Second Root delivers it: A and B only (the customer's picture, item-5, becomes a generated one). */
   const deliveryRepo = async () => {
     const repo = await photosRepo();
-    setKind(repo, "item-5", "generated");
+    setKind(repo, M("item-5"), "generated");
     return repo;
   };
   const setKind = (repo: string, id: string, imageKind: string) => {
@@ -723,14 +727,14 @@ describe("DEV-364 PR 2a: photo provenance A (generated) / B (shop_provided, righ
 
   it("the content model: three classes, `generated` the default, the earlier `shop` read as customer_cms (C)", async () => {
     const repo = await photosRepo();
-    const file = join(repo, "content", "menu", "item-1.json");
+    const file = join(repo, "content", "menu", `${M("item-1")}.json`);
     const item = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
     delete item.imageKind;
     writeFileSync(file, JSON.stringify(item));
-    setKind(repo, "item-5", "shop");
+    setKind(repo, M("item-5"), "shop");
     const menu = (await loadContent(repo)).menu;
-    expect([menu.find((m) => m.id === "item-1")!.imageKind, menu.find((m) => m.id === "item-5")!.imageKind]).toEqual(["generated", "customer_cms"]);
-    setKind(repo, "item-5", "owner_photo");
+    expect([menu.find((m) => m.id === M("item-1"))!.imageKind, menu.find((m) => m.id === M("item-5"))!.imageKind]).toEqual(["generated", "customer_cms"]);
+    setKind(repo, M("item-5"), "owner_photo");
     expect(await code(loadContent(repo))).toBe("CONTENT_INVALID");
   });
 
@@ -791,7 +795,7 @@ describe("DEV-364 PR 2a: photo provenance A (generated) / B (shop_provided, righ
   it("refused: a delivered generated material (A) marked B or C — CONTENT_GENERATED_AS_SHOP", async () => {
     for (const kind of ["shop_provided", "customer_cms", "shop"]) {
       const repo = await photosRepo();
-      setKind(repo, "item-1", kind);
+      setKind(repo, M("item-1"), kind);
       expect(await code(buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY })), kind).toBe("CONTENT_GENERATED_AS_SHOP");
     }
   });
@@ -801,9 +805,9 @@ describe("DEV-364 PR 2a: photo provenance A (generated) / B (shop_provided, righ
     // Low): a customer save cannot flip B — the bytes are in the B index, so the picture stays B with its rights record
     for (const kind of ["customer_cms", "shop"]) {
       const repo = await photosRepo();
-      setKind(repo, "item-3", kind);
+      setKind(repo, M("item-3"), kind);
       const r = await buildSite({ repo, outDir: join(tmp(), "dist"), today: Q1_TODAY, provenanceDir: provenanceDirOf(repo) });
-      const item3 = (JSON.parse(readFileSync(join(repo, "content", "menu", "item-3.json"), "utf8")) as { image: string }).image.replace(/^\/media\//, "");
+      const item3 = (JSON.parse(readFileSync(join(repo, "content", "menu", `${M("item-3")}.json`), "utf8")) as { image: string }).image.replace(/^\/media\//, "");
       expect(r.provenance.filter((p) => p.file === item3).map((p) => [p.class, p.record?.class]), kind).toEqual([["B", "B"]]);
       // and its rights record is still required
       rmSync(join(provenanceDirOf(repo), readdirSync(provenanceDirOf(repo))[0]!));
@@ -811,19 +815,19 @@ describe("DEV-364 PR 2a: photo provenance A (generated) / B (shop_provided, righ
     }
     // B marked A: a real photo would get イメージ
     const asA = await photosRepo();
-    setKind(asA, "item-3", "generated");
+    setKind(asA, M("item-3"), "generated");
     expect(await code(buildSite({ repo: asA, outDir: join(tmp(), "dist"), today: Q1_TODAY }))).toBe("CONTENT_PHOTO_CLASS_MIXED");
     // the B bytes also shown by another item marked C: one picture, one class (B, by its bytes; Issue #380 PR 3)
     const twice = await photosRepo();
-    const b = JSON.parse(readFileSync(join(twice, "content", "menu", "item-3.json"), "utf8")) as { image: string };
-    const other = join(twice, "content", "menu", "item-5.json");
+    const b = JSON.parse(readFileSync(join(twice, "content", "menu", `${M("item-3")}.json`), "utf8")) as { image: string };
+    const other = join(twice, "content", "menu", `${M("item-5")}.json`);
     writeFileSync(other, JSON.stringify({ ...(JSON.parse(readFileSync(other, "utf8")) as object), image: b.image, imageKind: "customer_cms" }));
     const shared = await buildSite({ repo: twice, outDir: join(tmp(), "dist"), today: Q1_TODAY });
     expect(shared.provenance.filter((p) => `/media/${p.file}` === b.image).map((p) => p.class)).toEqual(["B"]);
     // generated bytes shown as A and as C, with no handover record to say they are generated
     const noRecord = await photosRepo((fx) => ({ ...fx, generated: undefined }));
-    const a = JSON.parse(readFileSync(join(noRecord, "content", "menu", "item-1.json"), "utf8")) as { image: string };
-    const c = join(noRecord, "content", "menu", "item-5.json");
+    const a = JSON.parse(readFileSync(join(noRecord, "content", "menu", `${M("item-1")}.json`), "utf8")) as { image: string };
+    const c = join(noRecord, "content", "menu", `${M("item-5")}.json`);
     writeFileSync(c, JSON.stringify({ ...(JSON.parse(readFileSync(c, "utf8")) as object), image: a.image, imageKind: "customer_cms" }));
     expect(await code(buildSite({ repo: noRecord, outDir: join(tmp(), "dist"), today: Q1_TODAY }))).toBe("CONTENT_PHOTO_CLASS_MIXED");
     // one SHA-256 in both the handover record of generated materials and the B index
