@@ -1,0 +1,54 @@
+{
+  "schema": "sr_design_experiment_v1",
+  "research_id": "CQF01-01",
+  "series": "CQF01",
+  "parent_ids": [],
+  "kind": "ablation",
+  "subject": { "kind": "fictional_shop", "ref": "auto", "trade": "auto_detailing" },
+  "references": [],
+  "originals": [],
+  "purpose": "架空のカーケア工房（そらいろ、experiments/pages-cms の auto の試験データ）で、ロゴの大きさだけを変えた対照の版を作り、研究ベースの記録・差分・描画の流れを通しで確かめる（Issue #403 09-D2 の「大きなロゴの方が迫力があった」の型を、実店舗の事実を使わずに再現する見本）",
+  "hypothesis": {
+    "statement": "ヒーローのロゴを大きくすると、ほかを変えなくてもページの迫力が増す",
+    "prediction": "ロゴだけを大きくした版を、オーナーが基準の版より迫力があると評価する",
+    "falsifier": "オーナーが 2 版の迫力に差を感じない、または基準の版を選ぶ"
+  },
+  "fixed_conditions": [
+    { "dimension": "markup", "note": "HTML は同一（版の差分で確かめる予定）", "verification": "reported" },
+    { "dimension": "photo.display_size", "note": "写真の表示寸法は同一（描画で確かめる予定）", "verification": "reported" }
+  ],
+  "changed_conditions": [
+    { "dimension": "brand.logo_scale", "from": "基準の店名の大きさ", "to": "店名の大きさを 2 倍", "intended": true }
+  ],
+  "comparison": {
+    "baseline": "base",
+    "variants": ["logo-large"],
+    "diff": { "status": "unknown", "baseline_tree_sha256": null, "variant_tree_sha256": null, "files": [] }
+  },
+  "renders": [],
+  "implementation": [],
+  "image_differences": [],
+  "qa": { "checked": [], "unverified": ["版はまだ作っていない（PR 2・3 の道具で作る）"] },
+  "owner_evaluation": { "status": "pending" },
+  "superseded_owner_evaluations": [],
+  "ai_evaluations": [],
+  "success_reasons": [],
+  "failure_reasons": [],
+  "causal": {
+    "design": "single_variable_controlled",
+    "grade": "C0",
+    "grade_cap_reasons": ["OWNER_EVALUATION_MISSING", "DIFF_NOT_VERIFIED", "FIXED_NOT_VERIFIED", "RENDER_NOT_REPRODUCED", "NOT_REPLICATED"],
+    "direction": "improve",
+    "null_result": false,
+    "confounders": [],
+    "replicated_by": []
+  },
+  "transfer": { "status": "untested", "applies_to_trades": [], "conditions": [], "not_applicable_when": [], "tested_in": [] },
+  "limits": ["架空の店の試験データで、実店舗の事実・写真ではない", "評価者はオーナー 1 名の予定"],
+  "effort": { "image_generations": 0, "adopted_generations": 0, "html_variants": 2, "renders": 0, "minutes": null, "made_with": ["claude"] },
+  "status": "draft",
+  "boundaries": { "internal_only": true, "not_a_success_case": true, "not_an_approval": true },
+  "record_sources": ["https://github.com/ioda47871-byte/second-root/issues/403"],
+  "recorded_by": "claude",
+  "recorded_at": "2026-11-30T00:00:00Z"
+}
