@@ -75,6 +75,16 @@ Codex は `sr-designgen` のファイル（Meta token・git の鍵・Claude の�
    claude    # /login → /exit
    exit
    ```
+   **サインインが切れたときの復旧（2026-11-29 に実施して成功、オーナー）**: `admin.sh shell` で対話の shell が開かなかったため、
+   `admin.sh run` で `claude auth login` を直接動かして再認証した:
+   ```bash
+   sudo bash /root/sr-capture-admin/scripts/sales-design-capture/admin.sh run sr-designgen -- /bin/bash -lc 'claude auth login'
+   ```
+   - 表示される案内（URL・コード）に従ってブラウザでサインインする。token・コード・URL の値はチャット・ファイル・画面の写しに残さない。
+   - 確かめ方: 同じ形で `claude auth status` を動かし、`loggedIn: true` と `subscriptionType`（`max` など、契約の種類）を見る。
+   - 既存のサービス（`sr-jail-claude.service` など）の再起動や、隔離（jail）の設定の変更は**しない**（このときも行っていない）。
+   - `admin.sh shell` で対話の shell が開かない原因は未調査（2026-11-29 時点）。上の `admin.sh run` の形で代わりになる。
+   - 復旧の後、切れた間に止まった作業は、各 PR の最新の状態（head の SHA・CI・レビュー）を確かめてから再開し、同じ作業を二重に始めない。
 4. `sr-designgen` から GitHub へ push できるようにする（feature branch だけに使う。`admin.sh shell` の中で設定する）
    - 推奨: second-root だけに限った fine-grained token（Contents: read and write）を git の credential helper に預ける
    - `main` / `develop` は GitHub の branch protection で直接 push を禁止しておく
