@@ -1,0 +1,254 @@
+/**
+ * SEO step 2 (owner 2026-11-29): the pre-publication SEO checker. It reads a BUILT dist/ (the files Cloudflare Pages would
+ * publish) and reports every problem with a plain Japanese message. It runs in the delivery build (delivery-template/
+ * build.mjs: findings stop the build, dist/ stays as it was) and as a Second Root CLI over a delivery repository:
+ *
+ *   npx tsx experiments/pages-cms/seo-check.ts --root <delivery repository> [--dist <built folder>]
+ *
+ * What it checks (seo-standard.md §14 and the SEO build rules, seo.ts):
+ *   - a fictional site is never indexing "on"
+ *   - robots meta: "off" → every page `noindex, nofollow`; "on" → 404.html noindex, the top page indexable
+ *   - _headers: present; "off" → `/*` X-Robots-Tag noindex, nofollow; "on" → no site-wide noindex, /admin/ noindex
+ *   - robots.txt: present, never disallows an indexable page; a Sitemap line only with "on" (and the right URL)
+ *   - sitemap.xml: none with "off"; with "on" its URLs = canonical URLs = the existing indexable pages (each one listed
+ *     once, no noindex page, no /admin/, /design/, /media/ or other non-page path)
+ *   - titles and meta descriptions unique among indexable pages
+ *   - internal links and pictures resolve (a missing /works/ page, a missing #anchor); every <img> has alt, width, height
+ *   - JSON-LD parses and holds only text that is visible on that page (name, address, phone, hours, breadcrumb names)
+ *   - a private address (shop.addressPublic false) appears in no published file
+ * Pure reading: it changes nothing.
+ */
+import { readdir, readFile, stat } from "node:fs/promises";
+import { join, posix, resolve } from "node:path";
+import type { SeoSettings } from "./seo";
+
+export type SeoFinding = { code: string; file: string; message: string };
+export type SeoCheckInput = { dist: string; settings: SeoSettings; fictional: boolean; privateAddress?: string };
+
+const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+const attrOf = (tag: string, name: string) => {
+  const m = new RegExp(`\\s${name}="([^"]*)"`).exec(tag);
+  return m ? decode(m[1]!) : null;
+};
+/** The text a visitor sees: the body without scripts, tags removed, entities decoded. */
+export const visibleText = (html: string) => squash(decode((/<body[\s\S]*<\/body>/.exec(html)?.[0] ?? "").replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<[^>]+>/g, " ")));
+
+async function files(dir: string, rel = ""): Promise<string[]> {
+  const out: string[] = [];
+  for (const e of await readdir(join(dir, rel), { withFileTypes: true })) {
+    if (e.isDirectory()) out.push(...(await files(dir, `${rel}${e.name}/`)));
+    else out.push(`${rel}${e.name}`);
+  }
+  return out.sort();
+}
+const exists = (p: string) => stat(p).then((s) => s.isFile(), () => false);
+
+type Page = { file: string; path: string; html: string; title: string; description: string | null; robots: string | null; canonical: string | null; noindex: boolean };
+const pathOf = (file: string) => (file === "index.html" ? "/" : file.endsWith("/index.html") ? `/${file.slice(0, -"index.html".length)}` : `/${file}`);
+
+/** Every problem in the built site (empty: ready to publish). */
+export async function checkDist(o: SeoCheckInput): Promise<SeoFinding[]> {
+  const out: SeoFinding[] = [];
+  const add = (code: string, file: string, message: string) => out.push({ code, file, message });
+  const on = o.settings.indexing === "on";
+  const all = await files(o.dist);
+  const text = new Map<string, string>();
+  for (const f of all) if (/\.(html|css|txt|xml|json|js)$/.test(f) || f === "_headers") text.set(f, await readFile(join(o.dist, f), "utf8"));
+
+  if (on && o.fictional) add("SEO_FICTIONAL_ON", "site.config.json", "架空の店（デモ）のサイトが検索に出る設定（indexing: on）になっています。off にしてください。");
+
+  // pages
+  const pages: Page[] = [];
+  for (const f of all.filter((x) => x.endsWith(".html") && !x.startsWith("admin/"))) {
+    const html = text.get(f)!;
+    const robots = (/<meta name="robots" content="([^"]*)">/.exec(html) ?? [])[1] ?? null;
+    pages.push({
+      file: f,
+      path: pathOf(f),
+      html,
+      title: decode((/<title>([\s\S]*?)<\/title>/.exec(html) ?? [])[1] ?? ""),
+      description: (/<meta name="description" content="([^"]*)">/.exec(html) ?? [])[1] !== undefined ? decode(/<meta name="description" content="([^"]*)">/.exec(html)![1]!) : null,
+      robots,
+      canonical: (/<link rel="canonical" href="([^"]*)">/.exec(html) ?? [])[1] ?? null,
+      noindex: robots !== null && /noindex/.test(robots),
+    });
+  }
+  const indexable = pages.filter((p) => !p.noindex && p.file !== "404.html");
+
+  // robots meta for the mode
+  for (const p of pages) {
+    if (!on && p.robots?.replace(/\s/g, "") !== "noindex,nofollow") add("SEO_ROBOTS_META", p.file, `検索に出さない設定なのに、この頁に「noindex, nofollow」がありません（${p.file}）。`);
+    if (on && p.file === "404.html" && !p.noindex) add("SEO_ROBOTS_META", p.file, "404 の頁に noindex がありません。");
+    if (on && p.file === "index.html" && p.noindex) add("SEO_ROBOTS_META", p.file, "検索に出す設定なのに、トップ頁が noindex になっています。");
+  }
+  for (const p of pages) if (!p.title) add("SEO_TITLE_MISSING", p.file, `頁の題名（title）がありません（${p.file}）。`);
+
+  // _headers
+  const headers = text.get("_headers");
+  if (headers === undefined) add("SEO_HEADERS_MISSING", "_headers", "_headers がありません（検索に出さない指示をファイルにも付けるために必要です）。");
+  else {
+    const rules = parseHeaders(headers);
+    const sitewide = rules.find((r) => r.pattern === "/*")?.headers.find((h) => h.name.toLowerCase() === "x-robots-tag")?.value ?? "";
+    if (!on && sitewide.replace(/\s/g, "") !== "noindex,nofollow") add("SEO_HEADERS", "_headers", "検索に出さない設定なのに、_headers の「/*」に「X-Robots-Tag: noindex, nofollow」がありません。");
+    if (on && /noindex/.test(sitewide)) add("SEO_HEADERS", "_headers", "検索に出す設定なのに、_headers がサイト全体を noindex にしています。");
+    const admin = rules.find((r) => r.pattern === "/admin/*")?.headers.find((h) => h.name.toLowerCase() === "x-robots-tag")?.value ?? "";
+    if (on && !/noindex/.test(admin)) add("SEO_HEADERS", "_headers", "管理画面（/admin/）に X-Robots-Tag: noindex がありません。");
+  }
+
+  // robots.txt
+  const robots = text.get("robots.txt");
+  if (robots === undefined) add("SEO_ROBOTS_TXT_MISSING", "robots.txt", "robots.txt がありません。");
+  else {
+    const disallow = robots.split("\n").map((l) => /^\s*Disallow:\s*(\S*)/i.exec(l)?.[1]).filter((x): x is string => x !== undefined && x !== "");
+    const blocked = (p: string) => disallow.some((d) => p.startsWith(d));
+    for (const p of pages.filter((x) => (on ? !x.noindex : true))) if (blocked(p.path)) add("SEO_ROBOTS_DISALLOW", "robots.txt", `robots.txt が頁「${p.path}」の読み取りを止めています。止めると noindex も読まれず、外から検索に出ることがあります。Disallow を外してください。`);
+    const sitemapLines = robots.split("\n").filter((l) => /^\s*Sitemap:/i.test(l)).map((l) => l.replace(/^\s*Sitemap:\s*/i, "").trim());
+    if (!on && sitemapLines.length) add("SEO_ROBOTS_SITEMAP", "robots.txt", "検索に出さない設定なのに、robots.txt に Sitemap の行があります。");
+    if (on && (sitemapLines.length !== 1 || sitemapLines[0] !== `${o.settings.siteUrl}/sitemap.xml`)) add("SEO_ROBOTS_SITEMAP", "robots.txt", `robots.txt の Sitemap の行は「${o.settings.siteUrl}/sitemap.xml」1 行だけにしてください。`);
+  }
+
+  // sitemap.xml = canonical = existing indexable pages
+  const sitemap = text.get("sitemap.xml");
+  if (!on && sitemap !== undefined) add("SEO_SITEMAP_PRESENT", "sitemap.xml", "検索に出さない設定なのに sitemap.xml があります。");
+  if (on) {
+    if (sitemap === undefined) add("SEO_SITEMAP_MISSING", "sitemap.xml", "sitemap.xml がありません。");
+    const locs = [...(sitemap ?? "").matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => decode(m[1]!));
+    const seen = new Set<string>();
+    for (const loc of locs) {
+      if (seen.has(loc)) add("SEO_SITEMAP_TWICE", "sitemap.xml", `サイトマップに同じ URL が 2 回あります（${loc}）。`);
+      seen.add(loc);
+      if (!loc.startsWith(`${o.settings.siteUrl}/`)) {
+        add("SEO_SITEMAP_URL", "sitemap.xml", `サイトマップの URL がサイトの住所（${o.settings.siteUrl}）で始まっていません（${loc}）。`);
+        continue;
+      }
+      const path = loc.slice(o.settings.siteUrl!.length);
+      if (/^\/(admin|design|media)\//.test(path) || !path.endsWith("/")) add("SEO_SITEMAP_PATH", "sitemap.xml", `サイトマップに頁ではないもの（管理画面・デザイン画像・写真など）が入っています（${path}）。`);
+      const page = pages.find((p) => p.path === path);
+      if (!page) add("SEO_SITEMAP_MISSING_PAGE", "sitemap.xml", `サイトマップにある頁が存在しません（${path}）。消した・非表示にした施工実績が残っていないか確かめてください。`);
+      else {
+        if (page.noindex) add("SEO_SITEMAP_NOINDEX", "sitemap.xml", `サイトマップに検索に出さない（noindex の）頁が入っています（${path}）。`);
+        if (page.canonical !== loc) add("SEO_CANONICAL", page.file, `頁の正規の URL（canonical）がサイトマップの URL と違います（${page.canonical ?? "なし"} / ${loc}）。`);
+      }
+    }
+    for (const p of indexable) if (!seen.has(`${o.settings.siteUrl}${p.path}`)) add("SEO_SITEMAP_LEFT_OUT", "sitemap.xml", `検索に出す頁がサイトマップにありません（${p.path}）。`);
+  }
+
+  // unique titles / descriptions among indexable pages
+  for (const key of ["title", "description"] as const) {
+    const by = new Map<string, string>();
+    for (const p of indexable) {
+      const v = p[key];
+      if (v === null || v === "") {
+        if (key === "description" && on) add("SEO_DESCRIPTION_MISSING", p.file, `検索に出す頁に説明文（meta description）がありません（${p.path}）。`);
+        continue;
+      }
+      const other = by.get(v);
+      if (other) add(key === "title" ? "SEO_TITLE_DUPLICATE" : "SEO_DESCRIPTION_DUPLICATE", p.file, `検索に出す頁の${key === "title" ? "題名" : "説明文"}が重なっています（${other} と ${p.path}）。`);
+      else by.set(v, p.path);
+    }
+  }
+
+  // internal links, pictures, alt / width / height
+  for (const p of pages) {
+    for (const m of p.html.matchAll(/<(a|link)\s[^>]*href="([^"]*)"[^>]*>/g)) {
+      const href = decode(m[2]!);
+      if (/^(https?:|mailto:|tel:)/i.test(href) || href === "") continue;
+      await checkTarget(o.dist, p, href, all, text, add);
+    }
+    for (const m of p.html.matchAll(/<img\s[^>]*>/g)) {
+      const tag = m[0];
+      const src = attrOf(tag, "src") ?? "";
+      if (attrOf(tag, "alt") === null || attrOf(tag, "alt")!.trim() === "") add("SEO_IMG_ALT", p.file, `写真に説明（alt）がありません（${src}）。`);
+      if (attrOf(tag, "width") === null || attrOf(tag, "height") === null) add("SEO_IMG_SIZE", p.file, `写真に幅と高さ（width / height）がありません（${src}）。`);
+      if (src && !/^https?:/i.test(src)) await checkTarget(o.dist, p, src, all, text, add);
+    }
+  }
+
+  // JSON-LD: parses, only visible facts
+  for (const p of pages) {
+    const visible = visibleText(p.html);
+    for (const m of p.html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+      let data: unknown;
+      try {
+        data = JSON.parse(m[1]!);
+      } catch {
+        add("SEO_JSONLD_PARSE", p.file, "構造化データ（JSON-LD）が読み取れません。");
+        continue;
+      }
+      for (const v of jsonLdTexts(data)) if (!visible.includes(squash(v))) add("SEO_JSONLD_NOT_VISIBLE", p.file, `構造化データに頁に書かれていない情報があります（「${v}」）。頁に見えている事実だけを入れてください。`);
+    }
+  }
+
+  // a private address appears nowhere
+  if (o.privateAddress) for (const [f, t] of text) if (t.includes(o.privateAddress)) add("SEO_PRIVATE_ADDRESS", f, `非公開にした住所が公開のファイルに入っています（${f}）。`);
+  return out;
+}
+
+/** The string facts of a JSON-LD value: every string leaf except @context / @type and URLs (url, item, dayOfWeek). */
+function jsonLdTexts(v: unknown, key = ""): string[] {
+  if (typeof v === "string") return key.startsWith("@") || /^https?:\/\//.test(v) ? [] : [v];
+  if (Array.isArray(v)) return v.flatMap((x) => jsonLdTexts(x, key));
+  if (v && typeof v === "object") return Object.entries(v).flatMap(([k, x]) => jsonLdTexts(x, k));
+  return [];
+}
+
+async function checkTarget(dist: string, page: Page, href: string, all: readonly string[], text: ReadonlyMap<string, string>, add: (code: string, file: string, message: string) => void) {
+  const [beforeHash, hash] = href.split("#", 2) as [string, string | undefined];
+  const pathPart = beforeHash.split("?")[0]!;
+  const base = posix.dirname(`/${page.file}`);
+  const abs = pathPart === "" ? page.path : posix.normalize(pathPart.startsWith("/") ? pathPart : posix.join(base, pathPart));
+  const rel = abs.endsWith("/") ? `${abs.slice(1)}index.html` : abs.slice(1);
+  if (!all.includes(rel) || !(await exists(join(dist, rel)))) {
+    add(abs.startsWith("/works/") ? "SEO_LINK_BROKEN_WORK" : "SEO_LINK_BROKEN", page.file, `リンク先が見つかりません（${href}）。消した・非表示にした施工実績へのリンクが残っていないか確かめてください。`);
+    return;
+  }
+  if (hash && rel.endsWith(".html") && !new RegExp(`\\sid="${hash.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`).test(text.get(rel) ?? "")) add("SEO_LINK_ANCHOR", page.file, `リンク先の頁に「#${hash}」の場所がありません（${href}）。`);
+}
+
+/** Cloudflare Pages' _headers: a path line, then indented `Name: value` lines (developers.cloudflare.com/pages/configuration/headers/). */
+export function parseHeaders(text: string): { pattern: string; headers: { name: string; value: string }[] }[] {
+  const rules: { pattern: string; headers: { name: string; value: string }[] }[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    if (/^\s/.test(line)) {
+      const m = /^\s+([^:]+):\s*(.*)$/.exec(line);
+      if (m && rules.length) rules[rules.length - 1]!.headers.push({ name: m[1]!.trim(), value: m[2]!.trim() });
+    } else rules.push({ pattern: line.trim(), headers: [] });
+  }
+  return rules;
+}
+
+/** The plain report (one line per finding, Japanese). */
+export const seoReport = (findings: readonly SeoFinding[]) => (findings.length ? findings.map((f) => `- [${f.code}] ${f.message}`).join("\n") : "SEO の確かめ: 問題はありません。");
+
+/** CLI input from a delivery repository: its site.config.json (site, seo) and content/shop.json (address, addressPublic). */
+export async function inputOfRepo(root: string, dist = join(root, "dist")): Promise<SeoCheckInput> {
+  const { SHOP_SITES } = await import("./shop-site");
+  const config = JSON.parse(await readFile(join(root, "site.config.json"), "utf8")) as { site?: string; seo?: { indexing?: string; siteUrl?: string } };
+  const site = SHOP_SITES.find((s) => s.id === config.site);
+  const shop = JSON.parse(await readFile(join(root, "content", "shop.json"), "utf8")) as { address?: string; addressPublic?: boolean };
+  const indexing = config.seo?.indexing === "on" ? "on" : "off";
+  return {
+    dist,
+    settings: { indexing, ...(config.seo?.siteUrl ? { siteUrl: config.seo.siteUrl.replace(/\/+$/, "") } : {}) },
+    fictional: site?.seo?.fictional ?? true,
+    ...(shop.addressPublic === false && shop.address ? { privateAddress: shop.address.trim() } : {}),
+  };
+}
+
+// (the delivery build loads this file as an ES module, where `require` does not exist)
+if (typeof require !== "undefined" && require.main === module) {
+  const arg = (k: string) => (process.argv.indexOf(k) > 0 ? process.argv[process.argv.indexOf(k) + 1] : undefined);
+  const root = arg("--root");
+  if (!root) {
+    process.stdout.write('{"status":"refused","code":"ARGS_INVALID"}\n');
+    process.exit(2);
+  }
+  inputOfRepo(resolve(root), arg("--dist") ? resolve(arg("--dist")!) : undefined)
+    .then(checkDist)
+    .then((f) => {
+      process.stdout.write(`${seoReport(f)}\n`);
+      process.exit(f.length ? 1 : 0);
+    });
+}
