@@ -93,12 +93,18 @@ describe("SEO step 1: a page per shown work, linked from the list", () => {
     // the top page's service sections carry those anchors
     for (const a of ["service-wrap", "service-ppf", "service-detail"]) expect(r.html).toContain(`id="${a}"`);
     // #406 L2: a very tall photo is capped in height at both widths and shown whole (contain, never cropped)
-    expect(r.css).toContain(".shot img{width:auto;max-width:100%;height:auto;max-height:720px}");
-    // design check: the frame is the photo's own size (no letterbox), never cropped (no object-fit: cover on it)
-    expect(r.css).toContain(".shot{position:relative;margin:0;min-width:0;width:fit-content;max-width:100%}");
+    // review #411: justified rows — each photo's flex share is its ratio (one height per row), row capped and centred
+    expect(r.css).toContain(".work-photos{--cap:720px;");
+    expect(r.css).toContain(".shots-row{display:flex;justify-content:center;gap:2px;width:100%;max-width:calc(var(--cap) * var(--r) + var(--g));margin:0 auto}");
+    expect(r.css).toContain(".shot{position:relative;margin:0;min-width:0;flex:var(--w) 1 0}");
+    expect(r.css).toContain(".shot img{width:100%;height:auto}");
     expect(r.css).not.toMatch(/\.shot img\{[^}]*object-fit:cover/);
     expect(r.css).toContain(".ask .cta{border:1px solid #787b78;");
-    expect(r.css).toMatch(/@media\(max-width:800px\)\{[^\n]*\.shot img\{max-height:480px\}/);
+    expect(r.css).toMatch(/@media\(max-width:800px\)\{[^\n]*\.work-photos\{--cap:480px\}/);
+    const rows = read(r.outDir, `works/${autoEntryId("works", "seo-1")}/index.html`);
+    // the pair (two 800×600) shares a row: Σ ratio 2.6667, one gap; the 600×800 photo is its own row: 0.75
+    expect(rows).toContain('<div class="shots-row" style="--r:2.6667;--g:2px"><figure class="shot" style="--w:1.3333">');
+    expect(rows).toContain('<div class="shots-row" style="--r:0.7500;--g:0px"><figure class="shot" style="--w:0.7500">');
   });
 
   it("titles are unique: the same 車種 + 施工種別 twice gets （2）; every page title differs from the top page's", async () => {
