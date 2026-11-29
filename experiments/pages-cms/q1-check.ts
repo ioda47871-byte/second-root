@@ -34,6 +34,7 @@ import { tmpdir } from "node:os";
 import { basename, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { chromium, type Browser } from "playwright";
 import { waitForFrame } from "../../lib/design-agent/frame-ready";
+import { BEACON_SRC, checkAnalytics } from "./analytics";
 import { buildSite } from "./build";
 import { DEFAULT_DESIGN_DIR, stageDesignPictures } from "./design-pictures";
 import { Q1_TODAY, solidPng, writeFixture } from "./fixtures";
@@ -106,13 +107,28 @@ export function slotFindings(fixture: string, view: "pc" | "sp", slots: readonly
   return out;
 }
 
-/** `path` (SEO step 1): the page inside dist/ to open (default the top page); root-absolute links resolve inside dist/. */
-export async function serveAndMeasure(browser: Browser, dist: string, fixture: string, view: "pc" | "sp", outDir: string, slots: readonly AppliedSlot[] = [], path = "index.html"): Promise<Q1Finding[]> {
+/**
+ * Cloudflare Web Analytics (analytics.ts): when — and only when — a site has analytics on, Q1's "no request leaves the
+ * site" rule allows exactly the beacon's two requests: GET of the beacon script and POST of its data (the documented
+ * hosts). Q1 answers them itself with an empty 204 (nothing is sent out) and does not report them. Anything else
+ * outside the site is still Q1_EXTERNAL_REQUEST.
+ */
+export const Q1_ANALYTICS_EXCEPTION = [
+  { method: "GET", url: BEACON_SRC },
+  { method: "POST", url: "https://cloudflareinsights.com/cdn-cgi/rum" },
+] as const;
+export const analyticsRequestAllowed = (method: string, url: string, analyticsOn: boolean) =>
+  analyticsOn && Q1_ANALYTICS_EXCEPTION.some((e) => e.method === method.toUpperCase() && url.split(/[?#]/)[0] === e.url);
+
+/** `path` (SEO step 1): the page inside dist/ to open (default the top page); root-absolute links resolve inside dist/.
+ * `analyticsOn`: the site has Cloudflare Web Analytics on (Q1_ANALYTICS_EXCEPTION applies). */
+export async function serveAndMeasure(browser: Browser, dist: string, fixture: string, view: "pc" | "sp", outDir: string, slots: readonly AppliedSlot[] = [], path = "index.html", analyticsOn = false): Promise<Q1Finding[]> {
   const findings: Q1Finding[] = [];
   const ctx = await browser.newContext({ viewport: VIEWPORTS[view], javaScriptEnabled: false, deviceScaleFactor: 1 });
   try {
     await ctx.route("**/*", async (route) => {
       const url = new URL(route.request().url());
+      if (analyticsRequestAllowed(route.request().method(), url.href, analyticsOn)) return route.fulfill({ status: 204, body: "" });
       const rel = decodeURIComponent(url.pathname).replace(/^\/+/, "") || "index.html";
       const file = resolve(dist, rel);
       const inside = url.host === "q1.invalid" && !relative(dist, file).startsWith("..") && !isAbsolute(relative(dist, file));
@@ -277,7 +293,7 @@ export async function runQ1(o: { outDir: string; browser: Browser; only?: string
  * DEV-364 P0: the direct checks on ONE given shop repository, built here (into a temporary folder that is removed) with
  * the named site's page code, measured at PC and SP after the controls. Reported as "<site>-<name>".
  */
-export async function runQ1OnRepo(o: { outDir: string; browser: Browser; repo: string; siteId: string; name?: string; designPictures?: string }): Promise<{ fixture: string; findings: Q1Finding[] }> {
+export async function runQ1OnRepo(o: { outDir: string; browser: Browser; repo: string; siteId: string; name?: string; designPictures?: string; analytics?: unknown }): Promise<{ fixture: string; findings: Q1Finding[] }> {
   const site = SHOP_SITES.find((s) => s.id === o.siteId);
   if (!site) throw new Error("Q1_SITE_UNKNOWN");
   const out = await safeOutDir(o.outDir);
@@ -287,10 +303,12 @@ export async function runQ1OnRepo(o: { outDir: string; browser: Browser; repo: s
     if (missed.length > 0) throw new Error(`Q1_CONTROL_MISSED ${missed.join(",")}`);
     const name = `${site.id}-${o.name ?? "repo"}`;
     const dist = join(work, "dist");
-    const built = await buildSite({ repo: resolve(o.repo), outDir: dist, today: Q1_TODAY, site: await q1Site(site, work, o.designPictures) });
+    // (analytics: the repository's site.config.json `analytics`, when it has one — the beacon exception applies only then)
+    const built = await buildSite({ repo: resolve(o.repo), outDir: dist, today: Q1_TODAY, site: await q1Site(site, work, o.designPictures), ...(o.analytics !== undefined ? { analytics: o.analytics } : {}) });
+    const on = checkAnalytics(o.analytics, site) !== null;
     const findings: Q1Finding[] = [];
-    for (const view of ["pc", "sp"] as const) findings.push(...(await serveAndMeasure(o.browser, dist, name, view, out, built.slots)));
-    for (const extra of seoPagesToMeasure(built, name)) for (const view of ["pc", "sp"] as const) findings.push(...(await serveAndMeasure(o.browser, dist, extra.name, view, out, [], extra.path)));
+    for (const view of ["pc", "sp"] as const) findings.push(...(await serveAndMeasure(o.browser, dist, name, view, out, built.slots, "index.html", on)));
+    for (const extra of seoPagesToMeasure(built, name)) for (const view of ["pc", "sp"] as const) findings.push(...(await serveAndMeasure(o.browser, dist, extra.name, view, out, [], extra.path, on)));
     await writeFile(join(out, "q1-report.json"), `${JSON.stringify({ schema: "pages_cms_q1_experiment_v0", fixtures: [name], viewports: VIEWPORTS, findings }, null, 2)}\n`);
     return { fixture: name, findings };
   } finally {
