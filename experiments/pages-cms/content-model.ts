@@ -17,7 +17,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { EMAIL, LINE_ID } from "./inquiry";
+import { EMAIL, LINE_ID, nationalNumber } from "./inquiry";
 
 /** One plain line (no control characters). The page escapes every text anyway. */
 const Line = (max: number) =>
@@ -73,11 +73,9 @@ export function phoneOk(input: string): boolean {
   if (open || /\(\)/.test(s)) return false;
   // no two separators in a row (a bracket next to a space or hyphen is fine)
   if (/[\- ]{2,}/.test(s)) return false;
-  // "+81 (0)3-..." : the trunk 0 in brackets after the country code is dropped
-  const body = s.startsWith("+81") ? s.slice(3).replace(/^[ -]?\(0\)/, "") : s;
-  const digits = body.replace(/[^0-9]/g, "");
-  if (/^0+$/.test(digits)) return false;
-  return s.startsWith("+81") ? /^[1-9]\d{8,9}$/.test(digits) : /^0\d{9,10}$/.test(digits);
+  // "+81 (0)3-..." : the trunk 0 in brackets after the country code is dropped — the same rule as the tel: link
+  // (inquiry.ts nationalNumber; review #415 Medium)
+  return nationalNumber(s) !== null;
 }
 /**
  * Full-width digits and separators as Japanese keyboards type them become their ASCII forms (the shop is not asked

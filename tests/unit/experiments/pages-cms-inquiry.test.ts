@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildSite } from "@/experiments/pages-cms/build";
-import { ContentError, loadContent } from "@/experiments/pages-cms/content-model";
+import { ContentError, loadContent, normalizePhone, phoneOk } from "@/experiments/pages-cms/content-model";
 import { Q1_TODAY, writeFixture } from "@/experiments/pages-cms/fixtures";
-import { inquiryLinks, lineHref, mailHref, telHref } from "@/experiments/pages-cms/inquiry";
+import { inquiryLinks, lineHref, MAILTO_HREF, mailHref, TEL_HREF, telHref } from "@/experiments/pages-cms/inquiry";
 import { cmsSaveIssues } from "@/experiments/pages-cms/pages-cms-validate";
 import { checkPagesConfig, cmsSchema, pagesConfig, pagesYaml } from "@/experiments/pages-cms/pages-config";
 import { AUTO_SITE, BAKERY_SITE, CAFE_SITE, type ShopSite } from "@/experiments/pages-cms/shop-site";
@@ -53,6 +53,18 @@ describe("inquiry links: the formats", () => {
     expect(telHref("+81 3-0000-0002")).toBe("tel:+81300000002");
     expect(telHref("0120-12-3456")).toBe("tel:+81120123456");
     for (const bad of ["", "123", "03-0000", "+1 212 555 0100", "0300000000000"]) expect(telHref(bad), bad).toBeNull();
+    // review #415 Medium: the trunk 0 after +81 — "(0)" dropped (as phoneOk does); a bare 0 after +81 is not a number
+    expect(telHref("+81 (0)3-1234-5678")).toBe("tel:+81312345678");
+    expect(telHref("+81(0)90-1234-5678")).toBe("tel:+819012345678");
+    expect(telHref("+81 03-1234-5678")).toBeNull();
+    // every number the model accepts gets a link of the checker's form (the two share nationalNumber)
+    for (const p of ["03-1234-5678", "+81 (0)3-1234-5678", "+81-3-1234-5678", "(03) 1234 5678", "090-1234-5678", "0120-12-3456"]) {
+      expect(phoneOk(p), p).toBe(true);
+      expect(telHref(normalizePhone(p)), p).toMatch(TEL_HREF);
+    }
+    expect(phoneOk("+81 03-1234-5678")).toBe(false);
+    expect(TEL_HREF.test("tel:+810312345678")).toBe(false);
+    expect(TEL_HREF.test("tel:+81312345678")).toBe(true);
     expect(lineHref("@sorairo-test")).toBe(LINE);
     expect(mailHref("info@sorairo.example.invalid", "架空のカーケア工房 そらいろ")).toBe(MAIL);
   });
@@ -70,6 +82,15 @@ describe("inquiry links: the formats", () => {
   it("the model refuses a malformed email or LINE ID; empty is allowed", async () => {
     const codeOf = async (patch: Record<string, unknown>) => loadContent(await repoOf(patch), AUTO_SITE.profile).then(() => "ok", (e: unknown) => (e instanceof ContentError ? e.code : String(e)));
     for (const email of ["shop", "a@b", "a b@example.invalid", "<a@example.invalid>"]) expect(await codeOf({ email }), email).toBe("CONTENT_INVALID");
+    // review #415 Low: ? # & % would let a mailto: gain headers, be cut short or carry escapes — refused (model and CMS)
+    const cmsEmail = new RegExp((pagesConfig(cmsSchema(AUTO_SITE.profile)).content.find((c) => c.name === "shop") as unknown as { fields: { name: string; pattern?: { regex: string } }[] }).fields.find((f) => f.name === "email")!.pattern!.regex);
+    for (const email of ["a?cc=x@example.invalid", "a@example.invalid?bcc=x@y.z", "a#b@example.invalid", "a&b@example.invalid", "a%0Ab@example.invalid"]) {
+      expect(await codeOf({ email }), email).toBe("CONTENT_INVALID");
+      expect(cmsEmail.test(email), email).toBe(false);
+      expect(MAILTO_HREF.test(`mailto:${email}`), email).toBe(false);
+    }
+    expect(MAILTO_HREF.test(mailHref("info@example.invalid", "店"))).toBe(true);
+    expect(MAILTO_HREF.test("mailto:info@example.invalid?subject=a&bcc=x@example.invalid")).toBe(false);
     for (const lineId of ["abc", "@a", "@含む", "@a b", `@${"a".repeat(41)}`]) expect(await codeOf({ lineId }), lineId).toBe("CONTENT_INVALID");
     expect(await codeOf({ email: "", lineId: "" })).toBe("ok");
     expect(await codeOf({ email: "  info@example.invalid ", lineId: " @abc " })).toBe("ok");

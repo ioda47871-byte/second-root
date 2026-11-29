@@ -12,17 +12,32 @@
  *
  * Only what the shop filled in is shown. A fictional site gets none (its page keeps "no inquiries").
  */
-export const EMAIL = /^[^\s@<>"'()\\,;:]+@[^\s@<>"'()\\,;:]+\.[^\s@<>"'()\\,;:]+$/;
+// review #415 Low: no ? # & % either — a mailto: must not gain headers (?…&…), be cut short (#) or carry escapes (%)
+export const EMAIL = /^[^\s@<>"'()\\,;:?#&%]+@[^\s@<>"'()\\,;:?#&%]+\.[^\s@<>"'()\\,;:?#&%]+$/;
 export const LINE_ID = /^@[A-Za-z0-9._-]{2,40}$/;
 
 export type InquiryLink = { kind: "tel" | "mail" | "line"; href: string; label: string; text: string };
 
-/** tel: href from a phone as the model stores it (normalizePhone: ASCII digits, - ( ) spaces, an optional leading +). */
+/**
+ * The national number (no trunk 0) of a Japanese phone number as the model stores it (normalizePhone: ASCII digits,
+ * - ( ) spaces, an optional leading +81): "03-1234-5678" → "312345678"; "+81 3-1234-5678" and "+81 (0)3-1234-5678"
+ * → "312345678" (review #415 Medium: the trunk 0 in brackets after +81 is dropped, as phoneOk does). null otherwise.
+ * phoneOk (content-model.ts) uses the same rule, so a number the model accepts always gets the right tel: href.
+ */
+export function nationalNumber(phone: string): string | null {
+  const s = phone.trim();
+  if (s.startsWith("+81")) {
+    const d = s.slice(3).replace(/^[ -]?\(0\)/, "").replace(/[^0-9]/g, "");
+    return /^[1-9]\d{8,9}$/.test(d) ? d : null;
+  }
+  const d = s.replace(/[^0-9]/g, "");
+  return /^0\d{9,10}$/.test(d) && !/^0+$/.test(d) ? d.slice(1) : null;
+}
+
+/** tel: href (+81 and the national number, digits only); null for a number that is not a Japanese one. */
 export function telHref(phone: string): string | null {
-  const digits = phone.replace(/[^\d+]/g, "");
-  if (/^0\d{9,10}$/.test(digits)) return `tel:+81${digits.slice(1)}`;
-  if (/^\+81\d{9,10}$/.test(digits)) return `tel:${digits}`;
-  return null;
+  const n = nationalNumber(phone);
+  return n ? `tel:+81${n}` : null;
 }
 export const mailHref = (email: string, shopName: string) => `mailto:${email}?subject=${encodeURIComponent(`お問い合わせ（${shopName}）`)}`;
 export const lineHref = (lineId: string) => `https://line.me/R/ti/p/${encodeURIComponent(lineId)}`;
@@ -39,6 +54,8 @@ export function inquiryLinks(shop: { name: string; phone: string; email?: string
 }
 
 /** The pre-publication check's rules for these links (seo-check.ts). */
-export const TEL_HREF = /^tel:\+81\d{9,10}$/;
-export const MAILTO_HREF = /^mailto:[^\s@<>"'()\\,;:?]+@[^\s@<>"'()\\,;:?]+\.[^\s@<>"'()\\,;:?]+(\?subject=[^\s"'<>]*)?$/;
+// (no trunk 0 after +81: "tel:+810…" is wrong)
+export const TEL_HREF = /^tel:\+81[1-9]\d{8,9}$/;
+// (one optional subject; no second header (&), no fragment (#))
+export const MAILTO_HREF = /^mailto:[^\s@<>"'()\\,;:?#&%]+@[^\s@<>"'()\\,;:?#&%]+\.[^\s@<>"'()\\,;:?#&%]+(\?subject=[^\s"'<>&#]*)?$/;
 export const LINE_HREF = /^https:\/\/line\.me\/R\/ti\/p\/%40[A-Za-z0-9._-]{2,40}$/;

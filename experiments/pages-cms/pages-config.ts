@@ -175,7 +175,7 @@ export function pagesConfig(o: PagesOptions = {}) {
 /** Owner 2026-11-29: a shop that keeps its address private turns this off — no address on the page or in structured data. */
 const ADDRESS_PUBLIC: Field = { name: "addressPublic", label: "住所をサイトに表示する", type: "boolean", default: true, description: "オフにすると、住所は頁にも検索エンジン向けの情報にも出ません" };
 /** Owner 2026-11-29 (inquiry paths, inquiry.ts): optional email and LINE ID, shown as links on the page when filled in. */
-const EMAIL_FIELD: Field = { name: "email", label: "問い合わせのメールアドレス", type: "string", pattern: { regex: "^([^\\s@<>\"'()\\\\,;:]+@[^\\s@<>\"'()\\\\,;:]+\\.[^\\s@<>\"'()\\\\,;:]+)?$", message: "例: info@example.jp（空なら表示しません）" }, options: { maxlength: 120 } };
+const EMAIL_FIELD: Field = { name: "email", label: "問い合わせのメールアドレス", type: "string", pattern: { regex: "^([^\\s@<>\"'()\\\\,;:?#&%]+@[^\\s@<>\"'()\\\\,;:?#&%]+\\.[^\\s@<>\"'()\\\\,;:?#&%]+)?$", message: "例: info@example.jp（空なら表示しません）" }, options: { maxlength: 120 } };
 const LINE_FIELD: Field = { name: "lineId", label: "LINE 公式アカウントの ID", type: "string", pattern: { regex: "^(@[A-Za-z0-9._-]{2,40})?$", message: "@ から始まる ID（例: @example）。空なら表示しません" }, options: { maxlength: 41 } };
 const shopEntryOf = (o: PagesOptions) => {
   const fields = [...SHOP_ENTRY.fields];
