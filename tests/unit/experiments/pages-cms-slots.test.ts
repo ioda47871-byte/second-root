@@ -6,7 +6,7 @@ import { buildSite } from "@/experiments/pages-cms/build";
 import { ContentError } from "@/experiments/pages-cms/content-model";
 import { FICTIONAL_APPROVAL, FICTIONAL_APPROVED_IMAGE, provenanceDirOf, Q1_TODAY, writeFixture } from "@/experiments/pages-cms/fixtures";
 import { GENERATED_RECORD } from "@/experiments/pages-cms/photos";
-import { pagesYaml } from "@/experiments/pages-cms/pages-config";
+import { cmsSchema, pagesYaml } from "@/experiments/pages-cms/pages-config";
 import { checkPhotoSlots, MIRROR, PHOTO_SLOTS_FILE, PhotoSlots, type SlotContext, subjectVisible } from "@/experiments/pages-cms/photo-slots";
 import { SLOT_CODES, SLOT_CONTROLS, slotFindings } from "@/experiments/pages-cms/q1-check";
 import { BAKERY_SITE, CAFE_SITE, SHOP_SITES } from "@/experiments/pages-cms/shop-site";
@@ -170,7 +170,7 @@ describe("DEV-364 PR 2b: the shop pages apply the slots (object-position at PC a
       expect(plain.css).not.toContain("data-slot");
     }
     // the spec is written at delivery, never offered in the CMS
-    for (const site of SHOP_SITES) expect(pagesYaml({ extensions: site.profile.extensions, collections: site.profile.collections })).not.toMatch(/photo-slots|slots/);
+    for (const site of SHOP_SITES) expect(pagesYaml(cmsSchema(site.profile))).not.toMatch(/photo-slots|slots/);
   });
 
   it("the build refuses a spec that is not well-formed, and a slot whose subject a real picture's ratio would crop", async () => {

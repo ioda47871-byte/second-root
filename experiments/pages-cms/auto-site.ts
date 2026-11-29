@@ -23,10 +23,11 @@
  * static sample. Everything the content gives is escaped; the content cannot add elements, classes, styles or scripts.
  */
 import type { Announcement, ShopInfo, ShopProfile, Work, WorkPhoto } from "./content-model";
-import { viewOf, worksOf, type ShopContent } from "./content-model";
+import { publicAddress, viewOf, worksOf, type ShopContent } from "./content-model";
 import { workAlt, type SiteSeo, type TopSeo, type WorkPageContext } from "./seo";
 
-export const AUTO_PROFILE: ShopProfile = { fixedName: "架空のカーケア工房 そらいろ", extensions: [], collections: ["works"] };
+// owner 2026-11-29: the car-care shop may keep its address private (the CMS shows the 「住所をサイトに表示する」 switch)
+export const AUTO_PROFILE: ShopProfile = { fixedName: "架空のカーケア工房 そらいろ", extensions: [], collections: ["works"], addressPrivacy: true };
 
 /** The static design pictures the page uses (ids → file in the design folder). */
 export const AUTO_DESIGN_PICTURES = [
@@ -88,7 +89,7 @@ function details(shop: ShopInfo, news: Announcement[], today: string): string {
   const hoursPanel = `<div class="detail-panel" id="hours" data-q1="section"><p class="eyebrow">HOURS / 05</p><h2>営業時間</h2>${hours ? `<table class="week"><tbody>${hours}</tbody></table>` : '<p class="muted">営業時間はお問い合わせください。</p>'}${shop.hoursNote ? `<p class="muted">${e(shop.hoursNote)}</p>` : ""}${
     closures.length ? `<h3>臨時休業</h3><ul class="off">${closures.map((c) => `<li><time datetime="${e(c.date)}">${e(c.date)}</time>${c.note ? ` ${e(c.note)}` : ""}</li>`).join("")}</ul>` : ""
   }</div>`;
-  const infoPanel = `<div class="detail-panel" id="info" data-q1="section"><p class="eyebrow">INFORMATION / 06</p><h2>${e(shop.name)}</h2>${shop.address ? `<p>${e(shop.address)}</p>` : ""}${shop.phone ? `<p class="tel">${e(shop.phone)}</p>` : ""}<p class="muted">実在する店舗ではありません。営業・予約・お問い合わせは受け付けていません。</p></div>`;
+  const infoPanel = `<div class="detail-panel" id="info" data-q1="section"><p class="eyebrow">INFORMATION / 06</p><h2>${e(shop.name)}</h2>${publicAddress(shop) ? `<p>${e(publicAddress(shop))}</p>` : ""}${shop.phone ? `<p class="tel">${e(shop.phone)}</p>` : ""}<p class="muted">実在する店舗ではありません。営業・予約・お問い合わせは受け付けていません。</p></div>`;
   return `<section class="section details" aria-label="店舗情報">${newsPanel}${hoursPanel}${infoPanel}</section>`;
 }
 
