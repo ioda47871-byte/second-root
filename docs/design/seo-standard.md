@@ -232,7 +232,7 @@ Sitemap: https://{正規ホスト}/sitemap.xml
   1. デモ・試作・`*.pages.dev` のプレビューは全応答に `X-Robots-Tag: noindex, nofollow, noarchive`＋HTML に `<meta name="robots" content="noindex, nofollow">`。
   2. robots.txt は **`Disallow` しない**（noindex を読ませる）。sitemap は置かない。
   3. 公開前の顧客デモで本当に見せたくないものは、検索対策ではなく**アクセス制限**（URL を推測できない token・期限・取り消し。既存の `/demo/[publicToken]` と同じ扱い）で守る。
-- **例外として `Disallow: /` を足してよい条件**: そのホストが一度も公開リンクされておらず、索引にも無いことを確認できる場合（例: 作ったばかりで誰にも URL を渡していない検証用ホスト）。この場合も noindex ヘッダは残す。どちらを採るかは owner の判断事項として残す（**要判断**）。
+- **`Disallow: /` は使わない（決定済み、§14-1）**: デモ・検証用のホストも noindex のヘッダと meta robots だけで外す。検索に出してはいけない非公開の情報は、検索の設定ではなくアクセスの制限で守る。
 - 本番へ切り替えるときは noindex ヘッダとデモ用 robots.txt を**必ず外す**（構築の設定 `SITE_MODE=production|demo` で切り替え、本番で noindex が残っていたら構築を失敗させる検査を入れる）。逆に demo で noindex が無ければ失敗させる。
 
 ---
@@ -285,7 +285,7 @@ Sitemap: https://{正規ホスト}/sitemap.xml
 | 項目 | 出す条件 | 元の欄 |
 |---|---|---|
 | `name` | 必須。看板・GBP と同じ実名 | `shop.name`（readonly） |
-| `address`（`PostalAddress`: `postalCode`・`addressRegion`・`addressLocality`・`streetAddress`・`addressCountry: "JP"`） | 必須（来店型）。**お客様が確認した住所だけ**。**出張型で住所を公開しない店は LocalBusiness の構造化データ自体を出さない**か、公式が必須とする `address` を満たせないため rich result の対象外になることを受け入れる（**要判断**） | `shop.address`（構造化した欄に分けることを推奨。今の 1 行の欄から自動で分割しない） |
+| `address`（`PostalAddress`: `postalCode`・`addressRegion`・`addressLocality`・`streetAddress`・`addressCountry: "JP"`） | 必須（来店型）。**お客様が確認した住所だけ**。**住所を公開しない店は LocalBusiness の構造化データを原則として出さない**。非公開の住所は HTML にも JSON-LD にも含めない（決定済み、§14-2）。パンくずなど他の適切な構造化データは検討してよい | `shop.address`（構造化した欄に分けることを推奨。今の 1 行の欄から自動で分割しない） |
 | `telephone` | 電話を公開している場合だけ。`+81-` の国番号つきに構築で変換 | `shop.phone` |
 | `url` | 正規ホストのトップ | 構築の設定 |
 | `openingHoursSpecification` | 営業時間を公開している場合だけ。`hours[]` から曜日ごとに。`closed: true` は opens・closes `00:00`。臨時休業（`specialClosures`）は `validFrom`・`validThrough` に同じ日を入れて休みとする（公式の季節の時間の書き方の応用。臨時休業への適用例は公式に**未確認**）。過ぎた日付は出さない | `shop.hours`・`shop.specialClosures` |
@@ -474,7 +474,7 @@ Google の数値は §6.1 の 3 つ（LCP 2.5 秒以内・INP 200 ミリ秒未�
 | 口コミへの返信 | 口コミを書かない・書かせない・サイトに星の構造化データを付けない |
 | GBP のウェブサイトの欄にサイトの URL を入れる | 正規 URL を伝える |
 
-- Second Root は GBP のオーナーにならない。管理者の追加を求められても、標準では断るか、期限と範囲を決めた個別の承認事項にする（**要判断**）。
+- Second Root は GBP のオーナーにならない。GBP は原則として顧客自身が管理し、Second Root は初期設定の支援までを基本とする。継続的な管理は別の契約とする（決定済み、§14-5）。
 
 ---
 
@@ -484,10 +484,10 @@ Google の数値は §6.1 の 3 つ（LCP 2.5 秒以内・INP 200 ミリ秒未�
 
 1. **CTA の位置**: 各頁の最初の画面の中（またはヘッダ）に 1 つ、本文の終わりに 1 つ。SP では画面下に固定の「電話」「問い合わせ」帯を置いてよい（本文を隠さない高さ。CLS を起こさない）。全画面を覆う広告的な表示はしない。
 2. **電話**: `<a href="tel:+81XXXXXXXXXX">03-XXXX-XXXX</a>`（`href` は国番号つき・記号なし、表示はお客様の表記）。電話を受けられる時間を近くに書く（`shop.hours` から）。
-3. **フォーム（有料サービスなし）**: 標準の優先順位
+3. **問い合わせの標準は電話・メール・LINE への導線**（決定済み、§14-3）。無料で安全なフォームは今後の標準機能の候補として研究中（顧客の名義で独立して運用できる構成を優先）。現時点の扱い:
    - (a) `mailto:` リンク（件名を入れた形）＋電話。サーバも費用も不要。迷惑メールのため表示は文字を分けるなどの工夫は任意。
    - (b) お客様が既に使っている無料の連絡手段（LINE 公式アカウント等）へのリンク。第三者のスクリプトを埋め込まず**リンクだけ**。
-   - (c) Cloudflare Pages Functions で受けてメールを送るフォーム（Cloudflare の無料枠の範囲・メール送信の方法は**未確認**。個別の設計と承認が要る。既存のアプリの `/api/contact`（Resend）は Second Root の営業サイト用で、店のサイトには流用しない）。
+   - (c) **研究中の候補（標準ではない）**: Cloudflare Pages Functions で受けてメールを送るフォーム（Cloudflare の無料枠の範囲・メール送信の方法は**未確認**。採るなら個別の設計と承認が要る。既存のアプリの `/api/contact`（Resend）は Second Root の営業サイト用で、店のサイトには流用しない）。
    - 外部のフォームのサービスを埋め込む場合は、個人情報の扱い（§12）と CSP（`form-action`）の変更が要るので個別承認。
 4. **thanks 頁**は `noindex`、sitemap に入れない。
 
@@ -520,7 +520,7 @@ Google の数値は §6.1 の 3 つ（LCP 2.5 秒以内・INP 200 ミリ秒未�
   - https://developers.cloudflare.com/pages/how-to/web-analytics/ : "Cloudflare Pages offers a one-click setup for Web Analytics:" / "Cloudflare will automatically add the JavaScript snippet to your Pages site on the next deployment." / "For Cloudflare to automatically add the JavaScript snippet, your pages need to have valid HTML."
 - 技術の判断: **無料・cookie なし・個人データを集めない**と公式が明記しているので、店のサイトの任意の計測として採用できる。Pages の「Metrics → Enable」で次のデプロイから自動で断片が入る。
 - 注意: ①断片は `static.cloudflareinsights.com` などへの通信を足すので、CSP（`script-src`・`connect-src`）の許可が要る（具体のホスト名は**未確認**、有効化後に実際の HTML で確かめる）。既存の「店の頁から第三者へ通信しない」検査との調整が要る。②Pages のプロジェクトを持つ Cloudflare アカウント（お客様名義か Second Root か）の画面でしか数字が見えない。名義は引き渡しの設計と合わせる。
-- 標準の位置づけ: 使う場合も、**計測のスクリプトは Cloudflare の 1 つだけ**。他の計測は入れない。標準で on にするかは owner の判断（§14）。
+- 標準の位置づけ: 使う場合も、**計測のスクリプトは Cloudflare の 1 つだけ**。他の計測は入れない。標準として採る（決定済み、§14-4）。通信先・CSP・プライバシーへの影響を確かめ、**顧客の同意の後に**有効にする。
 
 ### 10.3 月 1 回のお客様向けの報告（1 枚）
 
