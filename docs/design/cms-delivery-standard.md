@@ -69,7 +69,7 @@
 
 ## 6. 問い合わせ
 
-- 段階 1（電話・LINE のリンク・mailto）を標準にする。実装は PR #415（2026-11-29 時点で未マージ）。【未試験】
+- 段階 1（電話・LINE のリンク・mailto）を標準にする。実装は PR #415（2026-11-29 マージ、`inquiry.ts`）。お客様が `content/shop.json` の電話・メール・LINE の ID を CMS で入れる。実環境では【未試験】
 - 段階 2（フォーム）は個別承認と試験の後（[`seo-keyword-and-inquiry-standard.md`](seo-keyword-and-inquiry-standard.md) §3.2）。
 
 ## 7. 引き渡しの点検表
