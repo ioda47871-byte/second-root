@@ -94,7 +94,8 @@ export async function build({ root = HERE, today = tokyoToday() } = {}) {
   const next = join(work, "dist");
   // (SEO: site.config.json `seo` — absent means indexing "off"; the site code refuses "on" for a fictional shop)
   const seo = site.seo ? { ...(config.seo !== undefined ? { seo: config.seo } : {}), lastmod: await workLastmod(root) } : config.seo !== undefined ? { seo: config.seo } : {};
-  const result = await m.build.buildSite({ repo, outDir: next, today, site, ...seo });
+  // (Cloudflare Web Analytics: site.config.json `analytics` — absent means off; refused without the customer's consent)
+  const result = await m.build.buildSite({ repo, outDir: next, today, site, ...seo, ...(config.analytics !== undefined ? { analytics: config.analytics } : {}) });
   // the Sveltia admin page (its own page: it loads the pinned Sveltia script; the shop's page never links to it)
   if (config.sveltia) {
     await mkdir(join(next, "admin"), { recursive: true });
