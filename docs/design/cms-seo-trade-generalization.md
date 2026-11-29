@@ -38,7 +38,7 @@
 
 FoodEstablishment の固有の性質（https://schema.org/FoodEstablishment）:
 
-- `hasMenu`（Menu | Text | URL。古い `menu` を置き換える）、`servesCuisine`（Text）、`acceptsReservations`（Boolean | Text | URL）、`starRating`（公的機関の格付け）。`openingHoursSpecification` は Place から継承。
+- `hasMenu`（Menu | Text | URL。古い `menu` を置き換える）、`servesCuisine`（Text）、`acceptsReservations`（Boolean | Text | URL）、`starRating`（業界団体・規格の団体などの公式の格付け）。`openingHoursSpecification` は Place から継承。
 - `Menu`・`MenuSection`・`MenuItem` はいずれも pending ではない（https://schema.org/Menu 、https://schema.org/MenuSection 、https://schema.org/MenuItem ）。MenuItem は `offers`・`nutrition`・`suitableForDiet`・`menuAddOn` を持つ。
 
 Google（https://developers.google.com/search/docs/appearance/structured-data/local-business ）:
@@ -49,7 +49,7 @@ Google（https://developers.google.com/search/docs/appearance/structured-data/lo
 - 一般の指針: 見えない内容に印を付けない、誤解を招く内容（偽の口コミ等）に付けない、構造化データは頁の内容を正しく表すこと（https://developers.google.com/search/docs/appearance/structured-data/sd-policies ）。
 - 商品の結果（https://developers.google.com/search/docs/appearance/structured-data/product-snippet ）: 1 つの商品を主題にする頁だけが対象で、一覧・分類の頁は対象外。`offers` には `price` が必須、`priceCurrency` は推奨。メニューの品目や施術のリッチリザルトについては記載が無い（Google がメニュー品目用の結果を持たないことは、この頁からの**推論**）。
 
-→ 型名は実在を確かめたものを**コードの許可一覧**（`seo-standard.md` §5.2）に入れ、profile はその中から選ぶだけにする。
+→ 型名は実在を確かめたものを**コードの許可一覧**（`seo-standard.md` §5.2）に入れ、profile はその中から選ぶだけにする。**今の `SiteSeo.businessType` は自由な文字列で、許可一覧はまだ無い**。段階 1 で閉じた型（union か `Set`）と試験として実装する。
 
 ## 3. 部品ごとの判定（共通／profile／固有）
 
@@ -152,7 +152,7 @@ title・description の作り方も同じ考え方: 頁の固有の事実 → �
 
 **固定出力（パン屋）の扱い**
 
-- `buildSite` は `site.seo` があると indexing off でも頁を計画し、トップに meta description と `noindex, nofollow` を入れるので、パン屋のトップの HTML は**意図して変わる**。PR (4) の前例と同じく、試験に「SEO で足した head の行・問い合わせの区画・品目への個別リンクを取り除く変換」を置き、取り除くと記録済みの sha256 に戻ることを示してから、新しい値を記録する。変わる理由（opt-in で head と問い合わせが加わる）を試験のコメントに書く。
+- `buildSite` は `site.seo` があると indexing off でも頁を計画し、トップに meta description と `noindex, nofollow` を入れるので、パン屋のトップの HTML は**意図して変わる**。PR (4) の前例と同じく、試験に「SEO で足した head の行・問い合わせの区画・品目への個別リンクを取り除く変換」を置き、取り除くと記録済みの sha256 に戻ることを示してから、新しい値を記録する。変わる理由（opt-in で head と問い合わせが加わる）を試験のコメントに書く。戻す変換は書き換える範囲の中の変化を隠しうるので、**数の確かめ**（個別頁へのリンクの数、問い合わせの区画の数など）と、新しい sha256 の記録を組み合わせる（#365 と同じ）。
 - 品目への個別リンクをトップのカードに付けるかは、門を通った品目だけにするか全部にするかで出力が変わる。全部に付ける（頁は常にある。noindex は検索の扱いだけ）方が一覧と頁の対応が単純。
 
 ### 第 2 段: 美容室・工務店は fixture と profile だけ
