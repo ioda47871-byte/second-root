@@ -160,5 +160,6 @@ function seoWorks(): Fixture {
     work("seo-4", 3, "架空車 SUV 2022年式", "フルラッピング", "同じ車種の別の架空の施工記録です。グロスホワイトのフィルムで全面を仕上げ、バンパーの細かな凹凸にも沿わせて貼りました。引き渡し前に全体を点検しています（試験用）。", [pic("seo-4-1.png", [640, 480], 5)]),
     work("seo-5", 4, "架空車 クーペ 2015年式", "フルラッピング", "非表示にした架空の施工記録です。公開の頁にもサイトマップにも出ません。説明は十分な長さがありますが、非表示なので頁は作られません（試験用）。", [pic("seo-5-1.png", [640, 480], 6)], false),
   ];
-  return { shop: SHOP, categories: [], menu: [], news: [] as Announcement[], works, media };
+  // inquiry paths (fictional values): the demo shows none of them; a non-fictional test copy links them
+  return { shop: { ...SHOP, email: "info@sorairo.example.invalid", lineId: "@sorairo-test" }, categories: [], menu: [], news: [] as Announcement[], works, media };
 }

@@ -17,6 +17,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { EMAIL, LINE_ID, nationalNumber } from "./inquiry";
 
 /** One plain line (no control characters). The page escapes every text anyway. */
 const Line = (max: number) =>
@@ -72,11 +73,9 @@ export function phoneOk(input: string): boolean {
   if (open || /\(\)/.test(s)) return false;
   // no two separators in a row (a bracket next to a space or hyphen is fine)
   if (/[\- ]{2,}/.test(s)) return false;
-  // "+81 (0)3-..." : the trunk 0 in brackets after the country code is dropped
-  const body = s.startsWith("+81") ? s.slice(3).replace(/^[ -]?\(0\)/, "") : s;
-  const digits = body.replace(/[^0-9]/g, "");
-  if (/^0+$/.test(digits)) return false;
-  return s.startsWith("+81") ? /^[1-9]\d{8,9}$/.test(digits) : /^0\d{9,10}$/.test(digits);
+  // "+81 (0)3-..." : the trunk 0 in brackets after the country code is dropped — the same rule as the tel: link
+  // (inquiry.ts nationalNumber; review #415 Medium)
+  return nationalNumber(s) !== null;
 }
 /**
  * Full-width digits and separators as Japanese keyboards type them become their ASCII forms (the shop is not asked
@@ -181,6 +180,15 @@ export const ShopInfo = z.strictObject({
     .transform(normalizePhone)
     .refine(phoneOk, "phone_invalid")
     .default(""),
+  /** Owner 2026-11-29 (inquiry paths, inquiry.ts): optional email and LINE ID; empty or absent = not shown. */
+  email: Line(120)
+    .transform((v) => v.trim())
+    .refine((v) => v === "" || EMAIL.test(v), "email_invalid")
+    .optional(),
+  lineId: Line(41)
+    .transform((v) => v.trim())
+    .refine((v) => v === "" || LINE_ID.test(v), "line_id_invalid")
+    .optional(),
   hours: z
     .array(Hours)
     .max(7)
@@ -314,7 +322,7 @@ async function readJson<T>(file: string, schema: z.ZodType<T>): Promise<T> {
 export const SHOP_COLLECTIONS = ["menu", "works"] as const;
 export type ShopCollection = (typeof SHOP_COLLECTIONS)[number];
 /** addressPrivacy (owner 2026-11-29): the shop's CMS shows the 「住所をサイトに表示する」 switch (shop.addressPublic). */
-export type ShopProfile = { fixedName: string; extensions: readonly TradeExtension[]; generatedDelivered?: boolean; collections?: readonly ShopCollection[]; addressPrivacy?: boolean };
+export type ShopProfile = { fixedName: string; extensions: readonly TradeExtension[]; generatedDelivered?: boolean; collections?: readonly ShopCollection[]; addressPrivacy?: boolean; inquiryLinks?: boolean };
 
 /** The address the page may show: empty when the shop keeps it private. Page code and structured data use only this. */
 export const publicAddress = (shop: { address: string; addressPublic?: boolean | undefined }) => (shop.addressPublic === false ? "" : shop.address);
