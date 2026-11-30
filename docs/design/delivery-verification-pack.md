@@ -17,9 +17,9 @@
 
 | # | 中身 | 目安（見積） | 要る承認 | オーナーが要る理由 |
 |---|---|---|---|---|
-| 1 | CMS の実機（試験用の利用者、editor の iPhone Safari・Brave、HEIC、権限、非表示・削除、複数写真、構築の失敗と復旧、Rollback、所要時間、Additions の Domains とサインインの方法） | 2〜3 時間 | ① 試験用サイトの操作の開始の合図（オーナー自身の試験の範囲）／② **セキュリティ設定の変更の承認**（1-11 の Additions の Domains・GitHub でのサインイン無効、1-6 の利用者の無効化・削除） | Additions の admin・試験用の利用者のパスワード、iPhone、GitHub・Cloudflare の画面はオーナーだけが持つ |
+| 1 | CMS の実機（試験用の利用者、editor の iPhone Safari・Brave、HEIC、権限、非表示・削除、複数写真、構築の失敗と復旧、Rollback、所要時間、Additions の Domains とサインインの方法） | 2〜3 時間 | ① 試験用サイトの操作の開始の合図（オーナー自身の試験の範囲）／② **セキュリティ設定の変更の承認**（1-11 の Additions の Domains・GitHub でのサインイン無効、1-6 の利用者の無効化・削除・パスワードの再設定（editor の再設定と、任意の主の管理者 `trial-admin` の再設定）、1-13 の後片付け） | Additions の admin・試験用の利用者のパスワード、iPhone、GitHub・Cloudflare の画面はオーナーだけが持つ |
 | 2 | 統合 ZIP の適用と公開の検査（sha256、1 commit で上げる、`/works/<ID>/`・404、`_headers` の CSP と noindex、robots・sitemap、管理画面がまだ動くか、新しい CMS の欄、戻し方） | 1〜1.5 時間 | **「CMS統合ZIPの実環境適用」の個別承認**（必須）。301 の試験（2-11）を行うなら別に **セキュリティ設定の変更の承認**（Cloudflare のアカウント単位の Bulk Redirects、試験用のドメイン）。既定は 2-11 を行わない | 試験用 repo への commit とCloudflare の画面はオーナーの口座 |
-| 3 | LINE 公式アカウント（**試験用アカウントだけ**: 開設、あいさつ・応答、写真の受け取り、友だち追加 URL と QR、チャットと数、権限の招待と削除、CMS の LINE の欄） | 1〜1.5 時間 | **外部アカウントの新規作成の承認**（オーナー名義の試験用 LINE 公式アカウント・ビジネス ID）／**セキュリティ設定の変更の承認**（権限管理でメンバーを招待・削除）。3-6 はセッション 2 の後 | ビジネス ID・SMS の認証・LINE のアプリはオーナーの端末と名義 |
+| 3 | LINE 公式アカウント（**試験用アカウントだけ**: 開設、あいさつ・応答、写真の受け取り、友だち追加 URL と QR、チャットと数、権限の招待と削除、CMS の LINE の欄） | 1〜1.5 時間 | **外部アカウントの新規作成の承認**（オーナー名義の試験用のビジネス ID・ビジネスマネージャーの組織・LINE 公式アカウント。3-5 の招かれる側の作業用 LINE がまだ無ければ、それも）／**セキュリティ設定の変更の承認**（権限管理でメンバーを招待・削除）。3-6 はセッション 2 の後 | ビジネス ID・SMS の認証・LINE のアプリはオーナーの端末と名義 |
 
 **どのセッションでも承認されていないもの**: お客様（実案件 A を含む）のアカウントの作成・変更・サインイン（GitHub・Cloudflare・Google・LINE・ドメイン）。実案件 A の repo・サイトへの操作。架空の店での Google ビジネスプロフィール・Search Console・独自ドメインの購入。問い合わせフォーム（段階 2）。
 
@@ -29,7 +29,7 @@
 |---|---|---|---|
 | 個別承認「**CMS統合ZIPの実環境適用**」 | `integrated-update.zip`（sha256 `f85e9d3a4eb819968558a32fb0057ae098d89f7d192d84bb2b025f013b13caa5`、20 ファイル、追加 6・変更 14・削除なし、`content/`・`media/` を含まない）を試験用 repo `sr-cms-trial/sr-cms-trial-autocare` の `main` に上げること | オーナーが明示して承認し、オーナーが上げる | セッション 2 の前提。**未承認・未適用**（2026-11-30 に Claude が手元の ZIP の sha256 が上の値と一致することだけを確かめた） |
 | セキュリティ設定の変更 | Additions の Administration（Domains・Sign-in methods）、利用者の無効化・削除・パスワードの再設定、GitHub App の範囲、Cloudflare のアカウント単位の設定（Bulk Redirects・ドメイン）、LINE の権限管理 | 項目ごとにオーナーが承認し、オーナーが操作する | 1-6・1-11・2-11・3-5 |
-| 外部アカウントの新規作成（オーナー名義・試験用） | 試験用の LINE ビジネス ID・LINE 公式アカウント | オーナーが承認し、オーナーが作る | 3-1 |
+| 外部アカウントの新規作成（オーナー名義・試験用） | 試験用の LINE ビジネス ID・ビジネスマネージャーの組織・LINE 公式アカウント。3-5 の招かれる側の作業用 LINE（メールのログインを設定済み）がまだ無ければ、その作成も | オーナーが承認し、オーナーが作る | 3-1・3-5 |
 | お客様のアカウントの作成・変更 | 実案件 A を含む全てのお客様の口座 | **承認されていない** | どのセッションにも入れない |
 | 試験用サイトの通常の操作 | 試験用の利用者での保存、施工実績の追加・非表示・削除、試験用 repo の壊れたファイルの作成と削除、Cloudflare の Rollback（試験用プロジェクトだけ） | オーナー自身の試験の範囲。セッションの開始時にオーナーが合図する | セッション 1・2 |
 
@@ -61,7 +61,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
   - `TOOL images --url URL --min-images N`: 公開の頁の画像を全部取り、形式・大きさ・EXIF・GPS を判定。
   - `TOOL originals --repo <手元の展開>`: GitHub に保存された写真（原本）の形式と GPS。
 - `curl -sI URL`: 応答のヘッダ（CSP・`x-robots-tag`）を読む。`URL` = `https://sr-cms-trial-autocare.pages.dev`。
-- `wait` は**オーナーが保存を押す前に** Claude が始める必要がある。オーナーは保存の直前に「保存します、新しい車種は ○○」と Claude に伝える。
+- `wait` は**オーナーが保存を押す前に** Claude が始める必要がある。オーナーは保存の前に「保存します、新しい車種は ○○」と Claude に伝え、**Claude から「計測を始めました」と返事が来るまで保存を押さない**（どの試験の「Claude に一言」も同じ）。
 
 ## 3. セッション 1: CMS の実機（今の構成のまま、ZIP の前）
 
@@ -70,7 +70,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 ### 1-1 試験用の利用者を作る【A】
 
 - **証明すること**: お店の 2 人目の管理者と編集者を、GitHub のアカウントなしで作れる。仮パスワードは 1 回だけ出る。
-- **前提**: admin（`owner-admin` など、2026-11-28 に作ったもの）でサインインできる。
+- **前提**: admin（`trial-admin`、2026-11-28 に作ったもの）でサインインできる。
 - **オーナーが要るか**: 要る。admin のパスワードはオーナーだけが持つ。
 - **オーナーの手順**:
   1. PC のブラウザで `https://sr-cms-trial-autocare.pages.dev/admin/` を開き、admin の名前とパスワード（パスワード管理アプリから貼る）で入る。
@@ -92,7 +92,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
   1. iPhone の **Safari** で `https://sr-cms-trial-autocare.pages.dev/admin/` を開く。
   2. `shop-editor` と仮パスワードで入る。新しいパスワードを求められたら、パスワード管理アプリで 16 文字以上を作って入れる。
   3. 施工実績を 1 件追加する。車種の欄に**まだどこにも無い文字**（例「架空車 タイプ21」）を入れる。
-  4. 保存を押す**直前に**、Claude に「1-2a 保存します、車種は 架空車 タイプ21」と送る（Claude が時間の計測を始める）。
+  4. 保存を押す前に、Claude に「1-2a 保存します、車種は 架空車 タイプ21」と送る。**Claude から「計測を始めました」と返事が来るまで保存を押さない**。
   5. 写真を **1 枚**選び、保存を押す。保存が終わった表示（または失敗の文言）を撮る。
   6. 3〜5 をもう一度、車種「架空車 タイプ22」、写真 **3 枚**で行う。
   7. PC で GitHub の `sr-cms-trial/sr-cms-trial-autocare` → **Commits** を開き、新しい commit の SHA と「誰が保存したか（実行者）」を撮る。Cloudflare の **Workers & Pages** → `sr-cms-trial-autocare` → **Deployments** で新しい deployment の ID と Success を撮る。
@@ -107,7 +107,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 - **オーナーが要るか**: 要る（iPhone のカメラ）。
 - **オーナーの手順**:
   1. 1-2 の 1〜5 と同じ手順で、車種「架空車 タイプ23」、写真は上で撮った **HEIC 2 枚**。
-  2. 保存の前に Claude に「1-3 保存します、車種は 架空車 タイプ23」と送る。
+  2. 保存の前に Claude に「1-3 保存します、車種は 架空車 タイプ23」と送り、「計測を始めました」の返事を待ってから保存を押す。
   3. 保存の後、GitHub の repo の `media/` を開き、新しいファイルの**名前の最後（.webp か .heic か）と大きさ**を撮る。
 - **期待する結果**: 保存でき、`media/` のファイルは `.webp`、公開の頁に写真が出る。構築が `CONTENT_PHOTO_HEIC` で止まらない。
 - **記録**: 時刻・SHA・deployment ID・`media/` のファイル名と大きさ。
@@ -132,7 +132,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 - **証明すること**: 「保存して何分で出るか」を実測で言える（今は未計測）。お客様に約束はしないが、編集者への案内（「数分たっても変わらなければ管理者へ」）の根拠になる。
 - **前提**: 1-2・1-3・1-4 の保存のとき、保存の前に Claude に伝えてある。
 - **オーナーが要るか**: 保存の合図だけ（別の作業は要らない）。
-- **オーナーの手順**: 1-2〜1-4 の「保存の直前に Claude に一言」を守る。
+- **オーナーの手順**: 1-2〜1-4 の「保存の前に Claude に一言、「計測を始めました」の返事を待ってから保存」を守る。
 - **期待する結果**: 各回 `"status": "found"` と `elapsed_ms`。3 回以上の中央値。
 - **記録**: Claude が JSON の出力を非公開の `~/second-root-trial/evidence/` に `wait-1-2a.json` などの名前で残し、中央値を記録の文書に写す。
 - **Claude が後で確かめられること**: これ自体が Claude の読むだけの計測。
@@ -147,7 +147,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
   2. PC で別のブラウザ（または private のウィンドウ）を開き、`shop-viewer` で入る（初回はパスワードを変える）。施工実績を 1 件開き、説明を 1 文字変えて保存を押す。出た表示を撮る。
   3. PC の admin の画面で **Users** → `shop-viewer` → **Disable**。すぐに viewer のウィンドウで何か操作し、出た表示を撮る。viewer でサインインし直してみる。
   4. admin の画面で `shop-editor` → **Reset Password**。新しい仮パスワードをパスワード管理アプリに入れる。iPhone の editor の画面で何か操作し、サインアウトされたかを撮る。新しい仮パスワードで入り、自分のパスワードに変える。
-  5. （任意）`backup-admin` で入り、`owner-admin` の Reset Password ができるかを見る（できたら、すぐに `owner-admin` の新しいパスワードを決め直す）。
+  5. （任意）`backup-admin` で入り、`trial-admin` の Reset Password ができるかを見る（**主の管理者のパスワードの再設定はセキュリティ設定の変更**。承認が出ているときだけ。できたら、すぐに `trial-admin` の新しいパスワードを決め直す）。
   6. admin の画面で `shop-viewer` → **Delete**。一覧から消えたことを撮る。
 - **期待する結果**: 1 は出ない／2 は保存できない（読むだけ）／3 はすぐ使えず再サインインもできない／4 は editor が全ての端末でサインアウトされ、新しい仮パスワードで入れる／5 は互いに戻せる／6 は一覧から消える。
 - **記録**: 各手順の時刻と画面の文言。GitHub の Commits に viewer の保存が**増えていない**こと。
@@ -202,8 +202,15 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 - **前提**: 1-2〜1-4 が終わっている。
 - **オーナーが要るか**: 要る（repo は非公開で、Claude の token では読めない）。
 - **オーナーの手順**:
-  1. GitHub の試験用 repo の最初の頁 → 緑の **Code** → **Download ZIP**。
-  2. その ZIP を、これまでと同じ受け渡しの方法で Claude の手元の `~/second-root-trial/` の下に置き、Claude にファイル名を伝える。
+  1. GitHub の試験用 repo の最初の頁 → 緑の **Code** → **Download ZIP**。ブラウザの「ダウンロード」フォルダに `sr-cms-trial-autocare-main.zip` ができる。
+  2. 自分の WSL の端末（Ubuntu、利用者 ioda0）で、次の 1 行を貼って Enter（`<Windowsの利用者名>` は自分の名前に直す。sudo のパスワードを聞かれたら入れる）:
+
+     ```bash
+     sudo install -o sr-designgen -g sr-designgen -m 0600 /mnt/c/Users/<Windowsの利用者名>/Downloads/sr-cms-trial-autocare-main.zip /home/sr-designgen/second-root-trial/repo-zip-session1.zip
+     ```
+
+  3. Claude に「repo-zip-session1.zip を置きました」と送る。
+  4. Claude の確認が終わったら、Windows の「ダウンロード」の `sr-cms-trial-autocare-main.zip` を削除する（ごみ箱も空にする）。
 - **期待する結果**: `originals` の出力で `with_gps` が空、`media/` の新しい写真が全て WebP。
 - **記録**: Claude が ZIP の sha256 と出力の JSON を非公開の `evidence/` に残し、結果だけを記録の文書に写す。
 - **Claude が後で確かめられること**: ZIP を新しい空のフォルダに展開し、`TOOL originals --repo <そのフォルダ>`（読むだけ）。
@@ -226,6 +233,11 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 
 - 実案件 A は Sveltia CMS + Additions を使う見込みで、hosted の Pages CMS は写真の 413 のため第一候補ではない。**既定では行わない**。行うなら現状 §3.1 の行のとおり（Sveltia で保存した施工実績を app.pagescms.org で開き、文章だけ直して保存）。
 
+### 1-13 セッションの終わりの後片付け（決めること）
+
+- `backup-admin` と `shop-editor` を**残すか・無効にするか・削除するか**をオーナーが決める（`shop-viewer` は 1-6 で削除済み）。セッション 2 の 2-7 で `shop-editor` を使うので、既定は**セッション 2 まで残し、その後に決める**。
+- 無効化・削除はセキュリティ設定の変更（試験用の利用者だけ）。決めた内容と時刻を記録に書く。仮パスワードの控えはパスワード管理アプリの中で整理する。
+
 ## 4. セッション 2: 統合 ZIP の適用と公開の検査
 
 **前提の承認: 「CMS統合ZIPの実環境適用」（個別承認）**。セッション 1 が終わった後。秘密は扱わない。
@@ -233,10 +245,20 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 ### 2-1 ZIP の照合【A】
 
 - **証明すること**: 当てる ZIP が、Second Root が手元で試験したものと同じ。
-- **前提**: オーナーの PC に `integrated-update.zip` と `manifest.json` がある。
+- **前提**: ZIP は Claude の側の非公開の置き場（`/home/sr-designgen/second-root-trial/update-integrated-2026-11-29/`）にある。Windows 側の受け取りのフォルダは、OneDrive などで**同期されない**場所にする（例 `C:\sr-trial\`。「ドキュメント」「デスクトップ」は同期されることがあるので使わない）。
 - **オーナーが要るか**: 要る（PC の手元のファイル）。
 - **オーナーの手順**:
-  1. Windows で ZIP のあるフォルダを開き、アドレス欄に `powershell` と打って Enter。
+  0. エクスプローラーで `C:\sr-trial\` を作り、フォルダを右クリックして OneDrive などの同期の印（雲の印）が付いていないことを確かめる。自分の WSL の端末（利用者 ioda0）で、次の 2 行を 1 行ずつ貼って Enter:
+
+     ```bash
+     sudo cp /home/sr-designgen/second-root-trial/update-integrated-2026-11-29/integrated-update.zip /mnt/c/sr-trial/integrated-update.zip
+     ```
+
+     ```bash
+     sudo cp /home/sr-designgen/second-root-trial/update-integrated-2026-11-29/manifest.json /mnt/c/sr-trial/manifest.json
+     ```
+
+  1. Windows で `C:\sr-trial\` を開き、アドレス欄に `powershell` と打って Enter。
   2. `Get-FileHash .\integrated-update.zip` と打つ。出た長い文字が `F85E9D3A4EB819968558A32FB0057AE098D89F7D192D84BB2B025F013B13CAA5` と同じか見る（大文字・小文字の違いは気にしない）。
   3. 違えば**止まる**。
 - **期待する結果**: 一致。
@@ -255,8 +277,9 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
   4. 一覧が 20 ファイルか数える（`manifest.json` の一覧と同じ。`content/` と `media/` は無い）。
   5. Commit message に `Integrated update (SEO, inquiry, CSP via _headers; indexing off)` と入れ、**Commit directly to the main branch** で commit。
   6. Cloudflare の Deployments で構築が **Success** になるのを待つ。構築の記録の最後に `build ok` があるかを撮る。Claude に SHA と deployment ID を送る。
-  7. Failed なら、記録の最後の 10 行を撮って Claude に送り、**続けない**（前の公開は残っている）。
-- **期待する結果**: Success、`build ok`。CMS で保存した施工実績（例 79c1a7d9 と写真 3 枚、セッション 1 のもの）が頁に残る。
+  7. Failed なら、記録の最後の 10 行を撮って Claude に送り、**続けない**（前の公開は残っている）。**注意: repo は ZIP の版のまま壊れた状態なので、この後の CMS の保存もすべて構築が失敗する**（保存は GitHub に入るが公開されない）。直すには repo を ZIP の前の版に戻す必要があり、それは 2-10 の**別の承認**が要る。承認が出るまで CMS で保存しない。
+  8. 構築が Success になったら、Windows の `C:\sr-trial\` の ZIP と展開したフォルダを削除する（ごみ箱も空にする）。
+- **期待する結果**: Success、`build ok`。CMS で保存した施工実績（2026-11-28 に管理者で保存した 79c1a7d9 と写真 3 枚、およびセッション 1 で足した施工実績）が頁に残る。
 - **記録**: SHA・deployment ID・構築の記録の写真。
 - **Claude が後で確かめられること**: `TOOL images --url URL` で、セッション 1 の写真が残っている（枚数・ファイル名）。
 
@@ -293,7 +316,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
   3. iPhone の Safari でも同じ頁を開き、写真が出ない・文字が崩れているところが無いかを見る（iPhone では Console は見ない）。
 - **期待する結果**: CSP の違反 0 件、崩れなし。
 - **記録**: 頁ごとに「違反 0／崩れなし」、違反があれば赤い行の写真。
-- **Claude が後で確かめられること**: 手元の Chromium で同じ頁を開いて違反を数える（読むだけの GET）。
+- **Claude が後で確かめられること**: 手元の Chromium で同じ頁を開いて違反を数える（読むだけの GET）。Chromium を動かす前に実機の resource preflight（`scripts/ops/wsl-resource-preflight.sh`、[`wsl-resource-preflight.md`](../operations/wsl-resource-preflight.md)）を行う。
 
 ### 2-6 検索に出ない設定（robots・sitemap）【A】
 
@@ -307,7 +330,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 - **証明すること**: 実案件 A が使う構成（ZIP の後）で、管理画面の CSP（`'wasm-unsafe-eval'`・Worker の `https://`・`wss://`・`form-action https://github.com`）が残り、保存が通る。
 - **前提**: 2-2 が Success。`shop-editor` で入れる。
 - **オーナーが要るか**: 要る。
-- **オーナーの手順**: 1-2 の 1〜5 を、車種「架空車 タイプ31」・写真 1 枚で、次に「架空車 タイプ32」・HEIC 1 枚で。保存の前に Claude に一言。
+- **オーナーの手順**: 1-2 の 1〜5 を、車種「架空車 タイプ31」・写真 1 枚で、次に「架空車 タイプ32」・HEIC 1 枚で。保存の前に Claude に一言、「計測を始めました」の返事を待ってから保存。
 - **期待する結果**: 2 回とも保存・公開される。新しい頁 `/works/<ID>/` もできる。
 - **記録**: 1-2 と同じ。
 - **Claude が後で確かめられること**: `TOOL wait`・`TOOL images`、新しい `/works/<ID>/` の `curl -sI`。
@@ -335,7 +358,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 
 ### 2-10（任意）ZIP の戻し方
 
-- 戻すときは Cloudflare の Deployments で ZIP の**前**の deployment に **Rollback to this deployment**（1-9 と同じ操作）。repo は ZIP のままなので、次の保存で ZIP の版に戻る。repo も戻すなら、別の承認で ZIP の前の版のファイルを上げる（手順は [`cms-additions-trial-steps.md`](cms-additions-trial-steps.md) §9 と同じ形）。**既定では行わない**（1-9 で Rollback そのものを確かめるため）。
+- 戻すときは Cloudflare の Deployments で ZIP の**前**の deployment に **Rollback to this deployment**（1-9 と同じ操作）。repo は ZIP のままなので、次の保存で ZIP の版に戻る。repo も戻すなら、別の承認で ZIP の前の版のファイルを上げる（手順は [`cms-additions-trial-steps.md`](cms-additions-trial-steps.md) §9 と同じ形）。**既定では行わない**（1-9 で Rollback そのものを確かめるため）。ただし 2-2 で構築が失敗したときは、repo を ZIP の前の版に戻すこと自体が**別の承認（ZIP の取り消しの実環境への適用）**の対象になる。
 
 ### 2-11（既定では行わない）`*.pages.dev` から独自ドメインへの 301
 
@@ -350,7 +373,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 
 ## 5. セッション 3: LINE 公式アカウント（試験用アカウントだけ）
 
-**前提の承認**: 外部アカウントの新規作成（オーナー名義の試験用のビジネス ID と LINE 公式アカウント）、セキュリティ設定の変更（権限管理のメンバーの招待と削除）。**お客様のアカウントは作らない・触らない**。3-6 はセッション 2 の後。手順と出典は [LINE 標準](line-official-account-standard.md)（以下 §番号はその文書）。
+**前提の承認**: 外部アカウントの新規作成（オーナー名義の試験用のビジネス ID・ビジネスマネージャーの組織・LINE 公式アカウント、必要なら 3-5 の作業用 LINE）、セキュリティ設定の変更（権限管理のメンバーの招待と削除）。**お客様のアカウントは作らない・触らない**。3-6 はセッション 2 の後。手順と出典は [LINE 標準](line-official-account-standard.md)（以下 §番号はその文書）。
 
 方針:
 - 試験用アカウントの名前は「**Second Root 試験用**」など、**実在の Second Root の試験であることが分かる名前**にする。架空の店「そらいろ」の名前を名乗らない（実在しない店として LINE に登録することは避ける。規約・ガイドラインの照合は【未確認】）。
@@ -417,7 +440,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 ### 3-5 権限: 運用担当者として招き、外す【A】
 
 - **証明すること**: 「Second Root を一時的に入れ、引き渡しで外す」手順（§6）がそのまま通る。権限の種類の全体と、運用担当者ができないこと（【未確認】）を埋める。
-- **前提**: 3-1。招かれる側の LINE（Second Root の作業用、ログインにメールアドレスを設定済み）。オーナーが両方を持つ。
+- **前提**: 3-1。招かれる側の LINE（Second Root の作業用、ログインにメールアドレスを設定済み）が**すでにある**こと。オーナーが両方を持つ。まだ無いなら、その LINE の作成も**外部アカウントの新規作成の承認**の対象で、承認が出るまで 3-5 は行わない。
 - **オーナーが要るか**: 要る。**権限の変更はセキュリティ設定の変更**として、オーナーの承認の上でオーナーが行う。
 - **オーナーの手順**:
   1. 管理画面の **設定 → 権限管理 → メンバーの追加**。「権限の種類」の選択肢を**全部**撮る。
@@ -436,7 +459,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 - **前提**: セッション 2 の 2-8 が終わっている。3-1 の LINE の ID。
 - **オーナーが要るか**: 要る。
 - **オーナーの手順**: admin で「営業時間・臨時休業」の LINE の欄を 2-8 の `@example_test` から試験用アカウントの ID に替えて保存。構築が Success かを撮る。
-- **期待する結果**: 保存・構築が通る。公開の頁に LINE のボタンは出ない（架空の店）。ボタンの見た目とリンクの形は、Claude が手元で「架空でない」設定の試験の構築で確かめる（ローカル (b)）。
+- **期待する結果**: 保存・構築が通る。公開の頁に LINE のボタンは出ない（架空の店）。ボタンの見た目とリンクの形は、Claude が手元で「架空でない」設定の試験の構築で確かめる（ローカル (b)。構築や Chromium での確認の前に実機の resource preflight を行う）。
 - **記録**: SHA・deployment ID。
 - **Claude が後で確かめられること**: `curl -s URL | grep -c "line.me"` が 0。
 
