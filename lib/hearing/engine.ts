@@ -4,6 +4,7 @@
  */
 import type { Actor } from "../case-ledger/actor";
 import { RESERVED_TOPICS } from "../case-ledger/schema";
+import { forbiddenWording } from "./wording";
 import {
   Answer,
   BankPack,
@@ -43,11 +44,12 @@ function conditionRefs(c: Condition): { q: string; values: string[] }[] {
  * Validates one pack against itself and the packs before it (`earlier`: e.g. common for a trade pack).
  * Returns the problems (empty = valid). The registry refuses a pack with problems.
  */
-export function validatePack(input: unknown, earlier: BankPack[] = []): { pack: BankPack | null; problems: Finding[] } {
+export function validatePack(input: unknown, earlier: BankPack[] = []): { pack: BankPack | null; problems: Finding[]; warnings: Finding[] } {
   const parsed = BankPack.safeParse(input);
-  if (!parsed.success) return { pack: null, problems: parsed.error.issues.map((i) => ({ code: "BANK_SCHEMA", path: i.path.join("."), message: i.message })) };
+  if (!parsed.success) return { pack: null, problems: parsed.error.issues.map((i) => ({ code: "BANK_SCHEMA", path: i.path.join("."), message: i.message })), warnings: [] };
   const pack = parsed.data;
   const problems: Finding[] = [];
+  const warnings: Finding[] = [];
   const known = new Map<string, Question>();
   for (const e of earlier) for (const q of e.questions) known.set(q.id, q);
   const checkCond = (c: Condition | undefined, path: string, before: Map<string, Question>) => {
@@ -59,6 +61,7 @@ export function validatePack(input: unknown, earlier: BankPack[] = []): { pack: 
         continue;
       }
       if (q.kind === "text" && r.values.length) problems.push({ code: "CONDITION_ON_TEXT_VALUE", path, message: r.q });
+      if (q.retired) warnings.push({ code: "RETIRED_DEPENDENCY", path, message: `${r.q} is retired: the condition can only be true through old answers` });
       const opts = new Set((q.options ?? []).map((o) => o.value));
       for (const v of r.values) if (!opts.has(v)) problems.push({ code: "CONDITION_OPTION_UNKNOWN", path, message: `${r.q}=${v}` });
     }
@@ -75,6 +78,7 @@ export function validatePack(input: unknown, earlier: BankPack[] = []): { pack: 
     if (q.phase === "later_collection" && !(LATER_AREAS as readonly string[]).includes(q.area) && !(FIRST_MEETING_AREAS as readonly string[]).includes(q.area))
       problems.push({ code: "AREA_UNKNOWN", path: p });
     if ((RESERVED_TOPICS as readonly string[]).includes(q.topic) && !q.reserved) problems.push({ code: "RESERVED_TOPIC_NOT_MARKED", path: p });
+    if (q.ask) for (const code of forbiddenWording(q.ask)) problems.push({ code: `ASK_WORDING_${code}`, path: p });
     checkCond(q.when, `${p}.when`, known);
     known.set(q.id, q);
   });
@@ -111,12 +115,18 @@ export function validatePack(input: unknown, earlier: BankPack[] = []): { pack: 
           if (!eachQ) problems.push({ code: "ONLY_WITHOUT_EACH_NODE", path: `${p}.${s}`, message: t.key });
           else for (const v of t.only) if (!eachQ.options?.some((o) => o.value === v)) problems.push({ code: "ONLY_OPTION_UNKNOWN", path: `${p}.${s}`, message: v });
         }
-        for (const m of t.text.matchAll(/\{labels:([a-z0-9_.]+)\}/g)) if (!known.has(m[1])) problems.push({ code: "TEMPLATE_QUESTION_UNKNOWN", path: `${p}.${s}`, message: m[1] });
+        for (const m of t.text.matchAll(/\{labels:([a-z0-9_.]+)\}/g)) {
+          const tq = known.get(m[1]);
+          if (!tq) problems.push({ code: "TEMPLATE_QUESTION_UNKNOWN", path: `${p}.${s}`, message: m[1] });
+          // a free-text answer must never flow into generated text (Identity Lock)
+          else if (tq.kind === "text") problems.push({ code: "TEMPLATE_ON_TEXT_QUESTION", path: `${p}.${s}`, message: m[1] });
+        }
+        if (t.ask) for (const code of forbiddenWording(t.ask)) problems.push({ code: `ASK_WORDING_${code}`, path: `${p}.${s}`, message: t.key });
         if (/\{(?!labels:)[^}]*\}/.test(t.text)) problems.push({ code: "TEMPLATE_PLACEHOLDER_UNKNOWN", path: `${p}.${s}`, message: t.key });
       }
     }
   });
-  return { pack, problems };
+  return { pack, problems, warnings };
 }
 
 export function mergeBank(common: BankPack, trade: BankPack): Bank {
@@ -164,23 +174,50 @@ export type QuestionState = {
   answer: Answer | null;
   /** Answered but hidden by a branch (a parent answer changed): kept in the record, left out of the spec. */
   inactive: boolean;
+  /**
+   * Visible and answered, but the question was hidden by a branch at some point after this answer was given, and
+   * came back when a parent changed again. The old answer needs a fresh look: the spec shows it as 未確認 until a new
+   * answer (edit) is recorded.
+   */
+  revived: boolean;
 };
 
 /**
- * Visibility in bank order: a question's condition sees only the answers of questions that are themselves visible,
- * so hiding a parent hides the whole branch under it.
+ * Visibility in bank order (docs §3.4): a question's condition sees only the answers of questions that are themselves
+ * visible, so hiding a parent hides the whole branch under it, whatever the old answers below it say.
  */
-export function questionStates(bank: Bank, record: HearingRecord): QuestionState[] {
-  const latest = latestAnswers(record);
+function visibleSet(bank: Bank, answers: Answer[]): { visible: Set<string>; latest: Map<string, Answer> } {
+  const latest = new Map<string, Answer>();
+  for (const a of answers) latest.set(a.question_id, a);
   const effective = new Map<string, AnswerValue>();
-  const out: QuestionState[] = [];
+  const visible = new Set<string>();
   for (const q of bank.questions) {
-    const answer = latest.get(q.id) ?? null;
-    const visible = !q.retired && evaluate(q.when, effective);
-    if (visible && answer) effective.set(q.id, answer.value);
-    out.push({ question: q, visible, answer, inactive: !visible && answer !== null });
+    if (q.retired || !evaluate(q.when, effective)) continue;
+    visible.add(q.id);
+    const a = latest.get(q.id);
+    if (a) effective.set(q.id, a.value);
   }
-  return out;
+  return { visible, latest };
+}
+
+export function questionStates(bank: Bank, record: HearingRecord): QuestionState[] {
+  const { visible, latest } = visibleSet(bank, record.answers);
+  // revived: replay the history after each visible answer and look for a moment its question was hidden
+  const revived = new Set<string>();
+  const candidates = bank.questions.filter((q) => visible.has(q.id) && latest.has(q.id));
+  if (candidates.length) {
+    for (let k = 1; k < record.answers.length; k++) {
+      const pending = candidates.filter((q) => !revived.has(q.id) && latest.get(q.id)!.seq <= k);
+      if (!pending.length) continue;
+      const at = visibleSet(bank, record.answers.slice(0, k)).visible;
+      for (const q of pending) if (!at.has(q.id)) revived.add(q.id);
+    }
+  }
+  return bank.questions.map((q) => {
+    const answer = latest.get(q.id) ?? null;
+    const vis = visible.has(q.id);
+    return { question: q, visible: vis, answer, inactive: !vis && answer !== null, revived: vis && revived.has(q.id) };
+  });
 }
 
 /** The answers that count: visible questions only. */
@@ -208,7 +245,7 @@ export type Progress = {
   unanswered: number;
 };
 
-export function progress(bank: Bank, record: HearingRecord): { phases: Progress[]; inactive: string[]; edits: number } {
+export function progress(bank: Bank, record: HearingRecord): { phases: Progress[]; inactive: string[]; revived: string[]; edits: number } {
   const states = questionStates(bank, record);
   const phases = PHASES.map((phase) => {
     const vis = states.filter((s) => s.visible && s.question.phase === phase);
@@ -224,7 +261,12 @@ export function progress(bank: Bank, record: HearingRecord): { phases: Progress[
       unanswered: vis.length - ans.length,
     };
   });
-  return { phases, inactive: states.filter((s) => s.inactive).map((s) => s.question.id), edits: record.answers.filter((a) => a.replaces !== null).length };
+  return {
+    phases,
+    inactive: states.filter((s) => s.inactive).map((s) => s.question.id),
+    revived: states.filter((s) => s.revived).map((s) => s.question.id),
+    edits: record.answers.filter((a) => a.replaces !== null).length,
+  };
 }
 
 export function history(record: HearingRecord, questionId: string): Answer[] {
@@ -297,7 +339,11 @@ export function checkRecord(input: unknown, bank: Bank): { record: HearingRecord
     if (a.value === null && a.status !== "unconfirmed") err("UNDECIDED_NOT_UNCONFIRMED", p, "未定 (null) is always unconfirmed");
     const reserved = q.reserved || (RESERVED_TOPICS as readonly string[]).includes(q.topic);
     if (reserved && a.source === "claude_draft") err("AI_PROPOSES_RESERVED_TOPIC", p, "the customer's wishes, price and contract terms are never drafted by AI");
+    if (reserved && a.status === "producer_proposal") err("RESERVED_NOT_PROPOSAL", p, "the customer's wish is the customer's words (unconfirmed or confirmed), never a producer proposal");
     if (a.source === "claude_draft" && a.recorded_by !== "claude") err("CLAUDE_DRAFT_NOT_BY_CLAUDE", p);
+    if (a.source === "owner_note" && a.recorded_by === "claude") err("OWNER_NOTE_BY_CLAUDE", p, "Claude records customer words (unconfirmed) or its own draft, not the owner's note");
+    if (a.status === "producer_proposal" && a.source === "customer_words") err("PROPOSAL_AS_CUSTOMER_WORDS", p, "a producer proposal is an owner note or a Claude draft, not the customer's words");
+    if (a.decided_on && a.decided_on > a.recorded_at.slice(0, 10)) err("DECIDED_AFTER_RECORDED", p, "decided_on is after the day it was recorded");
     // append-only history
     const prev = lastSeq.get(a.question_id);
     if (prev === undefined && a.replaces !== null) err("REPLACES_INVALID", p, "a first answer replaces nothing");
@@ -305,11 +351,11 @@ export function checkRecord(input: unknown, bank: Bank): { record: HearingRecord
     if (prev !== undefined && !a.reason) err("EDIT_WITHOUT_REASON", p);
     lastSeq.set(a.question_id, a.seq);
   });
-  const synced = new Set<number>();
+  const synced = new Set<string>();
   r.ledger_sync.forEach((s, i) => {
     if (!bySeq.has(s.seq)) err("LEDGER_SYNC_SEQ_UNKNOWN", `ledger_sync[${i}]`);
-    if (synced.has(s.seq)) err("LEDGER_SYNC_DUPLICATE", `ledger_sync[${i}]`);
-    synced.add(s.seq);
+    if (synced.has(`${s.seq}:${s.kind}`)) err("LEDGER_SYNC_DUPLICATE", `ledger_sync[${i}]`);
+    synced.add(`${s.seq}:${s.kind}`);
   });
   return { record: errors.length ? null : r, errors };
 }
@@ -334,6 +380,8 @@ export type AnswerInput = {
 export function appendAnswer(bank: Bank, record: HearingRecord, input: AnswerInput, actor: Actor, mode: "answer" | "edit", now: string): HearingRecord {
   const q = questionById(bank, input.question_id);
   if (!q || q.retired) throw new HearingError("QUESTION_UNKNOWN", [{ code: "QUESTION_UNKNOWN", path: input.question_id }]);
+  const state = questionStates(bank, record).find((s) => s.question.id === q.id)!;
+  if (!state.visible) throw new HearingError("QUESTION_HIDDEN", [{ code: "QUESTION_HIDDEN", path: q.id, message: "not asked with the current answers (a branch hides it)" }]);
   const latest = latestAnswers(record).get(q.id) ?? null;
   if (mode === "answer" && latest) throw new HearingError("ALREADY_ANSWERED", [{ code: "ALREADY_ANSWERED", path: q.id, message: `seq ${latest.seq}; use edit` }]);
   if (mode === "edit" && !latest) throw new HearingError("NOT_ANSWERED", [{ code: "NOT_ANSWERED", path: q.id, message: "use answer" }]);

@@ -60,6 +60,8 @@
 | 非公開（上の置き場） | 実案件の `case.json`・ブック・根拠のファイル・CSV。案件名（店名を含んでよい）・非公開の詳細 |
 | 公開の repo | スキーマ・検査・CLI・**架空の案件だけ**（`CASEF-`、`fictional: true`。テストが repo 内の案件ファイルが全て架空であることを確かめる）・匿名化した学び（§7） |
 
+**`case.json` を書くのは `lib/case-ledger/store.ts` だけ**（検査 → オーナーの関所 → 版 → ロック → 書き込み）。案件のフォルダに別のファイルを置く部品（ヒアリングの記録など）は中立の `lib/private-store/fs.ts` を使い、これは `case.json` とその一時・ロックのファイルを拒否する（`CASE_JSON_RESERVED`）。台帳に行を足す必要がある他の部品は、関所つきの API を使う: ヒアリングの写し（`docs/design/hearing-system.md`）は `appendHearingRows` だけ。写しの行（`evidence_ref = notes/hearing.json`）は**派生の行**で、ブックから直せない（`DERIVED_ROW_EDIT`）、`add hearing` で作れない（`DERIVED_ROW_VIA_ADD`）、Claude はオーナーが記録した行を置き換えない（`SUPERSEDE_OWNER_ROW_BY_CLAUDE`）。
+
 ## 4. データの形
 
 ### 4.1 案件ID と既存の営業台帳への紐づけ

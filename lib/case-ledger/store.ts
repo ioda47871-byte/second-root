@@ -20,7 +20,7 @@ import { applyActor, OwnerConfirmationError, ownerOnlyActions, RECORDER_FIELDS, 
 import { summarizeCase } from "./aggregate";
 import { CLAUDE_FORBIDDEN_STAGES, validateCase, type Finding } from "./check";
 import { columnsOf, rowFrom } from "./columns";
-import { CASE_ID_RE, CASE_SCHEMA, parseCaseId, TABLE_NAMES, type CaseRecord, type Row, type Stage, type TableName } from "./schema";
+import { CASE_ID_RE, CASE_SCHEMA, isDerivedHearingRow, parseCaseId, TABLE_NAMES, type CaseRecord, type Row, type Stage, type TableName } from "./schema";
 import { canonicalJson, caseToSheets, headerFromSheets, mergeWorkbook, nextRowId, workbookMeta, type MergeResult } from "./workbook";
 import { readXlsx, writeXlsx } from "./xlsx";
 
@@ -77,14 +77,14 @@ export function initRoot(rootIn: string): string {
   return root;
 }
 
-export const caseDir = (root: string, id: string) => {
+const caseDir = (root: string, id: string) => {
   if (!CASE_ID_RE.test(id)) throw new LedgerError("CASE_ID_INVALID");
   return join(root, "cases", id);
 };
 export const casePath = (root: string, id: string) => join(caseDir(root, id), "case.json");
 
 /** Write a temp file, fsync it, rename it over the target, fsync the directory (survives a crash or power loss). */
-export function atomicWrite(path: string, data: string | Buffer) {
+function atomicWrite(path: string, data: string | Buffer) {
   const tmp = `${path}.tmp-${process.pid}`;
   const fd = openSync(tmp, "w", 0o600);
   try {
@@ -120,7 +120,7 @@ export function rootModeWarning(rootIn: string): string | null {
  * exists" is CASE_LOCKED; the message names the lock. A lock left by a crashed process: check that the pid in it is
  * not running (`ps -p <pid>`), then delete the .lock file by hand.
  */
-export function withLock<T>(path: string, fn: () => T): T {
+function withLock<T>(path: string, fn: () => T): T {
   const lock = `${path}.lock`;
   let fd: number;
   try {
@@ -193,7 +193,7 @@ export function writeWarnings(ws: Finding[]): Finding[] {
 }
 
 /** Validate, bump the revision and write. `expectRevision` guards against a write based on an older read. */
-export function saveCase(rootIn: string, next: CaseRecord, opts: { expectRevision?: number; now?: string; actor?: Actor } = {}): { record: CaseRecord; warnings: Finding[] } {
+function saveCase(rootIn: string, next: CaseRecord, opts: { expectRevision?: number; now?: string; actor?: Actor } = {}): { record: CaseRecord; warnings: Finding[] } {
   const root = assertRootAllowed(rootIn);
   const p = casePath(root, next.case_id);
   ensureDir(dirname(p));
@@ -341,6 +341,7 @@ export function addRow(rootIn: string, id: string, table: TableName, values: Rec
   if ("id" in values && values.id !== null && values.id !== undefined) throw new LedgerError("ROW_ID_IS_ASSIGNED");
   const rec = loadCase(root, id);
   const row = rowFrom(table, values);
+  if (table === "hearing" && isDerivedHearingRow(row)) throw new LedgerError("DERIVED_ROW_VIA_ADD", [{ code: "DERIVED_ROW_VIA_ADD", path: table, message: "rows pointing at notes/hearing.json come from scripts/hearing sync-ledger" }]);
   const problems = applyActor(table, row, opts.actor, true);
   if (problems.length) throw new LedgerError("ACTOR_REFUSED", problems.map((code) => ({ code, path: table })));
   row.id = nextRowId(table, rec[table] as Row[]);
@@ -384,6 +385,56 @@ export function setPrivateTerms(rootIn: string, id: string, change: { add?: stri
   precheck(root, rec, next, actor);
   gate({ actor, ownerGate: opts.ownerGate }, rec.case_id, [{ ref: `terms:+${(change.add ?? []).length}/-${remove.size}`, reasons: ["terms"], amount_jpy: null }]);
   return saveCase(root, next, { expectRevision: rec.revision, now: opts.now, actor });
+}
+
+export type HearingRowInput = {
+  /** The row's values (no id, no recorded_by: set here). Must be a DERIVED row (evidence_ref = DERIVED_HEARING_REF). */
+  values: Record<string, unknown>;
+  /** An existing derived row this one replaces (its superseded_by is set to the new row). */
+  supersedes?: string | null;
+};
+
+/**
+ * The ONLY way another module adds rows to the ledger (lib/hearing sync-ledger): derived hearing rows, appended in one
+ * write, each optionally superseding an earlier derived row. Same path as addRow: recorder from the actor
+ * (applyActor, strict) → validate → owner gate (ownerOnlyActions: a confirmed item the customer decided is a
+ * customer_approval) → revision → lock → atomic write. Refused: a non-derived row (NOT_DERIVED_ROW), superseding a row
+ * that is not derived, unknown or already superseded (SUPERSEDE_INVALID), and Claude superseding a row the owner
+ * recorded (SUPERSEDE_OWNER_ROW_BY_CLAUDE).
+ */
+export function appendHearingRows(rootIn: string, id: string, items: HearingRowInput[], opts: WriteOpts & { expectRevision?: number }): { record: CaseRecord; warnings: Finding[]; rowIds: string[] } {
+  const root = assertRootAllowed(rootIn);
+  const rec = loadCase(root, id);
+  if (opts.expectRevision !== undefined && rec.revision !== opts.expectRevision) throw new LedgerError("REVISION_CONFLICT");
+  let rows = [...(rec.hearing as Row[])];
+  const problems: Finding[] = [];
+  const actions: OwnerAction[] = [];
+  const rowIds: string[] = [];
+  const known = new Set(columnsOf("hearing").map((c) => c.key));
+  items.forEach((item, i) => {
+    const p = `hearing+${i}`;
+    const unknown = Object.keys(item.values).filter((k) => !known.has(k) || k === "id");
+    if (unknown.length) problems.push({ code: "FIELD_UNKNOWN", path: p, message: unknown.join(",") });
+    const row = rowFrom("hearing", item.values);
+    if (!isDerivedHearingRow(row)) problems.push({ code: "NOT_DERIVED_ROW", path: p });
+    for (const code of applyActor("hearing", row, opts.actor, true)) problems.push({ code, path: p });
+    row.id = nextRowId("hearing", rows);
+    if (item.supersedes) {
+      const old = rows.find((r) => r.id === item.supersedes);
+      if (!old || !isDerivedHearingRow(old) || old.superseded_by !== null) problems.push({ code: "SUPERSEDE_INVALID", path: p, message: item.supersedes });
+      else if (opts.actor === "claude" && old.recorded_by === "owner") problems.push({ code: "SUPERSEDE_OWNER_ROW_BY_CLAUDE", path: p, message: item.supersedes });
+      else rows = rows.map((r) => (r.id === item.supersedes ? { ...r, superseded_by: row.id } : r));
+    }
+    rows.push(row);
+    rowIds.push(String(row.id));
+    actions.push(...ownerOnlyActions("hearing", row, `hearing:${row.id}`));
+  });
+  if (problems.length) throw new LedgerError("ACTOR_REFUSED", problems);
+  const next = { ...rec, hearing: rows } as CaseRecord;
+  precheck(root, rec, next, opts.actor);
+  gate(opts, rec.case_id, actions);
+  const out = saveCase(root, next, { expectRevision: rec.revision, now: opts.now, actor: opts.actor });
+  return { ...out, rowIds };
 }
 
 export function workbookPath(rootIn: string, id: string) {
@@ -472,6 +523,8 @@ export function importCaseWorkbook(rootIn: string, id: string, file: string, opt
     if (!res.ok) throw new LedgerError("CASE_INVALID", res.errors);
     return { ...merged, warnings: [...mergeWarnings, ...writeWarnings(res.warnings)], unchanged, workbookError: null };
   }
+  const derivedEdits = (merged.edited.hearing ?? []).filter((e) => rec.hearing.some((h) => h.id === e.id && isDerivedHearingRow(h)));
+  if (derivedEdits.length) throw new LedgerError("DERIVED_ROW_EDIT", derivedEdits.map((e) => ({ code: "DERIVED_ROW_EDIT", path: `hearing:${e.id}`, message: "a mirror of notes/hearing.json; edit the hearing (scripts/hearing edit) and sync again" })));
   precheck(root, rec, withImport, opts.actor);
   gate(opts, rec.case_id, importOwnerActions(merged, opts.acceptEdits === true, rec));
   const saved = saveCase(root, withImport, { expectRevision: rec.revision, now: opts.now, actor: opts.actor });

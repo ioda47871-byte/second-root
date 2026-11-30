@@ -68,6 +68,8 @@ describe("question bank", () => {
     bad.questions.push({ id: "other.thing", phase: "later_collection", area: "facts", topic: "other", kind: "text", prompt: "x", options: [{ value: "a", label: "a" }, { value: "b", label: "b" }] });
     bad.rules.push({ id: "bad_page", add: { page_sections: [{ key: "zz", page: "nowhere", text: "x {name}" }] } });
     bad.sitemap.push({ id: "orphan", parent: "missing", title: "x", role: "x", sections: [] });
+    bad.rules.push({ id: "leak", add: { features: [{ key: "leak", text: "対象: {labels:common.target}" }] } });
+    bad.rules.push({ id: "promo", add: { photos: [{ key: "promo", text: "x", ask: "今月中に送っていただければ半額です" }] } });
     const p = validatePack(bad, [common]).problems.map((x) => x.code);
     for (const c of [
       "CONDITION_REFERS_TO_LATER_OR_UNKNOWN",
@@ -80,6 +82,9 @@ describe("question bank", () => {
       "PAGE_SECTION_NODE_UNKNOWN",
       "TEMPLATE_PLACEHOLDER_UNKNOWN",
       "SITEMAP_PARENT_UNKNOWN",
+      "TEMPLATE_ON_TEXT_QUESTION",
+      "ASK_WORDING_PRICE_INCENTIVE",
+      "ASK_WORDING_DEADLINE",
     ])
       expect(p).toContain(c);
   });
@@ -154,7 +159,7 @@ describe("record rules (the case ledger's statuses and actor guards)", () => {
     const r = filled(3);
     expect(codes(() => appendAnswer(bank, r, { question_id: "common.purpose", value: ["recruit"] }, "owner", "answer", NOW))).toContain("ALREADY_ANSWERED");
     expect(codes(() => appendAnswer(bank, r, { question_id: "common.hours", value: "x" }, "owner", "edit", NOW))).toContain("NOT_ANSWERED");
-    const e = appendAnswer(bank, r, { question_id: "common.purpose", value: ["recruit"], reason: "お客様が言い直した（架空）", ...{ status: "confirmed", decided_by: "customer", decided_on: "2026-12-04" } }, "owner", "edit", NOW);
+    const e = appendAnswer(bank, r, { question_id: "common.purpose", value: ["recruit"], reason: "お客様が言い直した（架空）", ...{ status: "confirmed", decided_by: "customer", decided_on: "2026-12-03" } }, "owner", "edit", NOW);
     expect(checkRecord(e, bank).errors).toEqual([]);
     expect(e.answers.filter((a) => a.question_id === "common.purpose").map((a) => a.replaces)).toEqual([null, 1]);
     const noReason = clone(e);
@@ -194,7 +199,10 @@ describe("generated spec", () => {
     expect(byQ.get("common.tax_notation")!.label).toBe("未確認"); // 未定
     expect(byQ.get("automotive.products")!.label).toBe("未確認"); // later collection, unanswered
     const confirmedCount = FICTIONAL_AUTO_ANSWERS.filter((a) => a.input.status === "confirmed").length;
-    expect(spec.counts.確定).toBe(confirmedCount);
+    expect(spec.counts.hearing.確定).toBe(confirmedCount);
+    expect(spec.counts.to_confirm).toBe(spec.unconfirmed.length);
+    expect(spec.counts.generated.features).toBe(spec.features.length);
+    expect(spec.counts.hearing.確定 + spec.counts.hearing.提案 + spec.counts.hearing.未確認).toBe(spec.hearing_results.length);
   });
   it("sitemap and pages follow the answers (one page per chosen service; sections only where they belong)", () => {
     const titles = spec.sitemap.map((s) => s.title);
@@ -252,22 +260,85 @@ describe("material-request message and question sheet", () => {
     expect(msg).toContain("ご無理のない範囲で");
     expect(msg).toContain("施工前と施工後の写真");
     expect(msg).toContain("扱っているコーティング剤・フィルムなどの商品名とメーカー");
+    // the logo is a material, not a fact to tell
+    const materialsBlock = msg.split("■ ご用意いただきたい写真")[0];
+    expect(materialsBlock).toContain("ロゴのデータ");
+    expect(msg).not.toContain("紹介したい設備"); // retired duplicate of the workshop photos
     expect(requestMessageProblems(msg)).toEqual([]);
     expect(msg).not.toContain(FICTIONAL_TEXT_TOKEN);
   });
   it("the wording guard catches amounts, discounts, promises and deadlines", () => {
     expect(requestMessageProblems("3万円で承ります")).toContain("AMOUNT");
-    expect(requestMessageProblems("今なら無料です")).toContain("FREE_OR_DISCOUNT");
+    expect(requestMessageProblems("今なら無料です")).toContain("PRICE_INCENTIVE");
     expect(requestMessageProblems("必ず集客できます")).toContain("PROMISE");
     expect(requestMessageProblems("月末までに公開します")).toContain("DEADLINE");
+    expect(requestMessageProblems("三万円から承ります")).toContain("AMOUNT");
+    expect(requestMessageProblems("五千円")).toContain("AMOUNT");
+    for (const w of ["無償で", "タダで", "特別価格", "キャンペーン中", "お値打ち"]) expect(requestMessageProblems(w)).toContain("PRICE_INCENTIVE");
+    for (const w of ["今月中に", "今週中に", "最短で", "3日以内", "期限は", "5日で仕上げ", "十日まで"]) expect(requestMessageProblems(w)).toContain("DEADLINE");
   });
   it("the first-meeting sheet lists every first-meeting question with its branch, and nothing from later collection", () => {
     const sheet = renderQuestionSheet(bank);
-    for (const q of bank.questions.filter((x) => x.phase === "first_meeting")) expect(sheet).toContain(`\`${q.id}\``);
+    for (const q of bank.questions.filter((x) => x.phase === "first_meeting" && !x.retired)) expect(sheet).toContain(`\`${q.id}\``);
+    expect(sheet).not.toContain("`automotive.main_service`"); // retired
     for (const q of bank.questions.filter((x) => x.phase === "later_collection")) expect(sheet).not.toContain(`\`${q.id}\``);
     expect(sheet).toMatch(/今のホームページから残したいものは何ですか（Q\d+ が「ある」のとき）/);
     expect(sheet).toContain("価格の金額・制作の料金・契約の条件はこのシートで扱わない");
     const later = renderQuestionSheet(bank, "later_collection");
     expect(later).toContain("`automotive.products`");
+  });
+});
+
+describe("review fixes: record rules, hidden and revived answers, bank changes", () => {
+  const ans = (r: HearingRecord, question_id: string, raw: string, mode: "answer" | "edit" = "answer", extra: Record<string, unknown> = {}) =>
+    appendAnswer(bank, r, { question_id, value: parseValue(questionById(bank, question_id)!, raw), ...extra }, "owner", mode, NOW);
+  const errs = (r: HearingRecord) => checkRecord(r, bank).errors.map((e) => e.code);
+
+  it("refuses proposals on the customer's wishes, owner notes by Claude, proposals as customer words, and decisions dated after recording", () => {
+    expect(errs(appendAnswer(bank, empty(), { question_id: "common.target", value: "x（架空）", status: "producer_proposal", source: "owner_note" }, "owner", "answer", NOW))).toContain("RESERVED_NOT_PROPOSAL");
+    expect(errs(appendAnswer(bank, empty(), { question_id: "common.existing_site", value: "has", source: "owner_note" }, "claude", "answer", NOW))).toContain("OWNER_NOTE_BY_CLAUDE");
+    expect(errs(appendAnswer(bank, empty(), { question_id: "common.existing_site", value: "has", status: "producer_proposal", source: "customer_words" }, "owner", "answer", NOW))).toContain("PROPOSAL_AS_CUSTOMER_WORDS");
+    expect(errs(appendAnswer(bank, empty(), { question_id: "common.existing_site", value: "has", status: "confirmed", decided_by: "customer", decided_on: "2026-12-09" }, "owner", "answer", NOW))).toContain("DECIDED_AFTER_RECORDED");
+  });
+  it("refuses an answer to a question the branches hide", () => {
+    expect(codes(() => ans(empty(), "common.keep_from_site", "domain"))).toContain("QUESTION_HIDDEN");
+    expect(codes(() => ans(empty(), "automotive.main_service", "coating"))).toContain("QUESTION_UNKNOWN"); // retired
+  });
+  it("flags an answer that comes back after a branch hid it, until it is answered again", () => {
+    let r = ans(empty(), "common.existing_site", "has");
+    r = ans(r, "common.keep_from_site", "domain", "answer", { status: "confirmed", decided_by: "customer", decided_on: "2026-12-03" });
+    r = ans(r, "common.existing_site", "none", "edit", { reason: "x" });
+    r = ans(r, "common.existing_site", "has", "edit", { reason: "y" });
+    const st = questionStates(bank, r).find((s) => s.question.id === "common.keep_from_site")!;
+    expect(st.visible && st.revived).toBe(true);
+    expect(progress(bank, r).revived).toEqual(["common.keep_from_site"]);
+    const spec = generateSpec(bank, r, { now: NOW, by: "owner" });
+    expect(spec.hearing_results.find((x) => x.question_id === "common.keep_from_site")!.label).toBe("未確認");
+    expect(spec.unconfirmed.find((x) => x.question_id === "common.keep_from_site")!.reason).toBe("分岐で戻った回答");
+    r = ans(r, "common.keep_from_site", "domain", "edit", { reason: "再確認（架空）", status: "confirmed", decided_by: "customer", decided_on: "2026-12-03" });
+    expect(questionStates(bank, r).find((s) => s.question.id === "common.keep_from_site")!.revived).toBe(false);
+  });
+  it("per-case prices tie to the works amount; seo gates on the detail and service pages; profile candidates are future work", () => {
+    let r = ans(empty(), "common.price_display", "per_case");
+    let spec = generateSpec(bank, r, { now: NOW, by: "claude" });
+    expect(spec.cms.map((c) => c.key)).toContain("works_price_note");
+    expect(spec.tasks.map((t) => t.key)).toContain("per_case_amount_check");
+    r = ans(r, "automotive.works_fields", "amount,model");
+    spec = generateSpec(bank, r, { now: NOW, by: "claude" });
+    expect(spec.tasks.map((t) => t.key)).not.toContain("per_case_amount_check");
+    expect(spec.pages.find((p) => p.id === "works_detail")!.role).toContain("§11.1");
+    expect(spec.tasks.map((t) => t.key)).toContain("seo_quality_gate");
+    expect(spec.profile_mapping.status).toBe("future_work");
+    expect(spec.profile_mapping.candidates.map((c) => c.key)).toContain("inquiryLinks");
+    expect(spec.profile_mapping.candidates.find((c) => c.key === "inquiryLinks")!.label).toBe("未確認");
+    expect(renderSpecMarkdown(spec, buildRequestMessage(spec))).toContain("お客様に確認が要る項目:");
+  });
+  it("warns about a condition on a retired question", () => {
+    const common = validatePack(COMMON_PACK).pack!;
+    const p = clone(AUTOMOTIVE_PACK) as unknown as { questions: Record<string, unknown>[] };
+    p.questions.push({ id: "automotive.after_retired", phase: "first_meeting", area: "structure", topic: "other", kind: "text", prompt: "x", when: { q: "automotive.main_service", answered: true } });
+    const res = validatePack(p, [common]);
+    expect(res.problems).toEqual([]);
+    expect(res.warnings.map((w) => w.code)).toContain("RETIRED_DEPENDENCY");
   });
 });

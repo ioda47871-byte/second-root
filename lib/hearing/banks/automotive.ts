@@ -41,6 +41,8 @@ export const AUTOMOTIVE_PACK = {
       topic: "menu_or_services",
       kind: "single",
       prompt: "一番力を入れたい作業はどれですか",
+      help: "退役（2026-12-01）: 選択肢を選んだ作業に絞れないため聞かない。回答の記録は有効のまま。",
+      retired: true,
       when: { q: "automotive.services", answered: true },
       options: [
         { value: "coating", label: "コーティング" },
@@ -324,12 +326,22 @@ export const AUTOMOTIVE_PACK = {
       topic: "content",
       kind: "text",
       prompt: "紹介したい設備（作業場・ブースなど）",
+      help: "退役（2026-12-01）: 作業場・設備の写真の依頼と重なるため聞かない。",
+      retired: true,
       ask: "紹介したい設備（作業場・塗装ブースなど）",
     },
   ],
   sitemap: [
     { id: "services", parent: "top", title: "サービス", role: "頼める作業の一覧（分類の語を全頁で揃える）", sections: [], when: { q: "automotive.services", answered: true } },
-    { id: "service_page", parent: "services", title: "{label}", role: "作業ごとの頁（内容・分類・流れ・価格の出し方・関連の実績）", sections: ["作業の説明", "分類（お店の分け方で）", "関連の施工実績"], each: "automotive.services", each_except: ["other"] },
+    {
+      id: "service_page",
+      parent: "services",
+      title: "{label}",
+      role: "作業ごとの頁の候補。実際の説明・工程・所要時間・料金の目安・実例の写真が揃う作業だけを独立の頁にし、揃わない作業はサービスの一覧の中で説明する（seo-standard.md §2.3 の 4）",
+      sections: ["作業の説明（お店の言葉から）", "分類（お店の分け方で）", "工程と所要時間（お店の事実が届いたものだけ）", "関連の施工実績"],
+      each: "automotive.services",
+      each_except: ["other"],
+    },
     {
       id: "before_you_ask",
       parent: "services",
@@ -340,7 +352,13 @@ export const AUTOMOTIVE_PACK = {
     },
     { id: "price", parent: "top", title: "料金", role: "価格の出し方を 1 つに決めて、税の表記を付ける", sections: [], when: { q: "common.price_display", in: ["table", "range", "per_item", "factors_only"] } },
     { id: "works", parent: "top", title: "施工実績", role: "一覧と絞り込み", sections: ["一覧（固定の欄）", "絞り込み"] },
-    { id: "works_detail", parent: "works", title: "施工実績（個別）", role: "1 件 1 頁。欄は掲載してよいと決めた項目だけ", sections: ["末尾に同じ作業のサービス・料金・問い合わせへのリンク"] },
+    {
+      id: "works_detail",
+      parent: "works",
+      title: "施工実績（個別）",
+      role: "品質の門（seo-standard.md §11.1: 公開・車種と作業・固有の説明 30 字以上・写真 1 枚以上・alt）を通る実績だけを個別頁にして索引させる。通らない実績は一覧の中だけに出す。欄は掲載してよいと決めた項目だけ",
+      sections: ["掲載してよい欄だけの固定の枠", "末尾に同じ作業のサービス・料金・問い合わせへのリンク"],
+    },
     { id: "flow", parent: "top", title: "流れ・決まり", role: "予約から納車までの流れと、予約・キャンセル・支払いなどの決まり", sections: ["流れ（各段階）", "決まり（お店の事実が届いたものだけ）"] },
     { id: "faq", parent: "top", title: "よくある質問", role: "作業ごとの質問と回答", sections: [] },
   ],
@@ -354,6 +372,7 @@ export const AUTOMOTIVE_PACK = {
         tasks: [
           { key: "works_template", text: "施工実績の固定の欄を決め、一覧と個別頁を同じ欄から作る" },
           { key: "no_mass_pages", text: "地域名・メーカー名だけを替えた頁は作らない（seo-standard.md §1.3）" },
+          { key: "seo_quality_gate", text: "公開前の検査に、実績の個別頁の品質の門（seo-standard.md §11.1）と、作業ごとの頁の中身が揃っているか（§2.3 の 4）の確認を入れる。揃わないものは一覧の中だけ" },
         ],
       },
     },
@@ -386,8 +405,13 @@ export const AUTOMOTIVE_PACK = {
     },
     {
       id: "works_amount",
-      when: { q: "automotive.works_fields", has: "amount" },
-      add: { cms: [{ key: "works_price_note", text: "works の priceNote（お店が入れた実額だけ。制作側は金額を書かない）" }] },
+      when: { any: [{ q: "automotive.works_fields", has: "amount" }, { q: "common.price_display", is: "per_case" }] },
+      add: { cms: [{ key: "works_price_note", text: "works の priceNote（事例ごとの金額。お店が入れた実額だけ。制作側は金額を書かない）" }] },
+    },
+    {
+      id: "per_case_without_amount",
+      when: { all: [{ q: "common.price_display", is: "per_case" }, { not: { q: "automotive.works_fields", has: "amount" } }] },
+      add: { tasks: [{ key: "per_case_amount_check", text: "価格を事例ごとに出す方針だが、実績に載せる欄に金額が無い。どちらにするかをお客様に確認する" }] },
     },
     {
       id: "works_duration",

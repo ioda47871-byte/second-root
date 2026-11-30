@@ -21,18 +21,22 @@
  *   sync-ledger --case ID                    mirrors the current answers into the case ledger's hearing table
  *
  * Writing commands (start, answer, edit, generate-spec, request-message, sync-ledger) need the actor:
- * --by owner|claude or SR_LEDGER_ACTOR (no default). With claude: no confirmed answer, no replacing a confirmed answer,
+ * --by owner|claude or SR_LEDGER_ACTOR (no default). In a Claude Code session the actor is claude and an owner claim is
+ * refused. Every owner write needs the owner's own terminal (the ledger's gate); a confirmed answer the customer decided,
+ * or an edit of a confirmed answer, also asks the owner to retype the case id. With claude: no confirmed answer, no replacing a confirmed answer,
  * no draft on the customer's wishes. A guard against honest mistakes, not against a false --by.
  * Exit 0 ok, 1 refused (nothing written), 2 usage.
  */
-import { resolveActor, type Actor } from "../../lib/case-ledger/actor";
-import { LedgerError, resolveRoot } from "../../lib/case-ledger/store";
+import { isClaudeSession, makeOwnerGate, OwnerConfirmationError, resolveActor } from "../../lib/case-ledger/actor";
+import { readSync } from "node:fs";
+import { LedgerError, resolveRoot, type ActorOpts } from "../../lib/case-ledger/store";
 import { listTrades, loadBank } from "../../lib/hearing/banks";
 import { renderQuestionSheet } from "../../lib/hearing/documents";
 import { HearingError, history, nextQuestions, parseValue, progress, questionById, valueText, type AnswerInput } from "../../lib/hearing/engine";
 import { ANSWER_SOURCES, PHASE_LABEL, PHASES, type Phase } from "../../lib/hearing/schema";
 import { loadHearing, recordAnswer, startHearing, syncLedger, writeRequestMessage, writeSpec } from "../../lib/hearing/store";
 import { HEARING_STATUSES, PEOPLE } from "../../lib/case-ledger/schema";
+import { PrivateStoreError } from "../../lib/private-store/fs";
 
 class UsageError extends Error {}
 const BOOL_FLAGS = new Set(["json"]);
@@ -67,12 +71,50 @@ const oneOf = <T extends string>(v: string | undefined, allowed: readonly T[], k
   return v as T;
 };
 const phaseOf = (v: string | undefined): Phase | undefined => oneOf(v, PHASES, "phase");
-const actorOf = (flags: Record<string, string | true>): Actor => {
-  try {
-    return resolveActor(str(flags, "by"), process.env.SR_LEDGER_ACTOR);
-  } catch (e) {
-    throw new UsageError((e as Error).message);
+class RefusedError extends Error {}
+
+/** One line from the terminal on stdin (synchronous; retries while a non-blocking TTY has nothing yet). */
+function readLineSync(): string | null {
+  const buf = Buffer.alloc(1);
+  const bytes: number[] = [];
+  for (;;) {
+    let n = 0;
+    try {
+      n = readSync(0, buf, 0, 1, null);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EAGAIN") {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+        continue;
+      }
+      throw e;
+    }
+    if (n === 0) return bytes.length ? Buffer.from(bytes).toString("utf8") : null;
+    if (buf[0] === 0x0a) return Buffer.from(bytes).toString("utf8").replace(/\r$/, "");
+    bytes.push(buf[0]);
   }
+}
+/** The ledger's terminal gate (spec §4.5): every owner write needs a real terminal; customer decisions retype the case id. */
+const ownerGate = makeOwnerGate({
+  stdinIsTTY: process.stdin.isTTY === true,
+  stdoutIsTTY: process.stdout.isTTY === true,
+  ask: (prompt) => {
+    process.stdout.write(prompt);
+    return readLineSync();
+  },
+  say: (line) => process.stdout.write(`${line}\n`),
+});
+
+/** The actor and its gate. In a Claude Code session the actor is claude and an owner claim is refused. */
+const actorOf = (flags: Record<string, string | true>): ActorOpts => {
+  let actor;
+  try {
+    actor = resolveActor(str(flags, "by"), process.env.SR_LEDGER_ACTOR, { claudeSession: isClaudeSession(process.env) });
+  } catch (e) {
+    const code = (e as Error).message;
+    if (code === "OWNER_CLAIM_FROM_CLAUDE_SESSION") throw new RefusedError(`${code}: this is a Claude Code session; owner actions are run by the owner in their own terminal`);
+    throw new UsageError(`${code}: give --by owner|claude (or SR_LEDGER_ACTOR)`);
+  }
+  return actor === "owner" ? { actor: "owner", ownerGate } : { actor: "claude" };
 };
 const now = () => new Date().toISOString();
 
@@ -122,8 +164,8 @@ function main(argv: string[]): number {
       return 0;
     }
     case "start": {
-      const actor = actorOf(flags);
-      const rec = startHearing(resolveRoot(str(flags, "root")), { case_id: need(flags, "case"), trade: need(flags, "trade"), on: need(flags, "on"), actor, now: now() });
+      const who = actorOf(flags);
+      const rec = startHearing(resolveRoot(str(flags, "root")), { case_id: need(flags, "case"), trade: need(flags, "trade"), on: need(flags, "on"), ...who, now: now() });
       console.log(`started ${rec.case_id} (${rec.trade}) revision ${rec.revision}`);
       printQuestions(nextQuestions(loadBank(rec.trade), rec, { limit: 3 }));
       return 0;
@@ -137,13 +179,13 @@ function main(argv: string[]): number {
     }
     case "answer":
     case "edit": {
-      const actor = actorOf(flags);
+      const who = actorOf(flags);
       const root = resolveRoot(str(flags, "root"));
       const id = need(flags, "case");
       const { record } = loadHearing(root, id);
       if (cmd === "edit" && !str(flags, "reason")) throw new UsageError("edit needs --reason");
       const input = answerInput(flags, record.trade);
-      const saved = recordAnswer(root, id, input, { actor, mode: cmd, now: now() });
+      const saved = recordAnswer(root, id, input, { ...who, mode: cmd, now: now() });
       const a = saved.answers[saved.answers.length - 1];
       console.log(`${cmd === "edit" ? "edited" : "answered"} ${a.question_id} seq ${a.seq} (${a.status}) revision ${saved.revision}`);
       const nextQs = nextQuestions(loadBank(saved.trade), saved, { limit: 3 });
@@ -175,24 +217,24 @@ function main(argv: string[]): number {
       return 0;
     }
     case "generate-spec": {
-      const actor = actorOf(flags);
-      const { spec, paths } = writeSpec(resolveRoot(str(flags, "root")), need(flags, "case"), { actor, now: now() });
+      const who = actorOf(flags);
+      const { spec, paths } = writeSpec(resolveRoot(str(flags, "root")), need(flags, "case"), { ...who, now: now() });
       console.log(`wrote ${paths.join(" ")}`);
-      console.log(`labels: 確定 ${spec.counts.確定} 提案 ${spec.counts.提案} 未確認 ${spec.counts.未確認}; pages ${spec.pages.length}`);
+      console.log(`to confirm ${spec.counts.to_confirm}; hearing 確定 ${spec.counts.hearing.確定} 提案 ${spec.counts.hearing.提案} 未確認 ${spec.counts.hearing.未確認}; pages ${spec.pages.length}`);
       return 0;
     }
     case "request-message": {
-      const actor = actorOf(flags);
-      const { message, path } = writeRequestMessage(resolveRoot(str(flags, "root")), need(flags, "case"), { actor, now: now() });
+      const who = actorOf(flags);
+      const { message, path } = writeRequestMessage(resolveRoot(str(flags, "root")), need(flags, "case"), { ...who, now: now() });
       process.stdout.write(message);
       console.error(`wrote ${path}`);
       return 0;
     }
     case "sync-ledger": {
-      const actor = actorOf(flags);
-      const r = syncLedger(resolveRoot(str(flags, "root")), need(flags, "case"), { actor, now: now() });
+      const who = actorOf(flags);
+      const r = syncLedger(resolveRoot(str(flags, "root")), need(flags, "case"), { ...who, now: now() });
       console.log(`ledger rows added: ${r.added.join(" ") || "(none)"}`);
-      if (r.skipped.length) console.log(`skipped (confirmed answers; the owner syncs them): ${r.skipped.join(" ")}`);
+      for (const k of r.skipped) console.log(`skipped ${k.question_id}: ${k.reason === "confirmed_needs_owner" ? "a confirmed answer" : "the current ledger row was recorded by the owner"} — the owner runs sync-ledger`);
       return 0;
     }
     default:
@@ -206,7 +248,7 @@ try {
   if (e instanceof UsageError) {
     console.error(`usage: ${e.message}`);
     process.exitCode = 2;
-  } else if (e instanceof HearingError || e instanceof LedgerError) {
+  } else if (e instanceof HearingError || e instanceof LedgerError || e instanceof OwnerConfirmationError || e instanceof RefusedError || e instanceof PrivateStoreError) {
     console.error(`refused: ${e.message}`);
     process.exitCode = 1;
   } else throw e;

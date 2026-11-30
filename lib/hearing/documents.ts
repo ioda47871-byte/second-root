@@ -4,20 +4,11 @@
  */
 import { PHASE_LABEL, AREA_LABEL, AREAS, type Bank, type Condition, type Phase, type Question } from "./schema";
 import type { Spec } from "./spec";
+import { forbiddenWording } from "./wording";
 
-/**
- * Wording the request message must never contain: amounts, discounts, free-of-charge, promises and deadlines
- * (the owner decides price and terms; the producer promises nothing in a material request).
- */
-export const FORBIDDEN_IN_REQUEST: { code: string; re: RegExp }[] = [
-  { code: "AMOUNT", re: /[0-9０-９][0-9０-９,，]*\s*(円|万|千円)|[¥￥]/ },
-  { code: "FREE_OR_DISCOUNT", re: /無料|割引|値引|サービスします|お得/ },
-  { code: "PROMISE", re: /必ず|確実に|間違いなく|保証します|保証いたします|お約束|約束します|責任を持って/ },
-  { code: "DEADLINE", re: /までに(完成|公開|納品|仕上げ)|日以内|週間以内|納期/ },
-];
-
+/** The request message's wording guard (lib/hearing/wording.ts: amounts, price incentives, promises, deadlines). */
 export function requestMessageProblems(text: string): string[] {
-  return FORBIDDEN_IN_REQUEST.filter((f) => f.re.test(text)).map((f) => f.code);
+  return forbiddenWording(text);
 }
 
 /**
@@ -26,9 +17,10 @@ export function requestMessageProblems(text: string): string[] {
  * wording, and later-collection questions that are unanswered or 未定.
  */
 export function buildRequestMessage(spec: Spec): string {
-  const materials = spec.materials.filter((m) => m.ask).map((m) => m.ask!);
+  const later = spec.unconfirmed.filter((u) => u.phase === "later_collection" && (u.reason === "未回答" || u.reason === "未定") && u.ask);
+  const materials = [...spec.materials.filter((m) => m.ask).map((m) => m.ask!), ...later.filter((u) => u.area === "materials").map((u) => u.ask!)];
   const photos = spec.photos.filter((m) => m.ask).map((m) => m.ask!);
-  const facts = spec.unconfirmed.filter((u) => u.phase === "later_collection" && u.reason !== "未確認の回答" && u.ask).map((u) => u.ask!);
+  const facts = later.filter((u) => u.area !== "materials").map((u) => u.ask!);
   const block = (title: string, lines: string[]) => (lines.length ? [`■ ${title}`, ...lines.map((l) => `・${l}`), ""] : []);
   const lines = [
     "{お客様名} 様",

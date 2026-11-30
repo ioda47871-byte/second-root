@@ -20,7 +20,7 @@ import {
   initRoot,
   loadCase,
   rootModeWarning,
-  saveCase,
+  appendHearingRows,
   setPrivateTerms,
   setStage,
   workbookPath,
@@ -225,8 +225,8 @@ describe("store (temporary private root)", () => {
     expect(() => addRow(root, "CASEF-202612-001", "time_entries", { date: "2026-12-02", minutes: "30", kind: "ai_processing", purpose: "sales", stage: "S1", actor: "claude", basis: "estimated", ai_pool: "claude_subscription" }, { actor: "owner", ownerGate: trusted })).toThrow(/AI_RUNS_MISSING/);
     expect(() => addRow(root, "CASEF-202612-001", "time_entries", { bogus: "1" }, { actor: "owner", ownerGate: trusted })).toThrow(/FIELD_UNKNOWN/);
     expect(loadCase(root, "CASEF-202612-001").revision).toBe(1);
-    saveCase(root, c.record, { expectRevision: 1, now: NOW });
-    expect(() => saveCase(root, c.record, { expectRevision: 1, now: NOW })).toThrow("REVISION_CONFLICT");
+    expect(c.record.revision).toBe(1);
+    expect(() => appendHearingRows(root, "CASEF-202612-001", [], { actor: "claude", expectRevision: 0, now: NOW })).toThrow("REVISION_CONFLICT");
   });
   it("a held lock is CASE_LOCKED and names the lock file", () => {
     const root = tmpRoot();
