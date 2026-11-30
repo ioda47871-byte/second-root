@@ -1,3 +1,4 @@
+// Server or test only (node:crypto). Do not import from client components.
 import { createHash } from "node:crypto";
 import { decideChannel, type ChannelDecision } from "../channel";
 import { checkTarget } from "../eligibility";
@@ -132,7 +133,7 @@ export const CRITERION_MAX: Record<Criterion, number> = { established: 30, small
 export type ScoreLine = { criterion: Criterion; points: number; reason: string; factIds: string[] };
 export type Exclusion = "chain_or_franchise" | "sales_contact_refused" | "business_closed";
 export type HoldReason = "website_unknown" | "website_not_rechecked" | "no_public_business_evidence" | "non_public_exclusion_signal";
-export type Verdict ="exclude" | "hold" | "priority" | "consider" | "low";
+export type Verdict = "exclude" | "hold" | "priority" | "consider" | "low";
 export type Warning =
   | { code: "INVALID_FACT"; id: string }
   | { code: "UNSCORED_NON_PUBLIC_FACT"; id: string }
