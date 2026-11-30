@@ -13,7 +13,7 @@
  * So there is exactly one place where a number lives (the JSON) and no row is typed twice.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { applyActor, stampOwnerEdit, type Actor } from "./actor";
+import { applyActor, RECORDER_FIELDS, stampOwnerEdit, type Actor } from "./actor";
 import { columnsOf, coerce, header, keyFromHeader, rowFrom, SHEET_NAMES, type Column } from "./columns";
 import { CASE_SCHEMA, TABLES, TABLE_NAMES, TRADES, type CaseRecord, type Row, type TableName } from "./schema";
 import type { CaseSummary } from "./aggregate";
@@ -98,7 +98,7 @@ const HELP: string[][] = [
   ["AI の時間は現金 0 円でも利用枠を使います。AIの利用枠と実行回数を入れてください。"],
   ["実測/見積: 時計や領収書があるものは measured、仮定は estimated。集計は両方を分けて出します。"],
   ["記録した人・入力した人の列は空のままにします。取り込みを実行した人 (owner / claude) が入ります。別の人の名前を書いた行は取り込まれません。"],
-  ["一度取り込んだブックはもう一度取り込めません。続けて入力するときは、取り込みの後に作り直された case.xlsx を開いてください。"],
+  ["取り込みの前に Excel でこのブックを閉じてください (開いたままだと、作り直されたブックを Excel が上書きすることがあります)。同じブックに続けて行を足して取り込み直しても、取り込み済みの行は二重に入りません。"],
   ["集計シートは自動で作られます。手で直しても取り込まれません。"],
 ];
 
@@ -170,9 +170,11 @@ function summaryRows(s: CaseSummary): Cell[][] {
 // ---------- import ----------
 
 export type ImportProblem = { code: string; sheet: string; row: number; detail?: string };
+/** What to do when an import is refused: nothing was taken, so the owner's rows are still only in that workbook. */
+export const IMPORT_NEXT_STEP = "nothing was imported; close Excel, run to-xlsx, open the new case.xlsx and paste the rows listed above into it, then import again";
 export class WorkbookImportError extends Error {
   constructor(public problems: ImportProblem[]) {
-    super(`WORKBOOK_IMPORT_REFUSED ${problems.map((p) => `${p.code}@${p.sheet}:${p.row}`).join(" ")}`);
+    super(`WORKBOOK_IMPORT_REFUSED ${problems.map((p) => `${p.code}@${p.sheet}:${p.row}${p.detail ? `(${p.detail})` : ""}`).join(" ")} — ${IMPORT_NEXT_STEP}`);
   }
 }
 
@@ -207,7 +209,8 @@ function sheetRows(sheet: SheetOut, cols: Column[], problems: ImportProblem[]): 
   return out;
 }
 
-const same = (a: Row, b: Row) => Object.keys(b).every((k) => (a[k] ?? null) === (b[k] ?? null));
+const RECORDERS_SET = new Set<string>(RECORDER_FIELDS);
+const same = (a: Row, b: Row, ignore: (k: string) => boolean = () => false) => Object.keys(b).every((k) => ignore(k) || (a[k] ?? null) === (b[k] ?? null));
 
 export function nextRowId(table: TableName, rows: Row[]): string {
   const prefix = TABLES[table].prefix;
@@ -215,23 +218,41 @@ export function nextRowId(table: TableName, rows: Row[]): string {
   return `${prefix}-${String(max + 1).padStart(4, "0")}`;
 }
 
-export type MergeResult = { record: CaseRecord; added: Partial<Record<TableName, string[]>>; edited: Partial<Record<TableName, string[]>>; stale: boolean; token: string };
+export type EditedRow = { id: string; recorder_was: "owner" | "claude" | null };
+export type MergeResult = {
+  record: CaseRecord;
+  added: Partial<Record<TableName, string[]>>;
+  edited: Partial<Record<TableName, EditedRow[]>>;
+  /** Blank-id rows already taken by an earlier import of this same workbook (skipped, not added again). */
+  skipped: number;
+  warnings: ImportProblem[];
+  stale: boolean;
+  token: string;
+};
 
 /**
  * Merge a workbook into the canonical case. Returns the new record (revision not bumped: the store does that) or throws
- * WorkbookImportError listing every problem. Validation of the result is the caller's (store.ts) job.
+ * WorkbookImportError listing every problem (and the next step). Validation of the result is the caller's (store.ts).
+ *
+ * Re-importing the same workbook (same token) is incremental: the blank-id rows that this token already added are
+ * recognised in order and skipped, the rest are appended. A blank-id row that differs from the row it stands in for
+ * (the owner changed an already-imported row in the same file) is a conflict (REIMPORTED_ROW_CHANGED).
  */
 export function mergeWorkbook(record: CaseRecord, sheets: SheetOut[], opts: { actor: Actor; acceptEdits?: boolean }): MergeResult {
   const meta = metaOf(sheets);
   if (opts.acceptEdits && opts.actor !== "owner") throw new WorkbookImportError([{ code: "ACCEPT_EDITS_BY_CLAUDE_ACTOR", sheet: META, row: 0 }]);
   const problems: ImportProblem[] = [];
+  const warnings: ImportProblem[] = [];
   if (meta.case_id !== record.case_id) throw new WorkbookImportError([{ code: "WORKBOOK_CASE_MISMATCH", sheet: META, row: 3, detail: String(meta.case_id) }]);
   const token = String(meta.token);
-  if (record.imports.some((i) => i.token === token)) throw new WorkbookImportError([{ code: "WORKBOOK_ALREADY_IMPORTED", sheet: META, row: 0 }]);
+  const earlier = record.imports.filter((i) => i.token === token);
+  const earlierAdded = new Set(earlier.flatMap((i) => i.added));
+  const earlierEdited = new Set(earlier.flatMap((i) => i.edited.map((e) => e.id)));
   const stale = Number(meta.revision) !== record.revision;
   const next = structuredClone(record) as CaseRecord;
   const added: MergeResult["added"] = {};
   const edited: MergeResult["edited"] = {};
+  let skipped = 0;
   for (const t of TABLE_NAMES) {
     const sheet = sheets.find((s) => s.name === SHEET_NAMES[t]);
     const maxCell = meta[`max:${t}`];
@@ -241,12 +262,29 @@ export function mergeWorkbook(record: CaseRecord, sheets: SheetOut[], opts: { ac
     }
     const cols = columnsOf(t);
     const canon = next[t] as Row[];
+    // the rows this same workbook already added, in the order they were added
+    const already = canon.filter((c) => earlierAdded.has(String(c.id)));
+    let k = 0;
     const seen = new Set<string>();
     for (const { n, raw } of sheetRows(sheet, cols, problems)) {
       const row = rowFrom(t, raw);
       const id = row.id === null ? null : String(row.id);
       if (id === null) {
-        for (const code of applyActor(t, row, opts.actor, false)) problems.push({ code, sheet: sheet.name, row: n });
+        const actorProblems = applyActor(t, row, opts.actor, false);
+        if (k < already.length) {
+          if (same(row, already[k], (key) => key === "id" || RECORDERS_SET.has(key))) {
+            k += 1;
+            skipped += 1;
+          } else {
+            problems.push({ code: "REIMPORTED_ROW_CHANGED", sheet: sheet.name, row: n, detail: String(already[k].id) });
+            k += 1;
+          }
+          continue;
+        }
+        for (const code of actorProblems) problems.push({ code, sheet: sheet.name, row: n });
+        // a new row equal to a row added since this workbook was made (by the CLI or earlier in this import)
+        const dup = canon.find((c) => rowNum(c.id) > maxCell && same(row, c, (key) => key === "id"));
+        if (dup) warnings.push({ code: "POSSIBLE_DUPLICATE_ROW", sheet: sheet.name, row: n, detail: String(dup.id) });
         row.id = nextRowId(t, canon);
         canon.push(row);
         (added[t] ??= []).push(String(row.id));
@@ -260,20 +298,24 @@ export function mergeWorkbook(record: CaseRecord, sheets: SheetOut[], opts: { ac
         problems.push({ code: "UNKNOWN_ROW_ID", sheet: sheet.name, row: n, detail: id });
         continue;
       }
-      if (!same(row, canon[idx])) {
+      // a row this workbook's earlier import edited carries the owner as recorder now: compare without recorders
+      const ignore = earlierEdited.has(id) ? (key: string) => RECORDERS_SET.has(key) : undefined;
+      if (!same(row, canon[idx], ignore)) {
         if (opts.acceptEdits && !stale) {
+          const was = (["recorded_by", "entered_by"].map((f) => canon[idx][f]).find((v) => v === "owner" || v === "claude") ?? null) as EditedRow["recorder_was"];
           canon[idx] = stampOwnerEdit(row);
-          (edited[t] ??= []).push(id);
+          (edited[t] ??= []).push({ id, recorder_was: was });
         } else {
           problems.push({ code: stale ? "STALE_WORKBOOK" : "EDITED_EXISTING_ROW", sheet: sheet.name, row: n, detail: id });
         }
       }
     }
+    if (k < already.length) problems.push({ code: "REIMPORTED_ROWS_MISSING", sheet: sheet.name, row: 0, detail: already.slice(k).map((r) => String(r.id)).join(",") });
     // only rows that existed when the workbook was made can have been removed from it
     for (const c of record[t] as Row[]) if (rowNum(c.id) <= maxCell && !seen.has(String(c.id))) problems.push({ code: "ROW_REMOVED_IN_WORKBOOK", sheet: sheet.name, row: 0, detail: String(c.id) });
   }
   if (problems.length) throw new WorkbookImportError(problems);
-  return { record: next, added, edited, stale, token };
+  return { record: next, added, edited, skipped, warnings, stale, token };
 }
 
 /** The 案件 sheet of a filled-in template → header values (for import-new). */

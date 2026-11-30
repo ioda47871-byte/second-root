@@ -22,11 +22,13 @@ export function normalizeForMatch(s: string): string {
   return s.normalize("NFKC").toLowerCase().replace(/[\s　]+/g, "");
 }
 
-/** The title, its parts (split at spaces / punctuation) and every private term, normalised; 2+ characters only. */
+/**
+ * The full title and each explicit private term, normalised (2+ characters). Parts of the title are NOT matched on
+ * their own: a title such as 「こむぎ堂 ホームページ制作 (架空)」 would otherwise forbid ordinary words like ホームページ.
+ * Whatever identifies the case (the shop's name alone, a person, the area) goes in private_terms.
+ */
 function identifyingTerms(record: Pick<CaseRecord, "title" | "private_terms">): string[] {
-  const parts = record.title.split(/[\s　・,，、。()（）「」『』\-–—/]+/);
-  const all = [record.title, ...parts, ...record.private_terms, ...record.private_terms.flatMap((t) => t.split(/[\s　・,，、。()（）「」『』\-–—/]+/))];
-  return [...new Set(all.map(normalizeForMatch).filter((t) => t.length >= 2))];
+  return [...new Set([record.title, ...record.private_terms].map(normalizeForMatch).filter((t) => t.length >= 2))];
 }
 
 export function leaksIn(text: string, record: Pick<CaseRecord, "title" | "private_terms">): LeakFinding[] {
@@ -34,7 +36,7 @@ export function leaksIn(text: string, record: Pick<CaseRecord, "title" | "privat
   const nfkc = text.normalize("NFKC");
   for (const [code, re] of PATTERNS) if (re.test(nfkc)) out.push({ code, detail: code });
   const hay = normalizeForMatch(text);
-  if (identifyingTerms(record).some((t) => hay.includes(t))) out.push({ code: "PRIVATE_TERM", detail: "the title, a part of it or a private term appears" });
+  if (identifyingTerms(record).some((t) => hay.includes(t))) out.push({ code: "PRIVATE_TERM", detail: "the full title or a private term appears" });
   return out;
 }
 

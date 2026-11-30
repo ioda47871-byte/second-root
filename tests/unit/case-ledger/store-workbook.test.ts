@@ -19,6 +19,7 @@ import {
   importNewCase,
   initRoot,
   loadCase,
+  rootModeWarning,
   saveCase,
   setStage,
   workbookPath,
@@ -145,7 +146,7 @@ describe("workbook import (JSON canonical, workbook = view + new rows)", () => {
     const t = table(sheets, "作業時間");
     t.rows[1][t.rows[0].findIndex((h) => String(h).endsWith("[minutes]"))] = 29;
     expect(problemCodes(() => mergeWorkbook(r, sheets, { actor: "owner" }))).toContain("EDITED_EXISTING_ROW");
-    expect(mergeWorkbook(r, sheets, { actor: "owner", acceptEdits: true }).edited).toEqual({ time_entries: ["T-0001"] });
+    expect(mergeWorkbook(r, sheets, { actor: "owner", acceptEdits: true }).edited).toEqual({ time_entries: [{ id: "T-0001", recorder_was: null }] });
     expect(problemCodes(() => mergeWorkbook(r, sheets, { actor: "claude", acceptEdits: true }))).toContain("ACCEPT_EDITS_BY_CLAUDE_ACTOR");
   });
   it("a deleted row, an unknown id, a stale edit and another case's workbook are refused", () => {
@@ -184,6 +185,9 @@ describe("store (temporary private root)", () => {
     initRoot(root);
     expect(statSync(root).mode & 0o777).toBe(0o750);
     expect(statSync(join(root, "cases")).mode & 0o777).toBe(0o700);
+    expect(rootModeWarning(root)).toMatch(/ROOT_MODE_OPEN/);
+    chmodSync(root, 0o700);
+    expect(rootModeWarning(root)).toBeNull();
   });
   it("create → add → stage → aggregate, private modes, sequential ids", () => {
     const root = tmpRoot();
@@ -195,6 +199,7 @@ describe("store (temporary private root)", () => {
     const t = addRow(root, "CASEF-202612-001", "time_entries", { date: "2026-12-02", minutes: "30", kind: "ai_processing", purpose: "first_time_rnd", stage: "OTHER", actor: "claude", basis: "estimated", ai_pool: "claude_subscription", ai_runs: "2" }, { actor: "claude", now: NOW });
     expect(t.rowId).toBe("T-0001");
     expect(t.record.revision).toBe(2);
+    expect(() => setStage(root, "CASEF-202612-001", "contracted", "2026-12-03", "claude", null)).toThrow("STAGE_BY_CLAUDE_ACTOR");
     setStage(root, "CASEF-202612-001", "meeting", "2026-12-03", "owner", null, { now: NOW });
     expect(loadCase(root, "CASEF-202612-001").stage_history.at(-1)).toMatchObject({ stage: "meeting", by: "owner" });
     expect(summarizeCase(loadCase(root, "CASEF-202612-001")).ai.runs).toBe(2);
@@ -251,8 +256,65 @@ describe("store (temporary private root)", () => {
     expect(after.imports).toHaveLength(1);
     const regenerated = readXlsx(readFileSync(workbookPath(root, id)));
     expect(regenerated.find((s) => s.name === "_meta")!.rows.find((r) => r[0] === "revision")![1]).toBe(after.revision);
-    // the same workbook a second time would type its rows twice
-    expect(problemCodes(() => importCaseWorkbook(root, id, edited, { actor: "owner" }))).toContain("WORKBOOK_ALREADY_IMPORTED");
+    // the same workbook a second time takes nothing twice
+    const again = importCaseWorkbook(root, id, edited, { actor: "owner" });
+    expect(again).toMatchObject({ unchanged: true, skipped: 2 });
+    expect(loadCase(root, id).revision).toBe(after.revision);
+  });
+  it("import → add a row in the SAME workbook → import again: the new row is added exactly once", () => {
+    const root = tmpRoot();
+    fictional(root, "架空の店 M", "F-m");
+    const id = "CASEF-202612-001";
+    const sheets = readXlsx(readFileSync(writeCaseWorkbook(root, id)));
+    const note = (observation: string) => ({ recorded_on: "2026-12-04", area: "sales", observation, publishable: "FALSE" });
+    typeRow(sheets, "改善メモ", note("一つ目"));
+    const file = join(root, "open-in-excel.xlsx");
+    save(sheets, file);
+    expect(importCaseWorkbook(root, id, file, { actor: "owner", now: NOW }).added).toEqual({ improvement_notes: ["N-0001"] });
+    typeRow(sheets, "改善メモ", note("二つ目"));
+    save(sheets, file);
+    const second = importCaseWorkbook(root, id, file, { actor: "owner", now: NOW });
+    expect(second).toMatchObject({ added: { improvement_notes: ["N-0002"] }, skipped: 1 });
+    expect(loadCase(root, id).improvement_notes.map((n) => n.observation)).toEqual(["一つ目", "二つ目"]);
+    expect(loadCase(root, id).imports.map((i) => i.added)).toEqual([["N-0001"], ["N-0002"]]);
+    // changing an already-imported row in that same file is a conflict that names the row and the next step
+    table(sheets, "改善メモ").rows[1][table(sheets, "改善メモ").rows[0].findIndex((h) => String(h).endsWith("[observation]"))] = "書き換え";
+    save(sheets, file);
+    let message = "";
+    try {
+      importCaseWorkbook(root, id, file, { actor: "owner" });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/REIMPORTED_ROW_CHANGED@改善メモ:2\(N-0001\).*close Excel, run to-xlsx/);
+  });
+  it("a new row equal to one added since the workbook was made is flagged POSSIBLE_DUPLICATE_ROW", () => {
+    const root = tmpRoot();
+    fictional(root, "架空の店 N", "F-n");
+    const id = "CASEF-202612-001";
+    const sheets = readXlsx(readFileSync(writeCaseWorkbook(root, id)));
+    const t = { date: "2026-12-03", minutes: "15", kind: "owner_bound", purpose: "sales", stage: "S2", actor: "owner", basis: "estimated" };
+    addRow(root, id, "time_entries", t, { actor: "owner", now: NOW });
+    typeRow(sheets, "作業時間", { ...t, minutes: 15 });
+    const file = join(root, "dup.xlsx");
+    save(sheets, file);
+    const r = importCaseWorkbook(root, id, file, { actor: "owner", now: NOW });
+    expect(r.warnings.map((w) => [w.code, w.message])).toContainEqual(["POSSIBLE_DUPLICATE_ROW", "T-0001"]);
+  });
+  it("an owner's accepted edit keeps the original recorder in the import record", () => {
+    const root = tmpRoot();
+    fictional(root, "架空の店 O", "F-o");
+    const id = "CASEF-202612-001";
+    addRow(root, id, "improvement_notes", { recorded_on: "2026-12-03", area: "sales", observation: "元の文", publishable: "false" }, { actor: "claude", now: NOW });
+    const sheets = readXlsx(readFileSync(writeCaseWorkbook(root, id)));
+    const n = table(sheets, "改善メモ");
+    n.rows[1][n.rows[0].findIndex((h) => String(h).endsWith("[observation]"))] = "直した文";
+    const file = join(root, "edit.xlsx");
+    save(sheets, file);
+    importCaseWorkbook(root, id, file, { actor: "owner", acceptEdits: true, now: NOW });
+    const rec = loadCase(root, id);
+    expect(rec.improvement_notes[0]).toMatchObject({ observation: "直した文", recorded_by: "owner" });
+    expect(rec.imports[0].edited).toEqual([{ id: "N-0001", recorder_was: "claude" }]);
   });
   it("a no-change import writes nothing; a failed workbook regeneration is reported, the JSON is saved", () => {
     const root = tmpRoot();

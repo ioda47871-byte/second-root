@@ -130,6 +130,11 @@ describe("rules: time is who × what; ids; pseudonyms; pools", () => {
     j.time_entries[0].minutes = 90;
     expect(codes(j)).toContain("MINUTES_EXCEED_CLOCK");
   });
+  it("contracted / paid / closed are never recorded by claude", () => {
+    const j = fixture();
+    j.stage_history[2].by = "claude";
+    expect(codes(j)).toContain("STAGE_DECIDED_BY_CLAUDE");
+  });
   it("the fictional flag follows the id", () => {
     const j = fixture();
     j.fictional = false;
@@ -213,16 +218,56 @@ describe("aggregate", () => {
     expect(t.profit_jpy).toBe(24560);
     expect(t.warnings.some((w) => w.startsWith("TAX_TREATMENT_UNKNOWN"))).toBe(true);
   });
-  it("totals recompute the rate; the sales pool counts in the all-in rate only", () => {
-    expect(summarizeAll([parsed()])).toMatchObject({ cases: 1, cases_with_revenue: 1, profit_jpy_cases_with_revenue: 22288, hourly_jpy_case_only: 6517, hourly_jpy_all_in: 3765 });
-    const withPool = summarizeAll([parsed(), pool()]);
-    expect(withPool).toMatchObject({ cases: 1, pool_owner_hours: 2, pool_cost_jpy: 1000, cost_jpy: 1440, hourly_jpy_case_only: 6517, hourly_jpy_all_in: 2688 });
+  it("totals recompute the rate; open cases stay out of the all-in rate", () => {
+    expect(summarizeAll([parsed()])).toMatchObject({ cases: 1, cases_with_revenue: 1, finished_cases: 0, open_cases_excluded: 1, profit_jpy_cases_with_revenue: 22288, hourly_jpy_case_only: 6517, hourly_jpy_all_in: null });
+  });
+  it("probe: the all-in rate counts a lost case's cost and hours, and the sales pool", () => {
+    const paid = parsed();
+    paid.stage = "paid";
+    paid.stage_history.push({ stage: "paid", on: "2026-12-20", by: "owner", note: null });
+    const lost = CaseRecord.parse({
+      ...pool(),
+      case_id: "CASEF-202612-002",
+      title: "架空の失注の店",
+      pseudonym: "F-lost-1",
+      trade: "cafe",
+      stage: "lost",
+      stage_history: [
+        { stage: "lead", on: "2026-12-01", by: "owner", note: null },
+        { stage: "lost", on: "2026-12-15", by: "owner", note: null },
+      ],
+      time_entries: [{ ...pool().time_entries[0], minutes: 60 }],
+      expenses: [{ ...pool().expenses[0], amount_jpy: 5000 }],
+    });
+    expect(validateCase(paid).ok && validateCase(lost).ok).toBe(true);
+    // (25,000 − 2,272 − 440 − 5,000) / (5.92 + 1)
+    expect(summarizeAll([paid, lost])).toMatchObject({ finished_cases: 2, open_cases_excluded: 0, all_in: { basis: "finished_cases_and_pools", net_jpy: 17288, owner_hours: 6.92 }, hourly_jpy_all_in: 2498 });
+    // + the pool: −1,000 yen, +2 hours
+    expect(summarizeAll([paid, lost, pool()])).toMatchObject({ pool_owner_hours: 2, pool_cost_jpy: 1000, cost_jpy: 6440, hourly_jpy_all_in: 1826 });
   });
 });
 
 describe("learnings", () => {
   it("exports only the anonymised summary, month only", () => {
     expect(publicLearnings(parsed())).toEqual([{ pseudonym: "F-bakery-1", trade: "bakery", area: "materials", recorded_on: "2026-12", summary: expect.stringContaining("素材の受け取り") }]);
+  });
+  it("probe titles: parts of the title do not block ordinary notes; a private term still blocks a learning", () => {
+    const j = fixture();
+    j.title = "こむぎ堂 ホームページ制作 (架空)";
+    j.private_terms = ["こむぎ堂"];
+    j.improvement_notes[0].public_summary = "ホームページ制作で、素材の受け取りに 2 日の待ちが出た。";
+    expect(validateCase(j).errors).toEqual([]);
+    j.improvement_notes[0].public_summary = "こむぎ堂の素材が遅れた";
+    expect(codes(j)).toContain("LEARNING_NOT_ANONYMOUS");
+    const p = { ...pool(), improvement_notes: [{ ...fixture().improvement_notes[0], public_summary: "営業プールの時間が 2 時間あった" }] };
+    expect(validateCase(p).errors).toEqual([]);
+  });
+  it("a leaking summary on an ordinary (not publishable) note is a warning, not a refusal", () => {
+    const j = fixture();
+    Object.assign(j.improvement_notes[1], { public_summary: "見本通りの棚だった" });
+    const res = validateCase(j);
+    expect(res.errors).toEqual([]);
+    expect(res.warnings.map((w) => w.code)).toContain("SUMMARY_NOT_ANONYMOUS");
   });
   it("catches the title, private terms (substrings, full-width), contacts and amounts", () => {
     const r = parsed();

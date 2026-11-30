@@ -155,40 +155,49 @@ export function summarizeCase(r: CaseRecord): CaseSummary {
   };
 }
 
+/** Stages after which a case's money and hours will not change any more (the all-in rate uses only these). */
+export const FINISHED_STAGES = ["paid", "closed", "lost", "cancelled"] as const;
+
 /**
- * Totals across cases (only the additive numbers; rates are recomputed, never averaged). Sales pools
- * (CASE-POOL-YYYYMM) are not cases: their owner hours and costs go into the ALL-IN rate only, so the sales time spent
- * on leads that never became a case is not forgotten.
+ * Totals across cases (only the additive numbers; rates are recomputed, never averaged).
+ *
+ *   case_only rate = Σ profit of cases with revenue / Σ their case-only owner hours.
+ *   all_in rate    = (Σ received − Σ output tax − Σ ALL costs) / Σ ALL owner hours, over the FINISHED cases (paid, closed,
+ *                    lost, cancelled: lost and unpaid work included) plus every sales pool (CASE-POOL-YYYYMM). Open
+ *                    cases are left out (their money and hours are incomplete) and counted in open_cases_excluded.
  */
 export function summarizeAll(records: CaseRecord[]) {
   const pools = records.filter((r) => parseCaseId(r.case_id)?.pool);
-  const s = records.filter((r) => !parseCaseId(r.case_id)?.pool).map(summarizeCase);
+  const cases = records.filter((r) => !parseCaseId(r.case_id)?.pool);
+  const s = cases.map(summarizeCase);
   const p = pools.map(summarizeCase);
   const sum = (xs: CaseSummary[], f: (x: CaseSummary) => number) => xs.reduce((a, x) => a + f(x), 0);
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const profitKnown = s.filter((x) => x.profit_jpy !== null);
   const profit = profitKnown.reduce((a, x) => a + (x.profit_jpy ?? 0), 0);
-  const poolHours = sum(p, (x) => x.owner_hours.all_in);
-  const poolCost = sum(p, (x) => x.cost_jpy.total);
   const caseOnlyH = profitKnown.reduce((a, x) => a + x.owner_hours.case_only, 0);
-  // all-in: every case's owner hours (with or without revenue yet) + the pools; profit minus pool costs
-  const allInH = sum(s, (x) => x.owner_hours.all_in) + poolHours;
-  const allInProfit = profit - poolCost;
+  const finished = s.filter((x) => (FINISHED_STAGES as readonly string[]).includes(x.stage));
+  const allIn = [...finished, ...p];
+  const allInNet = sum(allIn, (x) => x.revenue_jpy.received - (x.tax.output_tax_in_revenue_jpy ?? 0) - x.cost_jpy.total);
+  const allInH = sum(allIn, (x) => x.owner_hours.all_in);
   return {
     cases: s.length,
     cases_with_revenue: profitKnown.length,
+    finished_cases: finished.length,
+    open_cases_excluded: s.length - finished.length,
     owner_hours_case_only: r2(sum(s, (x) => x.owner_hours.case_only)),
     owner_hours_rnd: r2(sum(s, (x) => x.owner_hours.first_time_rnd)),
     owner_hours_reusable: r2(sum(s, (x) => x.owner_hours.reusable_asset)),
-    pool_owner_hours: r2(poolHours),
-    pool_cost_jpy: poolCost,
+    pool_owner_hours: r2(sum(p, (x) => x.owner_hours.all_in)),
+    pool_cost_jpy: sum(p, (x) => x.cost_jpy.total),
     ai_hours: r2(sum([...s, ...p], (x) => x.ai.hours)),
     ai_runs: sum([...s, ...p], (x) => x.ai.runs),
-    cost_jpy: sum(s, (x) => x.cost_jpy.total) + poolCost,
+    cost_jpy: sum([...s, ...p], (x) => x.cost_jpy.total),
     received_jpy: sum(s, (x) => x.revenue_jpy.received),
     profit_jpy_cases_with_revenue: profitKnown.length ? profit : null,
     hourly_jpy_case_only: caseOnlyH > 0 && profitKnown.length ? Math.round(profit / caseOnlyH) : null,
-    hourly_jpy_all_in: allInH > 0 && profitKnown.length ? Math.round(allInProfit / allInH) : null,
+    all_in: { basis: "finished_cases_and_pools" as const, net_jpy: allInNet, owner_hours: r2(allInH) },
+    hourly_jpy_all_in: finished.length > 0 && allInH > 0 ? Math.round(allInNet / allInH) : null,
     per_case: s,
     pools: p,
   };

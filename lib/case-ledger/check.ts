@@ -13,6 +13,8 @@ export type Finding = { code: string; path: string; message?: string };
 export type CheckResult = { ok: boolean; errors: Finding[]; warnings: Finding[]; record: CaseRecord | null };
 
 const AI_ACTORS = new Set(["claude", "codex", "chatgpt"]);
+/** Stages only the owner records (store.ts refuses them for actor=claude too). */
+export const CLAUDE_FORBIDDEN_STAGES = ["contracted", "paid", "closed"] as const;
 const ORDER = ["lead", "meeting", "proposal", "contracted", "production", "delivered", "invoiced", "paid", "closed"];
 /** Looks like an Issue / PR number or a bare number: S380, #263, PR417, 263. */
 const ISSUE_LIKE = /^(#|S|I|PR|ISSUE)?-?\d{2,}$/i;
@@ -49,6 +51,10 @@ export function checkRules(r: CaseRecord): { errors: Finding[]; warnings: Findin
     const b = ORDER.indexOf(r.stage_history[i].stage);
     if (a >= 0 && b >= 0 && b < a) warn("STAGE_WENT_BACK", `stage_history[${i}]`);
   }
+  // a contract, a payment and closing the case are the owner's to record
+  r.stage_history.forEach((h, i) => {
+    if (h.by === "claude" && (CLAUDE_FORBIDDEN_STAGES as readonly string[]).includes(h.stage)) err("STAGE_DECIDED_BY_CLAUDE", `stage_history[${i}]`);
+  });
 
   // row ids: unique within their table, with the table's letter
   for (const t of TABLE_NAMES) {
@@ -60,11 +66,6 @@ export function checkRules(r: CaseRecord): { errors: Finding[]; warnings: Findin
       seen.add(rid);
     });
   }
-  const tokens = new Set<string>();
-  r.imports.forEach((imp, i) => {
-    if (tokens.has(imp.token)) err("IMPORT_TOKEN_DUPLICATE", `imports[${i}]`);
-    tokens.add(imp.token);
-  });
 
   // hearing: confirmed / producer proposal / unconfirmed never merge; AI never decides
   const hearingIds = new Set(r.hearing.map((h) => h.id));
@@ -169,7 +170,8 @@ export function checkRules(r: CaseRecord): { errors: Finding[]; warnings: Findin
     if (n.publishable && !n.public_summary) err("PUBLISHABLE_WITHOUT_SUMMARY", p);
     if (n.public_summary) {
       const leaks = leaksIn(n.public_summary, r);
-      if (leaks.length > 0) err(n.publishable ? "LEARNING_NOT_ANONYMOUS" : "SUMMARY_NOT_ANONYMOUS", p, leaks.map((l) => l.code).join(","));
+      // a publishable learning that leaks is refused; an ordinary (not publishable) note only gets a warning
+      if (leaks.length > 0) (n.publishable ? err : warn)(n.publishable ? "LEARNING_NOT_ANONYMOUS" : "SUMMARY_NOT_ANONYMOUS", p, leaks.map((l) => l.code).join(","));
     }
   });
 

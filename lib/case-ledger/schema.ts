@@ -303,9 +303,20 @@ export const CaseRecord = z.strictObject({
   documents: z.array(DocumentRow).max(200),
   payments: z.array(Payment).max(200),
   improvement_notes: z.array(ImprovementNote).max(500),
-  /** Workbooks already imported (their _meta token): the same workbook is never imported twice (WORKBOOK_ALREADY_IMPORTED). */
+  /**
+   * Every workbook import: its _meta token, the row ids it added (so re-importing the same workbook skips them) and the
+   * rows an owner's accepted edit changed, with the recorder they had before (the row itself now names the owner).
+   */
   imports: z
-    .array(z.strictObject({ token: z.string().regex(/^[0-9a-f]{32}$/), imported_at: IsoTime, by: z.enum(RECORDERS) }))
+    .array(
+      z.strictObject({
+        token: z.string().regex(/^[0-9a-f]{32}$/),
+        imported_at: IsoTime,
+        by: z.enum(RECORDERS),
+        added: z.array(z.string().regex(/^[HMXTEDPN]-\d{4}$/)).max(5000),
+        edited: z.array(z.strictObject({ id: z.string().regex(/^[HMXTEDPN]-\d{4}$/), recorder_was: z.enum(RECORDERS).nullable() })).max(5000),
+      }),
+    )
     .max(2000),
   /** Incremented on every write by the store; the generated workbook remembers it (STALE_WORKBOOK). */
   revision: z.number().int().min(1),

@@ -45,6 +45,7 @@ import {
   listCaseIds,
   loadCase,
   resolveRoot,
+  rootModeWarning,
   setStage,
   writeCaseWorkbook,
   writeTemplate,
@@ -94,6 +95,8 @@ function main(argv: string[]): number {
   }
   const { flags, pos, kv } = parse(rest);
   const root = resolveRoot(str(flags.root));
+  const modeWarning = rootModeWarning(root);
+  if (modeWarning) process.stderr.write(`warn ${modeWarning}\n`);
   const actor = (): Actor => {
     try {
       return resolveActor(str(flags.by), process.env.SR_LEDGER_ACTOR);
@@ -178,13 +181,14 @@ function main(argv: string[]): number {
       return 0;
     case "from-xlsx": {
       const r = importCaseWorkbook(root, need(flags, "case"), need(flags, "in"), { actor: actor(), acceptEdits: flags["accept-edits"] === true, dryRun: flags["dry-run"] === true });
+      for (const w of r.warnings) if (r.unchanged) out(`warn ${w.code} ${w.path}`);
       if (r.unchanged) {
-        out(`ok from-xlsx ${r.record.case_id} no changes (nothing written)`);
+        out(`ok from-xlsx ${r.record.case_id} no changes (nothing written)${r.skipped ? `; ${r.skipped} row(s) already imported from this workbook` : ""}`);
         return 0;
       }
       const added = Object.entries(r.added).map(([t, ids]) => `${t}+${ids!.length}`);
       const edited = Object.entries(r.edited).map(([t, ids]) => `${t}~${ids!.length}`);
-      out(`ok from-xlsx${flags["dry-run"] ? " (dry-run, nothing written)" : ""} ${r.record.case_id} ${[...added, ...edited].join(" ") || "no changes"}`);
+      out(`ok from-xlsx${flags["dry-run"] ? " (dry-run, nothing written)" : ""} ${r.record.case_id} ${[...added, ...edited].join(" ") || "no changes"}${r.skipped ? ` (skipped ${r.skipped} already imported)` : ""}`);
       for (const w of r.warnings) out(`warn ${w.code} ${w.path}`);
       return savedButNoWorkbook(r.workbookError);
     }

@@ -78,7 +78,7 @@
 
 | 表 | 主な列 | 守ること（`check.ts` のコード） |
 |---|---|---|
-| 案件 | `case_id`・`title`（非公開）・`pseudonym`・`private_terms`・`trade`・`stage`・`stage_history`（追記）・`opened_on`・`links`（営業台帳の ID・非公開 CSV の行・作成元の雛形の SHA-256）・`tax_treatment`（unknown / taxable / exempt、オーナーが決める）・`imports`（取り込み済みのブックの印） | 今の段階 = 履歴の最後（`STAGE_HISTORY_MISMATCH`）、日付の順（`STAGE_HISTORY_ORDER`）、戻りは注意（`STAGE_WENT_BACK`） |
+| 案件 | `case_id`・`title`（非公開）・`pseudonym`・`private_terms`・`trade`・`stage`・`stage_history`（追記）・`opened_on`・`links`（営業台帳の ID・非公開 CSV の行・作成元の雛形の SHA-256）・`tax_treatment`（unknown / taxable / exempt、オーナーが決める）・`imports`（取り込みごとの印・足した行ID・オーナーが直した行と直す前の記録者） | 今の段階 = 履歴の最後（`STAGE_HISTORY_MISMATCH`）、日付の順（`STAGE_HISTORY_ORDER`）、戻りは注意（`STAGE_WENT_BACK`）、契約・入金・完了の段階を claude が記録しない（`STAGE_DECIDED_BY_CLAUDE`） |
 | ヒアリング・仕様 | `topic`・`statement`・**`status`（confirmed 確定 / producer_proposal 制作側の提案 / unconfirmed 未確定）**・`source`（customer_words / owner_note / claude_draft）・`decided_by`（customer / owner）・`decided_on`・`evidence_ref`・`recorded_by`・`superseded_by` | 確定には決めた人と日付（`CONFIRMED_WITHOUT_DECIDER`）。AI の下書きは確定にできない（`AI_DRAFT_CONFIRMED`）。決めた人に claude は入らない（スキーマ）。予算・契約条件・お客様の希望を AI が下書きしない（`AI_PROPOSES_RESERVED_TOPIC`）。確定の行を Claude が記録することはない（`CONFIRMED_BY_CLAUDE`。Claude はお客様の言葉を根拠つきの「未確定」として書き、オーナーが確定の行を足す）。未確定の行に決めた人を書かない（`DECIDER_ON_OPEN_ITEM`）。行は直さず、新しい行で置き換える |
 | 素材 | `kind`・`status`（requested / received / verified / rejected）と各日付・`verified_by`（owner だけ）・`rights_holder`・`usage_consent`・`people_in_material`・`person_consent`・`consent_ref`・`file_ref`・`sha256` | 確認済みは、オーナーの確認・権利者が分かっている・使用の同意・人が写っていれば本人の同意、が全部そろったときだけ（`VERIFIED_WITHOUT_OWNER`・`MATERIAL_RIGHTS_INCOMPLETE`） |
 | 仕様変更と承認 | `requested_by`（customer / owner / producer）・`summary`・`scope`（in_scope / out_of_scope / unknown）・`counts_as_revision`・`status`（proposed / approved / rejected / withdrawn / done）・`approved_by`（customer / owner）・`approved_on`・`estimate_minutes` | 承認・完了には承認した人と日付（`APPROVED_WITHOUT_APPROVER`）、承認の行を Claude は記録しない（`APPROVAL_BY_CLAUDE`）。契約の範囲内かと修正回数に数えるかはオーナーの判断で、決まるまで unknown / null。Claude の行でこれを埋めるには根拠が要る（`CONTRACT_JUDGEMENT_WITHOUT_EVIDENCE`） |
@@ -107,8 +107,9 @@
 
 - 記録を書き換える全てのコマンド（new・pool・add・stage・from-xlsx・import-new）は実行者を名乗る: `--by owner|claude`、または環境変数 `SR_LEDGER_ACTOR`。**既定は無い**（無ければ使い方の誤り）。両方あって食い違えば拒否。
 - 記録した人の列（`recorded_by`・`entered_by`・入金の `confirmed_by`）は実行者から付く。CLI の key=value で書けば拒否（`RECORDER_FIELD_IS_SET_BY_ACTOR`）、ブックで別の人を書いた行は拒否（`RECORDER_OVERRIDE`）、空なら実行者が入る。
-- 実行者が claude のときに拒否するもの: 確定のヒアリング（`CONFIRMED_BY_CLAUDE_ACTOR`）、仕様変更の承認（`APPROVAL_BY_CLAUDE_ACTOR`）、書類の金額（`AMOUNT_BY_CLAUDE_ACTOR`）、入金（`PAYMENT_BY_CLAUDE_ACTOR`）、素材の確認（`VERIFIED_BY_CLAUDE_ACTOR`）、`--accept-edits`（`ACCEPT_EDITS_BY_CLAUDE_ACTOR`）、契約の判断を根拠なしに埋めること。Claude が書いた行の `files/`・`mail/`・`docs/`・`notes/` の根拠は、`cases/<id>/` の下に実在しなければならない（`EVIDENCE_FILE_MISSING`）。
-- **限界**: これは正直な間違いを止める見張りで、不正を止める仕組みではない。CLI を動かせる者は誰でも `--by owner` と名乗れるし、JSON を直接書き換えることもできる。守っているのは「AI のセッションが、人が決めることをうっかり埋める」ことだけ。Claude のセッションは `--by claude` で動かす決まりにする（環境変数をどこに設定するかはオーナーが決める。この作業では設定していない）。
+- 実行者が claude のときに拒否するもの: 確定のヒアリング（`CONFIRMED_BY_CLAUDE_ACTOR`）、仕様変更の承認（`APPROVAL_BY_CLAUDE_ACTOR`）、書類の金額（`AMOUNT_BY_CLAUDE_ACTOR`）、入金（`PAYMENT_BY_CLAUDE_ACTOR`）、素材の確認（`VERIFIED_BY_CLAUDE_ACTOR`）、`--accept-edits`（`ACCEPT_EDITS_BY_CLAUDE_ACTOR`）、段階を contracted / paid / closed に進めること（`STAGE_BY_CLAUDE_ACTOR`）、契約の判断を根拠なしに埋めること。
+- オーナーが `--accept-edits` で既存の行を直すと、その行の記録者はオーナーになり、直す前の記録者は `imports[].edited[].recorder_was` に残る。Claude が書いた行の `files/`・`mail/`・`docs/`・`notes/` の根拠は、`cases/<id>/` の下に実在しなければならない（`EVIDENCE_FILE_MISSING`）。
+- **限界**: これは正直な間違いを止める見張りで、不正を止める仕組みではない。CLI を動かせる者は誰でも `--by owner` と名乗れるし、JSON を直接書き換えることもできる。守っているのは「AI のセッションが、人が決めることをうっかり埋める」ことだけ。**オーナーが Claude のセッションに `SR_LEDGER_ACTOR=claude` を設定するまでは、この見張りは Claude が毎回 `--by claude` を付けることに頼っている**。設定するかどうか・どこに設定するかはオーナーが決める（この作業では設定していない）。
 
 ## 5. Excel との往復（`workbook.ts`・`xlsx.ts`）
 
@@ -124,7 +125,10 @@
   - ブックを作った時にあった行（最大の行ID以下）が消えていたら拒否（`ROW_REMOVED_IN_WORKBOOK`）。**ブックを作った後に CLI で足された行は「消えた」と見なさない**。ブックが古くても（版が違っても）、既存の行が JSON と同じなら新しい行は受け付ける。既存の行が JSON と違い、しかもブックが古いときだけ `STALE_WORKBOOK`。
   - 知らない行ID・ブックを作った後の行ID（`UNKNOWN_ROW_ID`）、別の案件のブック（`WORKBOOK_CASE_MISMATCH`）、知らない列（`UNKNOWN_COLUMN`）、1904 年基準の日付のブック（`XLSX_DATE1904_UNSUPPORTED`）、20 MB を超えるファイルも拒否。
   - 全部の問題をまとめて返し、**1 つでもあれば何も書かない**。変更が無ければ何も書かない。通れば JSON を検査して書き、印を `imports` に残し、ブックを作り直す。`--dry-run` で書かずに確かめられる。
-  - **同じブックは二度取り込めない**（`WORKBOOK_ALREADY_IMPORTED`）。続けて入力するときは、作り直された `case.xlsx` を開く。
+  - **取り込みの前に Excel でブックを閉じる**（開いたままだと、取り込みで作り直された `case.xlsx` を Excel の保存が上書きすることがある）。
+  - 同じブックを取り込み直してもよい: 取り込みごとに足した行IDを `imports[].added` に残し、同じ印のブックの行IDが空の行のうち、前に足した行と（順に）同じものは飛ばし、残りだけを足す。だから「取り込む → 同じブックに行を足す → また取り込む」で、新しい行は一度だけ入る。
+  - 拒否するのは本当に食い違うときだけ: 前に取り込んだ行を同じブックで書き換えた（`REIMPORTED_ROW_CHANGED`）、前に取り込んだ行を消した（`REIMPORTED_ROWS_MISSING`）など。拒否のメッセージは、取り込まなかった行（シート・行番号・行ID）と次の手順（Excel を閉じる → `to-xlsx` → 新しい `case.xlsx` に、挙げられた行を貼り付けて取り込み直す）を示す。
+  - ブックを作った後に足された行と同じ内容の新しい行には注意を出す（`POSSIBLE_DUPLICATE_ROW`、取り込みは止めない）。
   - JSON の保存の後にブックの作り直しだけが失敗したら、「保存済み・ブックは作り直していない」と出して終了コード 3（拒否ではない）。`to-xlsx` をもう一度実行する。
 - 案件・集計のシートは取り込まない（案件の見出しの変更は CLI。集計は毎回作り直す）。
 - 空の雛形（`templates/case-ledger-template.xlsx`）に案件シートと行を書いて `import-new` すると、新しい案件になる（雛形の `_meta` の案件IDが空であることを確かめる）。同じファイルからは一度だけ（ファイルの SHA-256 を `links.source_sha256` に残し、二度目は `IMPORT_NEW_REPEATED`）。
@@ -141,14 +145,14 @@
 | 利益 | 入金 −（課税事業者なら、入金に含まれる消費税 = 入金 × 10/110 の切り捨て、`output_tax_in_revenue_jpy`）− 費用。**固定費の前**。課税事業者のときも費用は税込のままで、仕入税額控除は入れない（注意 `COSTS_TAX_INCLUDED_NO_INPUT_CREDIT`）。**これは納める消費税の額ではない**（それはオーナー・税理士が計算する）。消費税の扱いが unknown なら税込のままで計算して注意を出す |
 | 時間あたり | 利益 ÷ オーナーの時間（案件分 / 研究開発込み の 2 つ）。AI の時間とお客様待ちは割る数に入れない |
 | その他 | 使った修正回数（承認・完了で修正に数えるもの）、ヒアリングの確定 / 提案 / 未確定 の数（置き換えられた行は除く）、素材の状態と権利の未確認の数 |
-| 全案件 | 足せる数だけ足し、時間あたりは合計から計算し直す（平均しない）。案件分の時間あたりは入金のある案件だけ。研究開発込みの時間あたりは、全ての案件のオーナーの時間と**営業プールの時間**を割る数に入れ、営業プールの経費を利益から引く |
+| 全案件 | 足せる数だけ足し、時間あたりは合計から計算し直す（平均しない）。案件分の時間あたりは入金のある案件だけ。**研究開発込みの時間あたり** = （Σ 入金 − Σ 入金に含まれる消費税 − Σ **全ての**費用）÷ Σ **全ての**オーナーの時間。対象は**終わった案件**（paid・closed・lost・cancelled。失注・取り消し・未入金のまま閉じた案件の費用と時間を含む）と**全ての営業プール**。まだ動いている案件は、お金も時間も途中なので入れず、その数を `open_cases_excluded` で出す（`all_in.basis = finished_cases_and_pools`）。終わった案件が無ければ null |
 
-注意（warnings）: `HOURS_INCLUDE_ESTIMATES`・`COST_INCLUDES_ESTIMATES`・`TAX_TREATMENT_UNKNOWN`・`REVENUE_NOT_RECEIVED`・`AI_POOL_UNKNOWN`。数字には必ず根拠の種類が付く。
+注意（warnings）: `HOURS_INCLUDE_ESTIMATES`・`COST_INCLUDES_ESTIMATES`・`TAX_TREATMENT_UNKNOWN`・`COSTS_TAX_INCLUDED_NO_INPUT_CREDIT`・`REVENUE_NOT_RECEIVED`・`AI_POOL_UNKNOWN`。数字には必ず根拠の種類が付く。
 
 ## 7. 匿名化した学び（`learnings.ts`）
 
 - 公開してよいのは改善メモの `public_summary` だけ（`publishable: true`）。出力は 匿名ラベル・業種・分野・**月まで**の日付・要約。
-- 検査: URL・メールアドレス・電話番号・金額（円・万円・￥）・Instagram のハンドル・実案件ID・住所（〒・郵便番号・都道府県〜市区町村）・**案件名とその一部、`private_terms` とその一部**が入っていれば拒否。照合は全角・半角と大文字・小文字と空白を揃えた上での部分一致。これは見張りで証明ではない（固有の言い回しは拾えないことがある）。Issue に貼る前にオーナーが読む。
+- 検査: URL・メールアドレス・電話番号・金額（円・万円・￥）・Instagram のハンドル・実案件ID・住所（〒・郵便番号・都道府県〜市区町村）・**案件名の全体と `private_terms` の各語**が入っていれば拒否。照合は全角・半角と大文字・小文字と空白を揃えた上での部分一致。案件名の一部は単独では照合しない（「こむぎ堂 ホームページ制作 (架空)」の「ホームページ」で普通のメモが止まらないように）。店名だけ・人名・地名など、単独で案件が分かる語は `private_terms` に入れる。公開しないメモの要約に当たったときは注意だけで、書き込みは止めない（`SUMMARY_NOT_ANONYMOUS`）。これは見張りで証明ではない（固有の言い回しは拾えないことがある）。Issue に貼る前にオーナーが読む。
 
 ## 8. CLI（`scripts/case-ledger/cli.ts`）
 
@@ -179,7 +183,14 @@ npx tsx scripts/case-ledger/cli.ts export-csv | learnings [--case ID]
 | 顧客満足 | お客様の言葉（確定）・制作側の提案・未確定 が混ざらない。仕様変更と承認の履歴、修正回数の消化が残るので「言った・言わない」と範囲外の作業の持ち出しを防ぐ |
 | 利益 | 入金・費用・オーナーの時間から 1 件の利益と時間あたりを実測で出し、初回の研究開発と再利用できる資産の時間を分ける（2 件目以降が速くなる分が見える）。AI の利用枠の使用も残る。12/30 の A/B/C/D 判定に「1 件の時間あたりの手元の額」を添えられる |
 
-## 10. まだ確かめていないこと・次の段
+## 10. 分かっている限界
+
+- 書き込みは 一時ファイル → fsync → rename → ディレクトリの fsync。Windows のドライブ（`/mnt/c` など）ではディレクトリの fsync ができないことがあり、そのときはファイルの fsync だけになる。
+- xlsx の読み取りは正規表現で XML を切り出す。どれも最短一致で入れ子を持たないので、最悪でもおおむね入力の長さに比例する時間で済む見込みだが、解析の上限は ZIP の上限（展開後 30 MB・500 エントリ、入力ファイル 20 MB）で抑えているだけで、計測はしていない。
+- 1 案件の取り込みの記録（`imports`）は 2000 件まで。超えるとその案件はブックから取り込めなくなる（CLI の `add` は使える）。1 件の案件でそこまで取り込む運用は想定していない。
+- 実行者（§4.4）は自己申告で、不正は止められない。
+
+## 11. まだ確かめていないこと・次の段
 
 - **本物の Excel で開いた確認をしていない**。生成したブックは ZIP の整合性と全 XML の整形式を python の標準ライブラリで確かめ、自前の読み取りで往復を試験したが、Windows の Excel・Mac の Numbers・LibreOffice・Google スプレッドシートで開く・保存する・取り込む の確認は未実施（この環境に表計算のアプリが無い）。最初にオーナーの Excel で雛形を開き、1 行足して保存したファイルを取り込む試験が要る。
 - Windows から `\\wsl.localhost\<distro>\home\...\second-root-business\` のブックを Excel で直接開いて保存できるか、開いている間に取り込みがブックを作り直すときのロックの挙動は未確認。うまくいかなければ「ブックを Windows 側に書き出す → 保存 → 取り込み」の 2 段にする。

@@ -12,13 +12,13 @@
  * never reaches the public repo or the design worker's run directory. Every entry point checks it. Every write names
  * its actor (actor.ts), validates first (check.ts) and replaces the file atomically under a lock (CASE_LOCKED).
  */
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, chmodSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, chmodSync, writeSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { applyActor, RECORDER_FIELDS, type Actor } from "./actor";
 import { summarizeCase } from "./aggregate";
-import { validateCase, type Finding } from "./check";
+import { CLAUDE_FORBIDDEN_STAGES, validateCase, type Finding } from "./check";
 import { columnsOf, rowFrom } from "./columns";
 import { CASE_ID_RE, CASE_SCHEMA, parseCaseId, TABLE_NAMES, type CaseRecord, type Row, type Stage, type TableName } from "./schema";
 import { canonicalJson, caseToSheets, headerFromSheets, mergeWorkbook, nextRowId, workbookMeta, type MergeResult } from "./workbook";
@@ -83,11 +83,36 @@ const caseDir = (root: string, id: string) => {
 };
 export const casePath = (root: string, id: string) => join(caseDir(root, id), "case.json");
 
+/** Write a temp file, fsync it, rename it over the target, fsync the directory (survives a crash or power loss). */
 function atomicWrite(path: string, data: string | Buffer) {
   const tmp = `${path}.tmp-${process.pid}`;
-  writeFileSync(tmp, data, { mode: 0o600 });
+  const fd = openSync(tmp, "w", 0o600);
+  try {
+    writeSync(fd, typeof data === "string" ? Buffer.from(data, "utf8") : data);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
   renameSync(tmp, path);
   chmodSync(path, 0o600);
+  try {
+    const dfd = openSync(dirname(path), "r");
+    try {
+      fsyncSync(dfd);
+    } finally {
+      closeSync(dfd);
+    }
+  } catch {
+    // some filesystems (e.g. a Windows drive under WSL) cannot fsync a directory; the file itself is synced
+  }
+}
+
+/** A warning when the root can be read by the group or others (the owner made it; it is not changed for them). */
+export function rootModeWarning(rootIn: string): string | null {
+  const root = assertRootAllowed(rootIn);
+  if (!existsSync(root)) return null;
+  const mode = statSync(root).mode & 0o777;
+  return mode & 0o077 ? `ROOT_MODE_OPEN: ${root} is ${mode.toString(8)}; chmod 700 it (customer data)` : null;
 }
 
 /**
@@ -289,6 +314,7 @@ export function addRow(rootIn: string, id: string, table: TableName, values: Rec
 
 export function setStage(rootIn: string, id: string, stage: Stage, on: string, actor: Actor, note: string | null, opts: { now?: string } = {}) {
   const root = assertRootAllowed(rootIn);
+  if (actor === "claude" && (CLAUDE_FORBIDDEN_STAGES as readonly string[]).includes(stage)) throw new LedgerError("STAGE_BY_CLAUDE_ACTOR");
   const rec = loadCase(root, id);
   const next = { ...rec, stage, stage_history: [...rec.stage_history, { stage, on, by: actor, note }] };
   return saveCase(root, next, { expectRevision: rec.revision, now: opts.now, actor });
@@ -327,22 +353,33 @@ function regenerate(root: string, id: string): string | null {
   }
 }
 
-export type ImportResult = MergeResult & { warnings: Finding[]; unchanged: boolean; workbookError: string | null };
+function importEntry(m: MergeResult, actor: Actor, now?: string) {
+  return {
+    token: m.token,
+    imported_at: now ?? new Date().toISOString(),
+    by: actor,
+    added: Object.values(m.added).flatMap((ids) => ids ?? []),
+    edited: Object.values(m.edited).flatMap((rows) => rows ?? []),
+  };
+}
+
+export type ImportResult = Omit<MergeResult, "warnings"> & { warnings: Finding[]; unchanged: boolean; workbookError: string | null };
 
 export function importCaseWorkbook(rootIn: string, id: string, file: string, opts: { actor: Actor; acceptEdits?: boolean; dryRun?: boolean; now?: string }): ImportResult {
   const root = assertRootAllowed(rootIn);
   const rec = loadCase(root, id);
   const merged = mergeWorkbook(rec, readXlsx(readInput(file)), { actor: opts.actor, acceptEdits: opts.acceptEdits });
+  const mergeWarnings: Finding[] = merged.warnings.map((w) => ({ code: w.code, path: `${w.sheet}:${w.row}`, message: w.detail }));
   const unchanged = Object.keys(merged.added).length === 0 && Object.keys(merged.edited).length === 0;
-  if (unchanged) return { ...merged, record: rec, warnings: [], unchanged, workbookError: null };
-  const withImport = { ...merged.record, imports: [...merged.record.imports, { token: merged.token, imported_at: opts.now ?? new Date().toISOString(), by: opts.actor }] };
+  if (unchanged) return { ...merged, record: rec, warnings: mergeWarnings, unchanged, workbookError: null };
+  const withImport = { ...merged.record, imports: [...merged.record.imports, importEntry(merged, opts.actor, opts.now)] };
   if (opts.dryRun) {
     const res = validateCase({ ...withImport, revision: rec.revision + 1 });
     if (!res.ok) throw new LedgerError("CASE_INVALID", res.errors);
-    return { ...merged, warnings: res.warnings, unchanged, workbookError: null };
+    return { ...merged, warnings: [...mergeWarnings, ...res.warnings], unchanged, workbookError: null };
   }
   const saved = saveCase(root, withImport, { expectRevision: rec.revision, now: opts.now, actor: opts.actor });
-  return { ...merged, record: saved.record, warnings: saved.warnings, unchanged, workbookError: regenerate(root, id) };
+  return { ...merged, record: saved.record, warnings: [...mergeWarnings, ...saved.warnings], unchanged, workbookError: regenerate(root, id) };
 }
 
 /** A filled-in blank template → a new case (header from 案件, rows from the table sheets). The same file only once. */
@@ -378,7 +415,7 @@ export function importNewCase(rootIn: string, file: string, opts: { actor: Actor
   // unless the header and every row are valid.
   const withMeta = sheets.map((s) => (s.name === "_meta" ? { ...s, rows: s.rows.map((r) => (r[0] === "case_id" ? ["case_id", id] : r[0] === "revision" ? ["revision", 0] : r)) } : s));
   const merged = mergeWorkbook(fresh, withMeta, { actor: opts.actor });
-  const rec = { ...merged.record, imports: [{ token: merged.token, imported_at: opts.now ?? new Date().toISOString(), by: opts.actor }] };
+  const rec = { ...merged.record, imports: [importEntry(merged, opts.actor, opts.now)] };
   const saved = saveCase(root, rec, { expectRevision: 0, now: opts.now, actor: opts.actor });
   ensureDir(join(caseDir(root, id), "files"));
   return { record: saved.record, warnings: saved.warnings, added: merged.added, workbookError: regenerate(root, id) };
