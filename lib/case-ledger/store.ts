@@ -320,6 +320,19 @@ export function setStage(rootIn: string, id: string, stage: Stage, on: string, a
   return saveCase(root, next, { expectRevision: rec.revision, now: opts.now, actor });
 }
 
+/** Owner only: add / remove private terms (the words that must never appear in a public learning). */
+export function setPrivateTerms(rootIn: string, id: string, change: { add?: string[]; remove?: string[] }, actor: Actor, opts: { now?: string } = {}) {
+  const root = assertRootAllowed(rootIn);
+  if (actor !== "owner") throw new LedgerError("TERMS_BY_CLAUDE_ACTOR");
+  const rec = loadCase(root, id);
+  const remove = new Set((change.remove ?? []).map((t) => t.trim()));
+  const missing = [...remove].filter((t) => !rec.private_terms.includes(t));
+  if (missing.length) throw new LedgerError("TERM_NOT_FOUND", missing.map((t) => ({ code: "TERM_NOT_FOUND", path: "private_terms", message: `${t.length} chars` })));
+  const kept = rec.private_terms.filter((t) => !remove.has(t));
+  const terms = [...new Set([...kept, ...(change.add ?? []).map((t) => t.trim()).filter(Boolean)])];
+  return saveCase(root, { ...rec, private_terms: terms }, { expectRevision: rec.revision, now: opts.now, actor });
+}
+
 export function workbookPath(rootIn: string, id: string) {
   return join(caseDir(assertRootAllowed(rootIn), id), "case.xlsx");
 }

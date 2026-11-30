@@ -37,7 +37,7 @@ function pool(): CaseRecord {
 
 describe("fictional fixture", () => {
   it("is valid with no warnings", () => {
-    const res = validateCase(fixture());
+    const res = validateCase(fixture(), { today: "2026-12-10" });
     expect(res.errors).toEqual([]);
     expect(res.warnings).toEqual([]);
   });
@@ -130,10 +130,30 @@ describe("rules: time is who × what; ids; pseudonyms; pools", () => {
     j.time_entries[0].minutes = 90;
     expect(codes(j)).toContain("MINUTES_EXCEED_CLOCK");
   });
-  it("contracted / paid / closed are never recorded by claude", () => {
+  it("contracted / paid / closed / lost / cancelled are never recorded by claude", () => {
     const j = fixture();
     j.stage_history[2].by = "claude";
     expect(codes(j)).toContain("STAGE_DECIDED_BY_CLAUDE");
+    for (const stage of ["lost", "cancelled"]) {
+      const k = fixture();
+      k.stage = stage;
+      k.stage_history.push({ stage, on: "2026-12-12", by: "claude", note: null });
+      expect(codes(k)).toContain("STAGE_DECIDED_BY_CLAUDE");
+    }
+  });
+  it("private terms: required for a real case, a warning for a fictional one; pools are exempt", () => {
+    const j = fixture();
+    j.private_terms = [];
+    expect(codes(j)).not.toContain("PRIVATE_TERMS_EMPTY");
+    expect(validateCase(j).warnings.map((w) => w.code)).toContain("PRIVATE_TERMS_EMPTY");
+    expect(codes({ ...j, case_id: "CASE-202612-001", fictional: false })).toContain("PRIVATE_TERMS_EMPTY");
+    expect(validateCase(pool()).warnings.map((w) => w.code)).not.toContain("PRIVATE_TERMS_EMPTY");
+  });
+  it("an open case with no stage change for over 60 days is flagged", () => {
+    const warn = (today: string) => validateCase(fixture(), { today }).warnings.map((w) => w.code);
+    expect(warn("2027-02-04")).not.toContain("OPEN_CASE_STALE");
+    expect(warn("2027-02-05")).toContain("OPEN_CASE_STALE");
+    expect(validateCase(pool(), { today: "2027-06-01" }).warnings.map((w) => w.code)).not.toContain("OPEN_CASE_STALE");
   });
   it("the fictional flag follows the id", () => {
     const j = fixture();

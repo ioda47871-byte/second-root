@@ -3,7 +3,7 @@
  *
  *   npx tsx scripts/case-ledger/cli.ts <command> [--root DIR] ...
  *
- * Every command that writes the record (new, pool, add, stage, from-xlsx, import-new) needs the actor: --by owner|claude
+ * Every command that writes the record (new, terms, pool, add, stage, from-xlsx, import-new) needs the actor: --by owner|claude
  * or SR_LEDGER_ACTOR in the environment (no default; both given and different → refused). The recorder columns are set
  * from it and cannot be typed. A guard against honest mistakes, not against a false --by (spec §4.4).
  *
@@ -11,6 +11,8 @@
  *   template                                write the blank workbook to <root>/templates/
  *   new --title T --pseudonym P --trade bakery --opened 2026-12-03 [--fictional] [--prospect-id UUID]
  *       [--outreach-id UUID] [--csv-ref REF] [--tax unknown|taxable|exempt] [--private-terms "店名;人名;地名"]
+ *       (a real case needs --private-terms: at least the shop's name)
+ *   terms --case ID [--add "語;語"] [--remove "語"]   owner only: the words a public learning must never contain
  *   pool --month 2026-12 [--fictional]      the month's sales pool CASE-POOL-202612 (sales time on leads with no case)
  *   add <table> --case ID key=value ...     table: hearing materials spec_changes time_entries expenses documents
  *                                           payments improvement_notes  (aliases: time expense material note)
@@ -46,6 +48,7 @@ import {
   loadCase,
   resolveRoot,
   rootModeWarning,
+  setPrivateTerms,
   setStage,
   writeCaseWorkbook,
   writeTemplate,
@@ -132,6 +135,15 @@ function main(argv: string[]): number {
         actor: actor(),
       });
       out(`ok new ${r.record.case_id} ${casePath(root, r.record.case_id)}`);
+      return 0;
+    }
+    case "terms": {
+      const split = (v: string | undefined) => (v ?? "").split(/[;；]/).map((t) => t.trim()).filter(Boolean);
+      const add = split(str(flags.add));
+      const remove = split(str(flags.remove));
+      if (!add.length && !remove.length) throw new UsageError("terms needs --add or --remove");
+      const r = setPrivateTerms(root, need(flags, "case"), { add, remove }, actor());
+      out(`ok terms ${r.record.case_id} count=${r.record.private_terms.length}`);
       return 0;
     }
     case "pool": {

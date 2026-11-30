@@ -21,6 +21,7 @@ import {
   loadCase,
   rootModeWarning,
   saveCase,
+  setPrivateTerms,
   setStage,
   workbookPath,
   writeCaseWorkbook,
@@ -286,7 +287,48 @@ describe("store (temporary private root)", () => {
     } catch (e) {
       message = (e as Error).message;
     }
-    expect(message).toMatch(/REIMPORTED_ROW_CHANGED@改善メモ:2\(N-0001\).*close Excel, run to-xlsx/);
+    expect(message).toMatch(/REIMPORTED_ROWS_MISSING@改善メモ:0\(N-0001\).*NOT_IMPORTED@改善メモ:2.*close Excel, run to-xlsx/);
+  });
+  it("re-import matches by content: a row inserted above the imported ones, and a sort, are fine", () => {
+    const root = tmpRoot();
+    fictional(root, "架空の店 P", "F-p");
+    const id = "CASEF-202612-001";
+    const sheets = readXlsx(readFileSync(writeCaseWorkbook(root, id)));
+    const note = (observation: string) => ({ recorded_on: "2026-12-04", area: "sales", observation, publishable: "FALSE" });
+    typeRow(sheets, "改善メモ", note("あ"));
+    typeRow(sheets, "改善メモ", note("い"));
+    const file = join(root, "open.xlsx");
+    save(sheets, file);
+    importCaseWorkbook(root, id, file, { actor: "owner", now: NOW });
+    // insert a new row ABOVE the two imported ones
+    const n = table(sheets, "改善メモ");
+    typeRow(sheets, "改善メモ", note("う"));
+    n.rows.splice(1, 0, n.rows.pop()!);
+    save(sheets, file);
+    expect(importCaseWorkbook(root, id, file, { actor: "owner", now: NOW })).toMatchObject({ added: { improvement_notes: ["N-0003"] }, skipped: 2 });
+    // sort the rows (reverse): nothing new, nothing refused
+    n.rows.splice(1, n.rows.length - 1, ...n.rows.slice(1).reverse());
+    save(sheets, file);
+    expect(importCaseWorkbook(root, id, file, { actor: "owner", now: NOW })).toMatchObject({ unchanged: true, skipped: 3 });
+    expect(loadCase(root, id).improvement_notes.map((x) => x.observation)).toEqual(["あ", "い", "う"]);
+  });
+  it("private terms: a real case needs one at creation; only the owner edits them; the probe is caught once set", () => {
+    const root = tmpRoot();
+    const real = { title: "架空の実案件扱い", pseudonym: "P2612-a", trade: "bakery", opened_on: "2026-12-02", actor: "owner" as const, now: NOW };
+    expect(() => createCase(root, real)).toThrow(/PRIVATE_TERMS_EMPTY/);
+    const c = fictional(root, "架空の店 Q", "F-q");
+    expect(c.warnings.map((w) => w.code)).toContain("PRIVATE_TERMS_EMPTY");
+    const id = c.record.case_id;
+    const learning = { recorded_on: "2026-12-04", area: "materials", observation: "待ち", public_summary: "こむぎ堂では待ちが出た", publishable: "true" };
+    expect(addRow(root, id, "improvement_notes", learning, { actor: "owner", now: NOW }).rowId).toBe("N-0001");
+    expect(() => setPrivateTerms(root, id, { add: ["こむぎ堂"] }, "claude")).toThrow("TERMS_BY_CLAUDE_ACTOR");
+    // the term cannot be added while a publishable learning already contains it: the owner fixes the learning first
+    expect(() => setPrivateTerms(root, id, { add: ["こむぎ堂"] }, "owner")).toThrow(/LEARNING_NOT_ANONYMOUS/);
+    const other = fictional(root, "架空の店 R", "F-r");
+    expect(setPrivateTerms(root, other.record.case_id, { add: ["こむぎ堂"] }, "owner", { now: NOW }).record.private_terms).toEqual(["こむぎ堂"]);
+    expect(() => addRow(root, other.record.case_id, "improvement_notes", learning, { actor: "owner" })).toThrow(/LEARNING_NOT_ANONYMOUS/);
+    expect(() => setPrivateTerms(root, other.record.case_id, { remove: ["無い語"] }, "owner")).toThrow("TERM_NOT_FOUND");
+    expect(createCase(root, { ...real, private_terms: ["こむぎ堂"] }).record.case_id).toBe("CASE-202612-001");
   });
   it("a new row equal to one added since the workbook was made is flagged POSSIBLE_DUPLICATE_ROW", () => {
     const root = tmpRoot();

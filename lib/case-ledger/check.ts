@@ -14,12 +14,16 @@ export type CheckResult = { ok: boolean; errors: Finding[]; warnings: Finding[];
 
 const AI_ACTORS = new Set(["claude", "codex", "chatgpt"]);
 /** Stages only the owner records (store.ts refuses them for actor=claude too). */
-export const CLAUDE_FORBIDDEN_STAGES = ["contracted", "paid", "closed"] as const;
+export const CLAUDE_FORBIDDEN_STAGES = ["contracted", "paid", "closed", "lost", "cancelled"] as const;
+const FINISHED = new Set(["paid", "closed", "lost", "cancelled"]);
+/** An open case with no stage change for longer than this is flagged (OPEN_CASE_STALE). */
+export const STALE_OPEN_DAYS = 60;
+export type CheckOptions = { /** YYYY-MM-DD; default: today (UTC). */ today?: string };
 const ORDER = ["lead", "meeting", "proposal", "contracted", "production", "delivered", "invoiced", "paid", "closed"];
 /** Looks like an Issue / PR number or a bare number: S380, #263, PR417, 263. */
 const ISSUE_LIKE = /^(#|S|I|PR|ISSUE)?-?\d{2,}$/i;
 
-export function checkRules(r: CaseRecord): { errors: Finding[]; warnings: Finding[] } {
+export function checkRules(r: CaseRecord, opts: CheckOptions = {}): { errors: Finding[]; warnings: Finding[] } {
   const errors: Finding[] = [];
   const warnings: Finding[] = [];
   const err = (code: string, path: string, message?: string) => errors.push({ code, path, message });
@@ -33,6 +37,19 @@ export function checkRules(r: CaseRecord): { errors: Finding[]; warnings: Findin
       if (t.purpose !== "sales") err("POOL_PURPOSE_NOT_SALES", `time_entries[${i}]`);
     });
     if (r.stage !== "lead") err("POOL_STAGE", "stage");
+  }
+
+  // private terms: a real case names at least one (the shop's name), so its learnings are checked against it
+  if (!id?.pool && r.private_terms.length === 0) {
+    if (r.fictional) warn("PRIVATE_TERMS_EMPTY", "private_terms", "add the words that identify the case (terms --add)");
+    else err("PRIVATE_TERMS_EMPTY", "private_terms", "a real case needs at least one private term (the shop's name)");
+  }
+  // an open case that has not moved for a long time
+  if (!id?.pool && !FINISHED.has(r.stage)) {
+    const today = opts.today ?? new Date().toISOString().slice(0, 10);
+    const lastOn = r.stage_history[r.stage_history.length - 1].on;
+    const days = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${lastOn}T00:00:00Z`)) / 86_400_000;
+    if (days > STALE_OPEN_DAYS) warn("OPEN_CASE_STALE", "stage", `no stage change for ${Math.floor(days)} days`);
   }
 
   // pseudonym: never Issue-like, never the title or a private term
@@ -179,7 +196,7 @@ export function checkRules(r: CaseRecord): { errors: Finding[]; warnings: Findin
 }
 
 /** Parse + rules. Never throws on bad input. */
-export function validateCase(input: unknown): CheckResult {
+export function validateCase(input: unknown, opts: CheckOptions = {}): CheckResult {
   const parsed = CaseRecord.safeParse(input);
   if (!parsed.success) {
     return {
@@ -189,6 +206,6 @@ export function validateCase(input: unknown): CheckResult {
       record: null,
     };
   }
-  const { errors, warnings } = checkRules(parsed.data);
+  const { errors, warnings } = checkRules(parsed.data, opts);
   return { ok: errors.length === 0, errors, warnings, record: parsed.data };
 }

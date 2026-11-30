@@ -234,9 +234,10 @@ export type MergeResult = {
  * Merge a workbook into the canonical case. Returns the new record (revision not bumped: the store does that) or throws
  * WorkbookImportError listing every problem (and the next step). Validation of the result is the caller's (store.ts).
  *
- * Re-importing the same workbook (same token) is incremental: the blank-id rows that this token already added are
- * recognised in order and skipped, the rest are appended. A blank-id row that differs from the row it stands in for
- * (the owner changed an already-imported row in the same file) is a conflict (REIMPORTED_ROW_CHANGED).
+ * Re-importing the same workbook (same token) is incremental: each blank-id row is matched BY CONTENT against the rows
+ * this token already added (each matched at most once, so inserting or sorting rows is fine) and skipped; the rest are
+ * appended. An already-imported row with no match left (changed or deleted in that file) is a conflict
+ * (REIMPORTED_ROWS_MISSING). Every refusal also lists, as NOT_IMPORTED, each sheet row that would have been added.
  */
 export function mergeWorkbook(record: CaseRecord, sheets: SheetOut[], opts: { actor: Actor; acceptEdits?: boolean }): MergeResult {
   const meta = metaOf(sheets);
@@ -253,6 +254,7 @@ export function mergeWorkbook(record: CaseRecord, sheets: SheetOut[], opts: { ac
   const added: MergeResult["added"] = {};
   const edited: MergeResult["edited"] = {};
   let skipped = 0;
+  const candidates: ImportProblem[] = [];
   for (const t of TABLE_NAMES) {
     const sheet = sheets.find((s) => s.name === SHEET_NAMES[t]);
     const maxCell = meta[`max:${t}`];
@@ -264,23 +266,20 @@ export function mergeWorkbook(record: CaseRecord, sheets: SheetOut[], opts: { ac
     const canon = next[t] as Row[];
     // the rows this same workbook already added, in the order they were added
     const already = canon.filter((c) => earlierAdded.has(String(c.id)));
-    let k = 0;
+    const matched = new Set<number>();
     const seen = new Set<string>();
     for (const { n, raw } of sheetRows(sheet, cols, problems)) {
       const row = rowFrom(t, raw);
       const id = row.id === null ? null : String(row.id);
       if (id === null) {
         const actorProblems = applyActor(t, row, opts.actor, false);
-        if (k < already.length) {
-          if (same(row, already[k], (key) => key === "id" || RECORDERS_SET.has(key))) {
-            k += 1;
-            skipped += 1;
-          } else {
-            problems.push({ code: "REIMPORTED_ROW_CHANGED", sheet: sheet.name, row: n, detail: String(already[k].id) });
-            k += 1;
-          }
+        const m = already.findIndex((prev, i) => !matched.has(i) && same(row, prev, (key) => key === "id" || RECORDERS_SET.has(key)));
+        if (m >= 0) {
+          matched.add(m);
+          skipped += 1;
           continue;
         }
+        candidates.push({ code: "NOT_IMPORTED", sheet: sheet.name, row: n });
         for (const code of actorProblems) problems.push({ code, sheet: sheet.name, row: n });
         // a new row equal to a row added since this workbook was made (by the CLI or earlier in this import)
         const dup = canon.find((c) => rowNum(c.id) > maxCell && same(row, c, (key) => key === "id"));
@@ -310,11 +309,12 @@ export function mergeWorkbook(record: CaseRecord, sheets: SheetOut[], opts: { ac
         }
       }
     }
-    if (k < already.length) problems.push({ code: "REIMPORTED_ROWS_MISSING", sheet: sheet.name, row: 0, detail: already.slice(k).map((r) => String(r.id)).join(",") });
+    const unmatched = already.filter((_, i) => !matched.has(i)).map((r) => String(r.id));
+    if (unmatched.length) problems.push({ code: "REIMPORTED_ROWS_MISSING", sheet: sheet.name, row: 0, detail: unmatched.join(",") });
     // only rows that existed when the workbook was made can have been removed from it
     for (const c of record[t] as Row[]) if (rowNum(c.id) <= maxCell && !seen.has(String(c.id))) problems.push({ code: "ROW_REMOVED_IN_WORKBOOK", sheet: sheet.name, row: 0, detail: String(c.id) });
   }
-  if (problems.length) throw new WorkbookImportError(problems);
+  if (problems.length) throw new WorkbookImportError([...problems, ...candidates]);
   return { record: next, added, edited, skipped, warnings, stale, token };
 }
 

@@ -70,7 +70,7 @@
 - `links`（どれも省略可）: `sales_prospect_id`（`sales_prospects.id`）、`sales_outreach_id`（`sales_outreaches.id`）、`private_csv_ref`（12 月の非公開 CSV の行）。
   **今は一方向**（案件台帳 → 営業台帳）。営業台帳の側から案件を指す列は、本番の DB の変更になるので作らない。将来つなぐなら `sales_outreaches` に `case_id text` を足す migration を別に承認してもらう（§10）。
 - 公開に出す名前は `pseudonym`（例 `P2612-a`、`F-bakery-1`）。店名は使わない。Issue や PR の番号に見えるもの（`S380`・`#263`・`PR417`・数字だけ）、案件名と重なるもの、`private_terms` を含むものは拒否（`PSEUDONYM_IDENTIFYING`）。
-- `private_terms`: 店名とその一部・人の名前・地名など、公開の学びに決して出してはいけない語の一覧（案件名とは別に、毎回照合する。§7）。
+- `private_terms`: 店名とその一部・人の名前・地名など、公開の学びに決して出してはいけない語の一覧（案件名とは別に、毎回照合する。§7）。**実案件では 1 語以上が必須**（`new --private-terms` か雛形の案件シート。空なら `PRIVATE_TERMS_EMPTY` で書き込みを拒否）。架空の案件は空なら注意だけ。営業プールは対象外。後から足す・外すのはオーナーだけ（CLI `terms --case ID --add "語;語" --remove "語"`、claude は `TERMS_BY_CLAUDE_ACTOR`）。
 
 ### 4.2 表（全ての行は平らな値だけ: 文字・数・真偽・null）
 
@@ -78,7 +78,7 @@
 
 | 表 | 主な列 | 守ること（`check.ts` のコード） |
 |---|---|---|
-| 案件 | `case_id`・`title`（非公開）・`pseudonym`・`private_terms`・`trade`・`stage`・`stage_history`（追記）・`opened_on`・`links`（営業台帳の ID・非公開 CSV の行・作成元の雛形の SHA-256）・`tax_treatment`（unknown / taxable / exempt、オーナーが決める）・`imports`（取り込みごとの印・足した行ID・オーナーが直した行と直す前の記録者） | 今の段階 = 履歴の最後（`STAGE_HISTORY_MISMATCH`）、日付の順（`STAGE_HISTORY_ORDER`）、戻りは注意（`STAGE_WENT_BACK`）、契約・入金・完了の段階を claude が記録しない（`STAGE_DECIDED_BY_CLAUDE`） |
+| 案件 | `case_id`・`title`（非公開）・`pseudonym`・`private_terms`・`trade`・`stage`・`stage_history`（追記）・`opened_on`・`links`（営業台帳の ID・非公開 CSV の行・作成元の雛形の SHA-256）・`tax_treatment`（unknown / taxable / exempt、オーナーが決める）・`imports`（取り込みごとの印・足した行ID・オーナーが直した行と直す前の記録者） | 今の段階 = 履歴の最後（`STAGE_HISTORY_MISMATCH`）、日付の順（`STAGE_HISTORY_ORDER`）、戻りは注意（`STAGE_WENT_BACK`）、契約・入金・完了・失注・取り消しの段階を claude が記録しない（`STAGE_DECIDED_BY_CLAUDE`）、動いている案件が 60 日を超えて段階の変化なしなら注意（`OPEN_CASE_STALE`） |
 | ヒアリング・仕様 | `topic`・`statement`・**`status`（confirmed 確定 / producer_proposal 制作側の提案 / unconfirmed 未確定）**・`source`（customer_words / owner_note / claude_draft）・`decided_by`（customer / owner）・`decided_on`・`evidence_ref`・`recorded_by`・`superseded_by` | 確定には決めた人と日付（`CONFIRMED_WITHOUT_DECIDER`）。AI の下書きは確定にできない（`AI_DRAFT_CONFIRMED`）。決めた人に claude は入らない（スキーマ）。予算・契約条件・お客様の希望を AI が下書きしない（`AI_PROPOSES_RESERVED_TOPIC`）。確定の行を Claude が記録することはない（`CONFIRMED_BY_CLAUDE`。Claude はお客様の言葉を根拠つきの「未確定」として書き、オーナーが確定の行を足す）。未確定の行に決めた人を書かない（`DECIDER_ON_OPEN_ITEM`）。行は直さず、新しい行で置き換える |
 | 素材 | `kind`・`status`（requested / received / verified / rejected）と各日付・`verified_by`（owner だけ）・`rights_holder`・`usage_consent`・`people_in_material`・`person_consent`・`consent_ref`・`file_ref`・`sha256` | 確認済みは、オーナーの確認・権利者が分かっている・使用の同意・人が写っていれば本人の同意、が全部そろったときだけ（`VERIFIED_WITHOUT_OWNER`・`MATERIAL_RIGHTS_INCOMPLETE`） |
 | 仕様変更と承認 | `requested_by`（customer / owner / producer）・`summary`・`scope`（in_scope / out_of_scope / unknown）・`counts_as_revision`・`status`（proposed / approved / rejected / withdrawn / done）・`approved_by`（customer / owner）・`approved_on`・`estimate_minutes` | 承認・完了には承認した人と日付（`APPROVED_WITHOUT_APPROVER`）、承認の行を Claude は記録しない（`APPROVAL_BY_CLAUDE`）。契約の範囲内かと修正回数に数えるかはオーナーの判断で、決まるまで unknown / null。Claude の行でこれを埋めるには根拠が要る（`CONTRACT_JUDGEMENT_WITHOUT_EVIDENCE`） |
@@ -107,7 +107,7 @@
 
 - 記録を書き換える全てのコマンド（new・pool・add・stage・from-xlsx・import-new）は実行者を名乗る: `--by owner|claude`、または環境変数 `SR_LEDGER_ACTOR`。**既定は無い**（無ければ使い方の誤り）。両方あって食い違えば拒否。
 - 記録した人の列（`recorded_by`・`entered_by`・入金の `confirmed_by`）は実行者から付く。CLI の key=value で書けば拒否（`RECORDER_FIELD_IS_SET_BY_ACTOR`）、ブックで別の人を書いた行は拒否（`RECORDER_OVERRIDE`）、空なら実行者が入る。
-- 実行者が claude のときに拒否するもの: 確定のヒアリング（`CONFIRMED_BY_CLAUDE_ACTOR`）、仕様変更の承認（`APPROVAL_BY_CLAUDE_ACTOR`）、書類の金額（`AMOUNT_BY_CLAUDE_ACTOR`）、入金（`PAYMENT_BY_CLAUDE_ACTOR`）、素材の確認（`VERIFIED_BY_CLAUDE_ACTOR`）、`--accept-edits`（`ACCEPT_EDITS_BY_CLAUDE_ACTOR`）、段階を contracted / paid / closed に進めること（`STAGE_BY_CLAUDE_ACTOR`）、契約の判断を根拠なしに埋めること。
+- 実行者が claude のときに拒否するもの: 確定のヒアリング（`CONFIRMED_BY_CLAUDE_ACTOR`）、仕様変更の承認（`APPROVAL_BY_CLAUDE_ACTOR`）、書類の金額（`AMOUNT_BY_CLAUDE_ACTOR`）、入金（`PAYMENT_BY_CLAUDE_ACTOR`）、素材の確認（`VERIFIED_BY_CLAUDE_ACTOR`）、`--accept-edits`（`ACCEPT_EDITS_BY_CLAUDE_ACTOR`）、段階を contracted / paid / closed / lost / cancelled にすること（`STAGE_BY_CLAUDE_ACTOR`）、`private_terms` の変更（`TERMS_BY_CLAUDE_ACTOR`）、契約の判断を根拠なしに埋めること。
 - オーナーが `--accept-edits` で既存の行を直すと、その行の記録者はオーナーになり、直す前の記録者は `imports[].edited[].recorder_was` に残る。Claude が書いた行の `files/`・`mail/`・`docs/`・`notes/` の根拠は、`cases/<id>/` の下に実在しなければならない（`EVIDENCE_FILE_MISSING`）。
 - **限界**: これは正直な間違いを止める見張りで、不正を止める仕組みではない。CLI を動かせる者は誰でも `--by owner` と名乗れるし、JSON を直接書き換えることもできる。守っているのは「AI のセッションが、人が決めることをうっかり埋める」ことだけ。**オーナーが Claude のセッションに `SR_LEDGER_ACTOR=claude` を設定するまでは、この見張りは Claude が毎回 `--by claude` を付けることに頼っている**。設定するかどうか・どこに設定するかはオーナーが決める（この作業では設定していない）。
 
@@ -126,8 +126,8 @@
   - 知らない行ID・ブックを作った後の行ID（`UNKNOWN_ROW_ID`）、別の案件のブック（`WORKBOOK_CASE_MISMATCH`）、知らない列（`UNKNOWN_COLUMN`）、1904 年基準の日付のブック（`XLSX_DATE1904_UNSUPPORTED`）、20 MB を超えるファイルも拒否。
   - 全部の問題をまとめて返し、**1 つでもあれば何も書かない**。変更が無ければ何も書かない。通れば JSON を検査して書き、印を `imports` に残し、ブックを作り直す。`--dry-run` で書かずに確かめられる。
   - **取り込みの前に Excel でブックを閉じる**（開いたままだと、取り込みで作り直された `case.xlsx` を Excel の保存が上書きすることがある）。
-  - 同じブックを取り込み直してもよい: 取り込みごとに足した行IDを `imports[].added` に残し、同じ印のブックの行IDが空の行のうち、前に足した行と（順に）同じものは飛ばし、残りだけを足す。だから「取り込む → 同じブックに行を足す → また取り込む」で、新しい行は一度だけ入る。
-  - 拒否するのは本当に食い違うときだけ: 前に取り込んだ行を同じブックで書き換えた（`REIMPORTED_ROW_CHANGED`）、前に取り込んだ行を消した（`REIMPORTED_ROWS_MISSING`）など。拒否のメッセージは、取り込まなかった行（シート・行番号・行ID）と次の手順（Excel を閉じる → `to-xlsx` → 新しい `case.xlsx` に、挙げられた行を貼り付けて取り込み直す）を示す。
+  - 同じブックを取り込み直してもよい: 取り込みごとに足した行IDを `imports[].added` に残し、同じ印のブックの行IDが空の行は、前に足した行と**内容で**照らし合わせる（1 行は 1 回だけ対応させる。並び順は問わないので、上に行を挿入しても並べ替えても構わない）。対応した行は飛ばし、残りだけを足す。だから「取り込む → 同じブックに行を足す → また取り込む」で、新しい行は一度だけ入る。
+  - 拒否するのは本当に食い違うときだけ: 前に取り込んだ行に対応する行がブックに無い（書き換えた・消した、`REIMPORTED_ROWS_MISSING`）など。拒否のメッセージは、取り込まなかったシートの行番号（`NOT_IMPORTED@シート:行`）と次の手順（Excel を閉じる → `to-xlsx` → 新しい `case.xlsx` に、挙げられた行を貼り付けて取り込み直す）を示す。
   - ブックを作った後に足された行と同じ内容の新しい行には注意を出す（`POSSIBLE_DUPLICATE_ROW`、取り込みは止めない）。
   - JSON の保存の後にブックの作り直しだけが失敗したら、「保存済み・ブックは作り直していない」と出して終了コード 3（拒否ではない）。`to-xlsx` をもう一度実行する。
 - 案件・集計のシートは取り込まない（案件の見出しの変更は CLI。集計は毎回作り直す）。
@@ -147,7 +147,9 @@
 | その他 | 使った修正回数（承認・完了で修正に数えるもの）、ヒアリングの確定 / 提案 / 未確定 の数（置き換えられた行は除く）、素材の状態と権利の未確認の数 |
 | 全案件 | 足せる数だけ足し、時間あたりは合計から計算し直す（平均しない）。案件分の時間あたりは入金のある案件だけ。**研究開発込みの時間あたり** = （Σ 入金 − Σ 入金に含まれる消費税 − Σ **全ての**費用）÷ Σ **全ての**オーナーの時間。対象は**終わった案件**（paid・closed・lost・cancelled。失注・取り消し・未入金のまま閉じた案件の費用と時間を含む）と**全ての営業プール**。まだ動いている案件は、お金も時間も途中なので入れず、その数を `open_cases_excluded` で出す（`all_in.basis = finished_cases_and_pools`）。終わった案件が無ければ null |
 
-注意（warnings）: `HOURS_INCLUDE_ESTIMATES`・`COST_INCLUDES_ESTIMATES`・`TAX_TREATMENT_UNKNOWN`・`COSTS_TAX_INCLUDED_NO_INPUT_CREDIT`・`REVENUE_NOT_RECEIVED`・`AI_POOL_UNKNOWN`。数字には必ず根拠の種類が付く。
+検査の注意（validate）: `OPEN_CASE_STALE`（動いている案件で 60 日を超えて段階の変化なし）・`PRIVATE_TERMS_EMPTY`（架空の案件）ほか。
+
+集計の注意（warnings）: `HOURS_INCLUDE_ESTIMATES`・`COST_INCLUDES_ESTIMATES`・`TAX_TREATMENT_UNKNOWN`・`COSTS_TAX_INCLUDED_NO_INPUT_CREDIT`・`REVENUE_NOT_RECEIVED`・`AI_POOL_UNKNOWN`。数字には必ず根拠の種類が付く。
 
 ## 7. 匿名化した学び（`learnings.ts`）
 
