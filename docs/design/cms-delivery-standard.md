@@ -98,5 +98,6 @@
   3. Additions の Second Root 用の利用者（作っていれば Delete）。
   4. Search Console の Second Root（委任の所有者・ユーザー）と、Second Root の確認用トークン（[`seo-standard.md`](seo-standard.md) §7.4）。
   5. Google ビジネスプロフィールの Second Root の権限（付けていれば）。
+  5a. LINE 公式アカウントの権限管理のメンバー（Second Root、付けていれば。[`line-official-account-standard.md`](line-official-account-standard.md) §6）。
   6. 手元の写し（書き出した納品用 repo の作業用の写し、ZIP、メモ）。秘密は最初から持たない。
 - `ADMIN_SECRET` を Second Root が預かるかは決める必要がある。持たないほうが安全、持たないと復旧の手伝いができない（評価書 §2.3）。標準は**持たない**。
