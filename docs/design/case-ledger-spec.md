@@ -128,8 +128,9 @@
    - **確認の前に検査する**: 書き込みが検査（`validateCase` と根拠のファイル）で拒否されるものなら、確認を聞く前に拒否する。打ち直した後で拒否されることはない（ロックと版の衝突だけは、確認の後に起こりうる）。
    - **最初の `private_terms`**（`new --private-terms` と雛形の案件シート）は打ち直しの対象にしない。語を足すことは公開の学びを厳しくするだけで、後から外す（緩める）のは `terms` で、オーナーだけ・打ち直しあり。Claude が案件を作るときに入れてもよい。
    - Claude の Bash には端末が無い。だから Claude は、環境変数を外しても（1 をすり抜けても）、端末を偽らない限りオーナーとして書けない。
-4. **ライブラリでも確認は省けない**: store の書き込み（`createCase`・`ensurePool`・`addRow`・`setStage`・`setPrivateTerms`・`importCaseWorkbook`・`importNewCase`）は、実行者が owner なら確認の関数（`ownerGate`）が必須（型は `{ actor: "claude" } | { actor: "owner"; ownerGate }`、渡されなければ実行時にも `OWNER_GATE_REQUIRED` で拒否）。CLI は端末の確認（`makeOwnerGate`）を渡す。テストは「信頼した確認」（何も聞かずに通す関数）を明示して渡す。低い層の `saveCase` は対象外（上の関数だけが使う）。
+4. **ライブラリでも確認は省けない**: store の書き込み（`createCase`・`ensurePool`・`addRow`・`setStage`・`setPrivateTerms`・`importCaseWorkbook`・`importNewCase`）は、実行者が owner なら確認の関数（`ownerGate`）が必須（型: 引数がまとまったものは `{ actor: "claude" } | { actor: "owner"; ownerGate }`、実行者を別の引数で渡す `setStage`・`setPrivateTerms` は多重定義で、実行者が "claude" のときだけ `ownerGate` を省ける。渡されなければ実行時にも `OWNER_GATE_REQUIRED` で拒否）。CLI は端末の確認（`makeOwnerGate`）を渡す。テストは「信頼した確認」（何も聞かずに通す関数）を明示して渡す。低い層の `saveCase` は対象外（上の関数だけが使う）。
 5. claude の書き込みで人の決めることを拒否する見張り（§4.4）はそのまま。書類のお客様の承認（accepted / signed / paid、下書きより先の契約）も claude では拒否する（`CUSTOMER_APPROVAL_BY_CLAUDE_ACTOR`、検査でも `CUSTOMER_APPROVAL_BY_CLAUDE`）。
+   - 検査の `CUSTOMER_APPROVAL_BY_CLAUDE` は、保存のたびに**記録の全体**を見る（足した行だけではない）。この規則より前に Claude が承認の状態の書類を書いていた案件は、その行を直すまで**誰の書き込みも保存できない**（読み・集計・`to-xlsx` はできる）。直し方: オーナーが Excel でその行の状態を直し（または金額などと合わせて正しく打ち直し）、自分の端末で `--accept-edits` を付けて取り込む。直した行の記録者はオーナーになる（§4.4）。
 
 **これは認証ではない（正直な限界）**: 1 も 2 も、わざとすり抜けるプロセスは偽れる。環境変数は外せるし、`script` などで疑似端末を作れば確認に答えられる。JSON を直接書き換えることもできる。上げているのは「うっかり」と「手軽な取り違え」の壁で、**本当の守りは引き続きオーナーが見ること**（取り込みの結果・`aggregate`・`imports[]` の記録）。
 

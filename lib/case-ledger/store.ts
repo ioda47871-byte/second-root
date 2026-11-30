@@ -351,6 +351,12 @@ export function addRow(rootIn: string, id: string, table: TableName, values: Rec
   return { ...out, rowId: String(row.id) };
 }
 
+/**
+ * Overloads (spec §4.5 item 4): actor "claude" needs no gate; actor "owner" — or an actor only known at run time —
+ * must pass `ownerGate`, as with ActorOpts. Without one an owner write is refused at run time too (OWNER_GATE_REQUIRED).
+ */
+export function setStage(rootIn: string, id: string, stage: Stage, on: string, actor: "claude", note: string | null, opts?: { now?: string; ownerGate?: OwnerGate }): ReturnType<typeof saveCase>;
+export function setStage(rootIn: string, id: string, stage: Stage, on: string, actor: Actor, note: string | null, opts: { now?: string; ownerGate: OwnerGate }): ReturnType<typeof saveCase>;
 export function setStage(rootIn: string, id: string, stage: Stage, on: string, actor: Actor, note: string | null, opts: { now?: string; ownerGate?: OwnerGate } = {}) {
   const root = assertRootAllowed(rootIn);
   const decisive = (CLAUDE_FORBIDDEN_STAGES as readonly string[]).includes(stage);
@@ -363,6 +369,8 @@ export function setStage(rootIn: string, id: string, stage: Stage, on: string, a
 }
 
 /** Owner only: add / remove private terms (the words that must never appear in a public learning). */
+export function setPrivateTerms(rootIn: string, id: string, change: { add?: string[]; remove?: string[] }, actor: "claude", opts?: { now?: string; ownerGate?: OwnerGate }): ReturnType<typeof saveCase>;
+export function setPrivateTerms(rootIn: string, id: string, change: { add?: string[]; remove?: string[] }, actor: Actor, opts: { now?: string; ownerGate: OwnerGate }): ReturnType<typeof saveCase>;
 export function setPrivateTerms(rootIn: string, id: string, change: { add?: string[]; remove?: string[] }, actor: Actor, opts: { now?: string; ownerGate?: OwnerGate } = {}) {
   const root = assertRootAllowed(rootIn);
   if (actor !== "owner") throw new LedgerError("TERMS_BY_CLAUDE_ACTOR");

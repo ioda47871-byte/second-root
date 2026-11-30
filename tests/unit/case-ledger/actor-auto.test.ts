@@ -264,6 +264,24 @@ describe("H1: a claude actor never records a customer's approval on a document",
     s.rows.push(keys.map((k) => v[k] ?? null));
     expect(() => mergeWorkbook(rec, sheets, { actor: "claude" })).toThrow(/CUSTOMER_APPROVAL_BY_CLAUDE_ACTOR/);
   });
+  it("a case holding an older Claude-written approval cannot be saved until the owner fixes that row (--accept-edits)", () => {
+    const root = tmpRoot();
+    const rec = fictional(root).record;
+    const legacy = { ...rec, documents: [{ id: "D-0001", kind: "invoice", status: "paid", label: null, amount_jpy_tax_included: null, entered_by: "claude", issued_on: "2026-12-05", due_on: null, related_doc_id: null, doc_ref: null, note: null }] };
+    writeFileSync(join(root, "cases", ID, "case.json"), JSON.stringify(legacy, null, 2));
+    const time = { date: "2026-12-02", minutes: 30, kind: "owner_bound", purpose: "sales", stage: "S7", actor: "owner", basis: "estimated" };
+    expect(() => addRow(root, ID, "time_entries", time, { actor: "claude" })).toThrow(/CUSTOMER_APPROVAL_BY_CLAUDE/);
+    // reading still works; the owner corrects the row in the workbook and imports it with --accept-edits
+    const loaded = loadCase(root, ID);
+    const sheets: SheetOut[] = readXlsx(writeXlsx(caseToSheets(loaded, summarizeCase(loaded))));
+    const d = sheets.find((x) => x.name === "書類")!;
+    d.rows[1][d.rows[0].findIndex((h) => String(h).endsWith("[status]"))] = "sent";
+    const file = join(root, "fixed.xlsx");
+    writeFileSync(file, writeXlsx(sheets.map((x) => ({ name: x.name, rows: x.rows, hidden: x.hidden }))));
+    const r = importCaseWorkbook(root, ID, file, { actor: "owner", acceptEdits: true, ownerGate: trusted });
+    expect(r.record.documents[0]).toMatchObject({ status: "sent", entered_by: "owner" });
+    expect(addRow(root, ID, "time_entries", time, { actor: "claude" }).rowId).toBe("T-0001");
+  });
   it("ownerOnlyActions: status paid is a customer approval", () => {
     expect(ownerOnlyActions("documents", { id: "D-0001", kind: "invoice", status: "paid", amount_jpy_tax_included: null })[0].reasons).toEqual(["customer_approval"]);
   });
@@ -279,8 +297,8 @@ describe("M2 / L2: the library refuses an owner write without a gate, and checks
     createCase(root, { ...input, actor: "claude" });
     const time = { date: "2026-12-02", minutes: 30, kind: "owner_bound", purpose: "sales", stage: "S7", actor: "owner", basis: "estimated" };
     expect(() => addRow(root, ID, "time_entries", time, loose({ actor: "owner" }))).toThrow("OWNER_GATE_REQUIRED");
-    expect(() => setStage(root, ID, "meeting", "2026-12-03", "owner", null)).toThrow("OWNER_GATE_REQUIRED");
-    expect(() => setPrivateTerms(root, ID, { add: ["架空町"] }, "owner")).toThrow("OWNER_GATE_REQUIRED");
+    expect(() => setStage(root, ID, "meeting", "2026-12-03", "owner", null, loose({}))).toThrow("OWNER_GATE_REQUIRED");
+    expect(() => setPrivateTerms(root, ID, { add: ["架空町"] }, "owner", loose({}))).toThrow("OWNER_GATE_REQUIRED");
     expect(() => ensurePool(root, "2026-12", loose({ fictional: true, actor: "owner" }))).toThrow("OWNER_GATE_REQUIRED");
     expect(loadCase(root, ID).revision).toBe(1);
     expect(addRow(root, ID, "time_entries", time, { actor: "claude" }).rowId).toBe("T-0001");

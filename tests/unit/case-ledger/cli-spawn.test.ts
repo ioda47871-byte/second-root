@@ -32,6 +32,8 @@ function cli(root: string, args: string[], session: boolean, extra: Record<strin
   if (session) env.CLAUDECODE = "1";
   Object.assign(env, extra);
   const r = spawnSync(TSX, [CLI, ...args, "--root", root], { env, input: "", encoding: "utf8", stdio: "pipe", timeout: 60_000 });
+  if (r.error) throw new Error(`cli ${args[0]} did not run: ${r.error.message}`);
+  if (r.status === null) throw new Error(`cli ${args[0]} was killed (${r.signal ?? "no signal"}); timeout 60 s`);
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 const newCase = ["new", "--fictional", "--title", "架空自動車工房 CLI試験", "--pseudonym", "F-auto-cli", "--trade", "auto", "--opened", "2026-12-01"];
