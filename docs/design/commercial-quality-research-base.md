@@ -363,7 +363,7 @@ Issue #403 の本文の計画（2026-11-28）と、実際に行った D1〜D6 �
 
 - `lib/design-agent/commercial-research/schema.ts`（zod だけ）: `sr_design_experiment_v1`・`sr_design_reference_site_v1`・条件の語彙。`Sha` は `research-log/schema.ts` から読み込む。`QUOTE_KINDS` は、選定台帳（DEV-113）のモジュールを読み込めるのがその CLI だけ（その隔離テスト）なので写しを置き、単体テストで台帳の値と一致することを固定した（違えばテストが落ちる）。系列と原理の候補の形は未実装。
 - 実装で足したもの: オーナーの評価が要約だけ（`words_verbatim` が空、`interpretation` が必須）のときは C0（`OWNER_WORDS_NOT_VERBATIM`）。実案件の記録は①の判断まで `REAL_CASE_NOT_CONFIRMED` で拒否。
-- `lib/design-agent/commercial-research/check.ts`（純粋）: 形の検査に加え、§5.2 の段階の上限の計算（`gradeCap(record) → { grade, reasons[] }`）、`AI_AS_OWNER`・`DIFF_EXCEEDS_DECLARED`・`UNINTENDED_CHANGE` の拒否、失敗の符号が principles-v1 の `failure_codes` にあるか（無ければ `new:` の接頭辞）、`boundaries` が常に true、店名・電話・住所らしい値が公開の記録に無いこと（実案件の記録の `subject.kind` のとき、既存の Identity Lock・facts の検査を流用できる範囲で）。
+- `lib/design-agent/commercial-research/check.ts`（純粋、eff66f15 で実装した範囲）: 形の検査、§5.2 の段階の上限の計算（`gradeCap(record) → { grade, reasons[] }`。`DIFF_EXCEEDS_DECLARED`・`UNINTENDED_CHANGE` は**上限の理由**として段階を下げる）、`AI_AS_OWNER` の拒否、失敗の符号が principles-v1 の `failure_codes` にあるか（無ければ `new:` の接頭辞）、`boundaries` が常に true、`DUPLICATE_ID`・`REPLICATION_UNKNOWN`、`OWNER_WORDS_NOT_VERBATIM`（C0 に抑える）、実案件の記録は `REAL_CASE_NOT_CONFIRMED` でそもそも拒否。**未実装**: 店名・電話・住所らしい値の検査（実案件を拒否しているため今は不要。実案件を受け入れるときに Identity Lock・facts の検査を流用して足す）、使った ID の意味が変わったときの拒否。
 - テスト（架空のデータだけ）: 段階の上限の各規則（画像の差だけでは上がらない、評価なしは C0、差分未確認は C1、意図しない変化は C2、など）、AI の評価でオーナーの欄を埋めると拒否、使った ID の意味を変えると拒否（既存の記録との照合）。
 - 架空の店の記録 1 件（例 `CQF01-01`、そらいろでのロゴの大きさの対照）を見本として入れる。
 
@@ -421,7 +421,7 @@ Issue #403（本研究）・#380（実案件）・#336（成功例の原本の�
 | 共通の部品 | 中身 | 今の置き場 |
 |---|---|---|
 | 研究 ID | `<接頭辞><系列>-<番号>`、一度使った ID の意味を変えない。接頭辞は研究の種類ごと（例 `CQ` デザイン、`IS` 情報設計、`AF` 集客と導線、`OP` 業務） | 本書 §3.2（`RESEARCH_ID_RE` は `CQ` 専用。ほかは各形で定義） |
-| 出自と SHA | `originals[]`（`label`・`sha256`・`location`・`provenance`・`verification`）、非公開の置き場と索引の型（§2.1） | `commercial-research/schema.ts` の `Original` |
+| 出自と SHA | `originals[]`（`label`・`sha256`・`location`・`provenance`・`verification`）、非公開の置き場と索引の型（§2.1） | `commercial-research/schema.ts` の `Original`（今は export していない `const`。2 つ目の形を作るときに export するか共通の部品へ移す） |
 | オーナーと AI の評価の分離 | オーナーの言葉そのまま＋発言の種類（DEV-113 の `QUOTE_KINDS`）＋出典、`decided_by: owner`・`recorded_by: claude`、要約だけなら最高でも C0、AI の評価は `advisory_only` の別の欄 | `commercial-research/schema.ts` の `OwnerEvaluation` と `check.ts` の `AI_AS_OWNER` |
 | 公開と非公開の分け方 | 公開の記録は文章・数値・SHA だけ。第三者の素材、実店舗の事実・数値、顧客の非公開情報は非公開の置き場（§2） | 本書 §2 |
 | 因果の段階（使える場合だけ） | C0〜C4 の考え方（比較・差分の確認・単一の変更・オーナーの評価・再現）。**結果の測り方が形ごとに違うので、上限の規則は各形で定義する**。観察だけの研究は「段階なし」（`causal: null`）でもよい | 本書 §5 |
