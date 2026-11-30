@@ -11,27 +11,30 @@ const PATTERNS: Array<[string, RegExp]> = [
   ["URL", /https?:\/\/|www\.|\.(jp|com|net|org|co)\b/i],
   ["EMAIL", /[^\s@]+@[^\s@]+\.[^\s@]+/],
   ["PHONE", /(\+81|0)\d{1,4}[-\s(]?\d{1,4}[-\s)]?\d{3,4}/],
-  ["YEN_AMOUNT", /(\d[\d,]*\s*円|¥\s*\d|\d+\s*万円)/],
+  ["YEN_AMOUNT", /(\d[\d,]*\s*円|[¥]\s*\d|\d+\s*万円)/],
   ["INSTAGRAM_HANDLE", /@[A-Za-z0-9._]{2,30}/],
-  ["REAL_CASE_ID", /\bCASE-\d{6}-\d{3}\b/],
+  ["REAL_CASE_ID", /\bCASE-(POOL-)?\d{6}(-\d{3})?\b/],
   ["POSTAL_OR_ADDRESS", /〒|\d{3}-\d{4}|[都道府県].{0,6}[市区町村]/],
 ];
 
-/** Fragments of the private title that must not appear (each 2+ character run between spaces / punctuation). */
-function titleFragments(title: string): string[] {
-  const parts = title.split(/[\s　・,，、。()（）「」『』\-–—/]+/).filter((p) => p.length >= 2);
-  return [title.trim(), ...parts];
+/** NFKC (full-width → half-width), lower case, no spaces: "Ｂａｋｅｒｙ 山田" and "bakery山田" match. */
+export function normalizeForMatch(s: string): string {
+  return s.normalize("NFKC").toLowerCase().replace(/[\s　]+/g, "");
 }
 
-export function leaksIn(text: string, record: Pick<CaseRecord, "title">): LeakFinding[] {
+/** The title, its parts (split at spaces / punctuation) and every private term, normalised; 2+ characters only. */
+function identifyingTerms(record: Pick<CaseRecord, "title" | "private_terms">): string[] {
+  const parts = record.title.split(/[\s　・,，、。()（）「」『』\-–—/]+/);
+  const all = [record.title, ...parts, ...record.private_terms, ...record.private_terms.flatMap((t) => t.split(/[\s　・,，、。()（）「」『』\-–—/]+/))];
+  return [...new Set(all.map(normalizeForMatch).filter((t) => t.length >= 2))];
+}
+
+export function leaksIn(text: string, record: Pick<CaseRecord, "title" | "private_terms">): LeakFinding[] {
   const out: LeakFinding[] = [];
-  for (const [code, re] of PATTERNS) if (re.test(text)) out.push({ code, detail: code });
-  for (const frag of titleFragments(record.title)) {
-    if (frag && text.includes(frag)) {
-      out.push({ code: "CASE_TITLE", detail: "the private case title (or part of it) appears" });
-      break;
-    }
-  }
+  const nfkc = text.normalize("NFKC");
+  for (const [code, re] of PATTERNS) if (re.test(nfkc)) out.push({ code, detail: code });
+  const hay = normalizeForMatch(text);
+  if (identifyingTerms(record).some((t) => hay.includes(t))) out.push({ code: "PRIVATE_TERM", detail: "the title, a part of it or a private term appears" });
   return out;
 }
 

@@ -16,9 +16,19 @@ export const CASE_SCHEMA = "sr_case_ledger_v1";
 /**
  * Case id: CASE-YYYYMM-NNN (real, private store only) or CASEF-YYYYMM-NNN (fictional: tests and the public repo).
  * YYYYMM is the month the case was opened; NNN is a per-month sequence (store.ts nextCaseId).
+ * CASE-POOL-YYYYMM / CASEF-POOL-YYYYMM is the month's SALES POOL: the sales time (and sales expenses) spent on leads
+ * that never became a case of their own, so the all-in rate (aggregate.ts summarizeAll) does not forget them.
  */
-export const CASE_ID_RE = /^CASE(F?)-(20\d{2})(0[1-9]|1[0-2])-(\d{3})$/;
+export const CASE_ID_RE = /^CASE(F?)-(?:POOL-(20\d{2})(0[1-9]|1[0-2])|(20\d{2})(0[1-9]|1[0-2])-(\d{3}))$/;
 export const CaseId = z.string().regex(CASE_ID_RE);
+export function parseCaseId(id: string): { fictional: boolean; pool: boolean; ym: string } | null {
+  const m = CASE_ID_RE.exec(id);
+  if (!m) return null;
+  const pool = m[2] !== undefined;
+  return { fictional: m[1] === "F", pool, ym: pool ? `${m[2]}${m[3]}` : `${m[4]}${m[5]}` };
+}
+/** Tables a sales pool may hold (no customer, so no hearing, materials, changes, documents or payments). */
+export const POOL_TABLES = ["time_entries", "expenses", "improvement_notes"] as const;
 
 /** The existing sales ledger's ids (supabase/migrations/20260927000000: sales_prospects.id, sales_outreaches.id). */
 const Uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
@@ -255,8 +265,16 @@ export const CaseRecord = z.strictObject({
   fictional: z.boolean(),
   /** The private working name (may be the shop's name: private store only). */
   title: Text(120),
-  /** A neutral label usable in public learnings (e.g. S380, F-bakery-1). Never the shop's name. */
+  /**
+   * A neutral label usable in public learnings (e.g. P2612-a, F-bakery-1). Never the shop's name, never an Issue-like
+   * number (S380, #263: check.ts PSEUDONYM_IDENTIFYING).
+   */
   pseudonym: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/),
+  /**
+   * Words that identify the case and must never appear in a public learning, whatever the title says: the shop's
+   * name and its parts, people's names, the area (learnings.ts). Private store only.
+   */
+  private_terms: z.array(Text(80)).max(50),
   trade: z.enum(TRADES),
   stage: z.enum(STAGES),
   stage_history: z.array(StageChange).min(1).max(200),
@@ -269,8 +287,13 @@ export const CaseRecord = z.strictObject({
     sales_prospect_id: Uuid.nullable(),
     sales_outreach_id: Uuid.nullable(),
     private_csv_ref: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/).nullable(),
+    /** SHA-256 of the filled-in template this case was created from (import-new refuses the same file twice). */
+    source_sha256: Sha256.nullable(),
   }),
-  /** The owner's tax position for profit (unknown → profit is computed on tax-included revenue, with a warning). */
+  /**
+   * The owner's tax position, used only to take the output tax out of revenue for the profit figure (aggregate.ts).
+   * unknown → profit uses tax-included revenue, with a warning. Never a statement of tax payable.
+   */
   tax_treatment: z.enum(["unknown", "taxable", "exempt"]),
   hearing: z.array(HearingItem).max(500),
   materials: z.array(Material).max(1000),
@@ -280,6 +303,10 @@ export const CaseRecord = z.strictObject({
   documents: z.array(DocumentRow).max(200),
   payments: z.array(Payment).max(200),
   improvement_notes: z.array(ImprovementNote).max(500),
+  /** Workbooks already imported (their _meta token): the same workbook is never imported twice (WORKBOOK_ALREADY_IMPORTED). */
+  imports: z
+    .array(z.strictObject({ token: z.string().regex(/^[0-9a-f]{32}$/), imported_at: IsoTime, by: z.enum(RECORDERS) }))
+    .max(2000),
   /** Incremented on every write by the store; the generated workbook remembers it (STALE_WORKBOOK). */
   revision: z.number().int().min(1),
   updated_at: IsoTime,

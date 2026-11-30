@@ -5,12 +5,14 @@
  * Definitions (kept deliberately simple; the spec explains each):
  *   revenue  = payments actually received (measured). The contract amount is shown separately as `contracted`.
  *   cost     = expenses paid by Second Root (customer-paid items are not our cost).
- *   profit   = revenue (ex-tax when tax_treatment is taxable: −floor(revenue×10/110)) − cost. Before fixed costs.
+ *   profit   = revenue − cost, before fixed costs. When tax_treatment is taxable, the output tax contained in the
+ *              revenue (floor(revenue×10/110)) is taken out; costs stay tax-included and no input-tax credit is applied
+ *              (a warning says so). This is NOT the tax payable: that is the owner's / accountant's calculation.
  *   hourly   = profit / owner-bound hours. `case_only` = sales + case_production hours; `all_in` adds first-time R&D
  *              and reusable-asset hours. AI hours and customer wait are never in the divisor (not owner labour), but
  *              AI time is reported with its capacity pools (usage limits are a real, non-cash cost).
  */
-import { TIME_KINDS, TIME_PURPOSES, type CaseRecord } from "./schema";
+import { parseCaseId, TIME_KINDS, TIME_PURPOSES, type CaseRecord } from "./schema";
 
 type Kind = (typeof TIME_KINDS)[number];
 type Purpose = (typeof TIME_PURPOSES)[number];
@@ -31,12 +33,13 @@ export type CaseSummary = {
   minutes: Record<Kind, Record<Purpose, number>>;
   minutes_by_stage: Record<string, number>;
   time_basis: { measured_minutes: number; estimated_minutes: number; basis: Basis };
+  owner_time_basis: { measured_minutes: number; estimated_minutes: number; basis: Basis };
   owner_hours: { sales: number; case_production: number; first_time_rnd: number; reusable_asset: number; case_only: number; all_in: number };
   ai: { hours: number; runs: number; by_pool: Record<string, { minutes: number; runs: number }>; cash_cost_jpy: 0 };
   customer_wait_hours: number;
   cost_jpy: { total: number; measured: number; estimated: number; basis: Basis; customer_paid: number };
   revenue_jpy: { contracted: number | null; invoiced: number; received: number; known: boolean };
-  tax: { treatment: string; consumption_tax_estimate_jpy: number | null };
+  tax: { treatment: string; output_tax_in_revenue_jpy: number | null };
   profit_jpy: number | null;
   hourly_jpy: { case_only: number | null; all_in: number | null };
   revisions_used: number;
@@ -51,6 +54,8 @@ export function summarizeCase(r: CaseRecord): CaseSummary {
   const byPool: CaseSummary["ai"]["by_pool"] = {};
   let measuredMin = 0;
   let estimatedMin = 0;
+  let ownerM = 0;
+  let ownerE = 0;
   let aiRuns = 0;
   for (const t of r.time_entries) {
     minutes[t.kind][t.purpose] += t.minutes;
@@ -58,6 +63,10 @@ export function summarizeCase(r: CaseRecord): CaseSummary {
     if (t.kind !== "customer_wait") {
       if (t.basis === "measured") measuredMin += t.minutes;
       else estimatedMin += t.minutes;
+    }
+    if (t.kind === "owner_bound") {
+      if (t.basis === "measured") ownerM += t.minutes;
+      else ownerE += t.minutes;
     }
     if (t.kind === "ai_processing") {
       const pool = t.ai_pool ?? "unknown";
@@ -81,17 +90,23 @@ export function summarizeCase(r: CaseRecord): CaseSummary {
     else costE += e.amount_jpy;
   }
 
-  const signed = r.documents.filter((d) => d.kind === "contract" && d.status === "signed" && d.amount_jpy_tax_included !== null);
+  // a signed contract that a later signed contract points to (related_doc_id) is superseded by it (an amendment)
+  const signedAll = r.documents.filter((d) => d.kind === "contract" && d.status === "signed");
+  const superseded = new Set(signedAll.map((d) => d.related_doc_id).filter((x): x is string => x !== null));
+  const signed = signedAll.filter((d) => !superseded.has(d.id) && d.amount_jpy_tax_included !== null);
   const contracted = signed.length > 0 ? signed.reduce((s, d) => s + (d.amount_jpy_tax_included ?? 0), 0) : null;
   const invoiced = r.documents
-    .filter((d) => d.kind === "invoice" && !["void", "not_started", "drafted"].includes(d.status))
+    .filter((d) => d.kind === "invoice" && !["void", "not_started", "drafted", "rejected"].includes(d.status))
     .reduce((s, d) => s + (d.amount_jpy_tax_included ?? 0), 0);
   const received = r.payments.reduce((s, p) => s + p.amount_jpy, 0);
   const known = r.payments.length > 0;
 
   const warnings: string[] = [];
   let taxEstimate: number | null = null;
-  if (r.tax_treatment === "taxable") taxEstimate = Math.floor((received * 10) / 110);
+  if (r.tax_treatment === "taxable") {
+    taxEstimate = Math.floor((received * 10) / 110);
+    if (known) warnings.push("COSTS_TAX_INCLUDED_NO_INPUT_CREDIT: output tax is taken out of revenue only; not the tax payable");
+  }
   else if (r.tax_treatment === "exempt") taxEstimate = 0;
   else if (known) warnings.push("TAX_TREATMENT_UNKNOWN: profit uses tax-included revenue");
   const cost = costM + costE;
@@ -117,6 +132,7 @@ export function summarizeCase(r: CaseRecord): CaseSummary {
     minutes,
     minutes_by_stage: byStage,
     time_basis: { measured_minutes: measuredMin, estimated_minutes: estimatedMin, basis: basisOf(measuredMin, estimatedMin) },
+    owner_time_basis: { measured_minutes: ownerM, estimated_minutes: ownerE, basis: basisOf(ownerM, ownerE) },
     owner_hours: {
       sales: hours(ob.sales),
       case_production: hours(ob.case_production),
@@ -129,7 +145,7 @@ export function summarizeCase(r: CaseRecord): CaseSummary {
     customer_wait_hours: hours(minutes.customer_wait.waiting),
     cost_jpy: { total: cost, measured: costM, estimated: costE, basis: basisOf(costM, costE), customer_paid: customerPaid },
     revenue_jpy: { contracted, invoiced, received, known },
-    tax: { treatment: r.tax_treatment, consumption_tax_estimate_jpy: taxEstimate },
+    tax: { treatment: r.tax_treatment, output_tax_in_revenue_jpy: taxEstimate },
     profit_jpy: profit,
     hourly_jpy: { case_only: rate(caseOnlyMin), all_in: rate(allInMin) },
     revisions_used: r.spec_changes.filter((c) => c.counts_as_revision === true && (c.status === "approved" || c.status === "done")).length,
@@ -139,27 +155,41 @@ export function summarizeCase(r: CaseRecord): CaseSummary {
   };
 }
 
-/** Totals across cases (only the additive numbers; rates are recomputed, never averaged). */
+/**
+ * Totals across cases (only the additive numbers; rates are recomputed, never averaged). Sales pools
+ * (CASE-POOL-YYYYMM) are not cases: their owner hours and costs go into the ALL-IN rate only, so the sales time spent
+ * on leads that never became a case is not forgotten.
+ */
 export function summarizeAll(records: CaseRecord[]) {
-  const s = records.map(summarizeCase);
-  const sum = (f: (x: CaseSummary) => number) => s.reduce((a, x) => a + f(x), 0);
+  const pools = records.filter((r) => parseCaseId(r.case_id)?.pool);
+  const s = records.filter((r) => !parseCaseId(r.case_id)?.pool).map(summarizeCase);
+  const p = pools.map(summarizeCase);
+  const sum = (xs: CaseSummary[], f: (x: CaseSummary) => number) => xs.reduce((a, x) => a + f(x), 0);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
   const profitKnown = s.filter((x) => x.profit_jpy !== null);
   const profit = profitKnown.reduce((a, x) => a + (x.profit_jpy ?? 0), 0);
+  const poolHours = sum(p, (x) => x.owner_hours.all_in);
+  const poolCost = sum(p, (x) => x.cost_jpy.total);
   const caseOnlyH = profitKnown.reduce((a, x) => a + x.owner_hours.case_only, 0);
-  const allInH = profitKnown.reduce((a, x) => a + x.owner_hours.all_in, 0);
+  // all-in: every case's owner hours (with or without revenue yet) + the pools; profit minus pool costs
+  const allInH = sum(s, (x) => x.owner_hours.all_in) + poolHours;
+  const allInProfit = profit - poolCost;
   return {
     cases: s.length,
     cases_with_revenue: profitKnown.length,
-    owner_hours_case_only: Math.round(sum((x) => x.owner_hours.case_only) * 100) / 100,
-    owner_hours_rnd: Math.round(sum((x) => x.owner_hours.first_time_rnd) * 100) / 100,
-    owner_hours_reusable: Math.round(sum((x) => x.owner_hours.reusable_asset) * 100) / 100,
-    ai_hours: Math.round(sum((x) => x.ai.hours) * 100) / 100,
-    ai_runs: sum((x) => x.ai.runs),
-    cost_jpy: sum((x) => x.cost_jpy.total),
-    received_jpy: sum((x) => x.revenue_jpy.received),
+    owner_hours_case_only: r2(sum(s, (x) => x.owner_hours.case_only)),
+    owner_hours_rnd: r2(sum(s, (x) => x.owner_hours.first_time_rnd)),
+    owner_hours_reusable: r2(sum(s, (x) => x.owner_hours.reusable_asset)),
+    pool_owner_hours: r2(poolHours),
+    pool_cost_jpy: poolCost,
+    ai_hours: r2(sum([...s, ...p], (x) => x.ai.hours)),
+    ai_runs: sum([...s, ...p], (x) => x.ai.runs),
+    cost_jpy: sum(s, (x) => x.cost_jpy.total) + poolCost,
+    received_jpy: sum(s, (x) => x.revenue_jpy.received),
     profit_jpy_cases_with_revenue: profitKnown.length ? profit : null,
     hourly_jpy_case_only: caseOnlyH > 0 && profitKnown.length ? Math.round(profit / caseOnlyH) : null,
-    hourly_jpy_all_in: allInH > 0 && profitKnown.length ? Math.round(profit / allInH) : null,
+    hourly_jpy_all_in: allInH > 0 && profitKnown.length ? Math.round(allInProfit / allInH) : null,
     per_case: s,
+    pools: p,
   };
 }

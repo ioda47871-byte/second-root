@@ -2,23 +2,25 @@
  * The private case store (docs/design/case-ledger-spec.md §3):
  *
  *   <root>/                      0700  default ~/second-root-business (SR_BUSINESS_ROOT or --root)
- *     cases/<case_id>/case.json  0600  CANONICAL (one file per case)
+ *     cases/<case_id>/case.json  0600  CANONICAL (one file per case; CASE-POOL-YYYYMM = the month's sales pool)
  *     cases/<case_id>/case.xlsx  0600  generated view + input channel (to-xlsx / from-xlsx)
  *     cases/<case_id>/files/     0700  private evidence (photos, mails, signed PDFs) referenced by *_ref
  *     templates/case-ledger-template.xlsx   blank workbook (no data)
  *     exports/*.csv              generated, all cases, for machines (one-way)
  *
- * The root must not be inside a git work tree of this repository, nor under ~/sr-runs (ROOT_FORBIDDEN): real
- * customer data never reaches the public repo or the design worker's run directory. Every write validates first
- * (check.ts) and replaces the file atomically under a lock (CASE_LOCKED).
+ * The root must not be $HOME, inside a git work tree, nor under ~/sr-runs (ROOT_FORBIDDEN_*): real customer data
+ * never reaches the public repo or the design worker's run directory. Every entry point checks it. Every write names
+ * its actor (actor.ts), validates first (check.ts) and replaces the file atomically under a lock (CASE_LOCKED).
  */
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, chmodSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, chmodSync, writeSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { homedir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { applyActor, RECORDER_FIELDS, type Actor } from "./actor";
 import { summarizeCase } from "./aggregate";
 import { validateCase, type Finding } from "./check";
 import { columnsOf, rowFrom } from "./columns";
-import { CASE_ID_RE, CASE_SCHEMA, TABLE_NAMES, type CaseRecord, type Row, type Stage, type TableName } from "./schema";
+import { CASE_ID_RE, CASE_SCHEMA, parseCaseId, TABLE_NAMES, type CaseRecord, type Row, type Stage, type TableName } from "./schema";
 import { canonicalJson, caseToSheets, headerFromSheets, mergeWorkbook, nextRowId, workbookMeta, type MergeResult } from "./workbook";
 import { readXlsx, writeXlsx } from "./xlsx";
 
@@ -32,6 +34,8 @@ export class LedgerError extends Error {
 }
 
 export const DEFAULT_ROOT = join(homedir(), "second-root-business");
+/** Workbooks larger than this are refused before they are read (XLSX_FILE_TOO_LARGE). */
+export const MAX_INPUT_BYTES = 20 * 1024 * 1024;
 
 function realOrSelf(p: string): string {
   try {
@@ -43,9 +47,10 @@ function realOrSelf(p: string): string {
 }
 const inside = (child: string, parent: string) => child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
 
-/** Refuses a root inside any git work tree (walks up looking for .git) or under ~/sr-runs. */
+/** Refuses $HOME itself, any git work tree (walks up looking for .git) and ~/sr-runs. Returns the real path. */
 export function assertRootAllowed(root: string, home = homedir()): string {
   const abs = realOrSelf(resolve(root));
+  if (abs === realOrSelf(home)) throw new LedgerError("ROOT_FORBIDDEN_HOME");
   if (inside(abs, realOrSelf(join(home, "sr-runs")))) throw new LedgerError("ROOT_FORBIDDEN_SR_RUNS");
   for (let d = abs; ; d = dirname(d)) {
     if (existsSync(join(d, ".git"))) throw new LedgerError("ROOT_FORBIDDEN_GIT_TREE");
@@ -58,14 +63,18 @@ export function resolveRoot(flag?: string): string {
   return assertRootAllowed(flag ?? process.env.SR_BUSINESS_ROOT ?? DEFAULT_ROOT);
 }
 
+/** Creates a directory 0700; an existing directory (e.g. a root the owner made) is left as it is. */
 function ensureDir(p: string) {
+  if (existsSync(p)) return;
   mkdirSync(p, { recursive: true, mode: 0o700 });
   chmodSync(p, 0o700);
 }
 
-export function initRoot(root: string) {
+export function initRoot(rootIn: string): string {
+  const root = assertRootAllowed(rootIn);
   ensureDir(root);
   for (const d of ["cases", "templates", "exports"]) ensureDir(join(root, d));
+  return root;
 }
 
 const caseDir = (root: string, id: string) => {
@@ -81,15 +90,30 @@ function atomicWrite(path: string, data: string | Buffer) {
   chmodSync(path, 0o600);
 }
 
+/**
+ * An exclusive lock file next to the case (`case.json.lock`, holding the pid and the time). Only "the file already
+ * exists" is CASE_LOCKED; the message names the lock. A lock left by a crashed process: check that the pid in it is
+ * not running (`ps -p <pid>`), then delete the .lock file by hand.
+ */
 function withLock<T>(path: string, fn: () => T): T {
   const lock = `${path}.lock`;
   let fd: number;
   try {
     fd = openSync(lock, "wx", 0o600);
-  } catch {
-    throw new LedgerError("CASE_LOCKED");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") {
+      let holder = "";
+      try {
+        holder = readFileSync(lock, "utf8").trim();
+      } catch {
+        holder = "unreadable";
+      }
+      throw new LedgerError("CASE_LOCKED", [{ code: "CASE_LOCKED", path: lock, message: `held by ${holder || "unknown"}; if that pid is not running, delete the lock file` }]);
+    }
+    throw e;
   }
   try {
+    writeSync(fd, `pid=${process.pid} at=${new Date().toISOString()}\n`);
     return fn();
   } finally {
     closeSync(fd);
@@ -97,7 +121,8 @@ function withLock<T>(path: string, fn: () => T): T {
   }
 }
 
-export function listCaseIds(root: string): string[] {
+export function listCaseIds(rootIn: string): string[] {
+  const root = assertRootAllowed(rootIn);
   const dir = join(root, "cases");
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
@@ -105,7 +130,8 @@ export function listCaseIds(root: string): string[] {
     .sort();
 }
 
-export function loadCase(root: string, id: string): CaseRecord {
+export function loadCase(rootIn: string, id: string): CaseRecord {
+  const root = assertRootAllowed(rootIn);
   const p = casePath(root, id);
   if (!existsSync(p)) throw new LedgerError("CASE_NOT_FOUND");
   const res = validateCase(JSON.parse(readFileSync(p, "utf8")));
@@ -113,8 +139,29 @@ export function loadCase(root: string, id: string): CaseRecord {
   return res.record;
 }
 
+const LOCAL_REF = /^(files|mail|docs|notes)\//;
+/** Evidence refs of rows that are new or changed in this write and written by Claude must exist under cases/<id>/. */
+function missingEvidence(root: string, current: CaseRecord | null, next: CaseRecord, actor: Actor | undefined): Finding[] {
+  const out: Finding[] = [];
+  for (const t of TABLE_NAMES) {
+    const before = new Map(((current?.[t] ?? []) as Row[]).map((r) => [String(r.id), JSON.stringify(r)]));
+    (next[t] as Row[]).forEach((row, i) => {
+      if (before.get(String(row.id)) === JSON.stringify(row)) return;
+      const byClaude = actor === "claude" || RECORDER_FIELDS.some((f) => row[f] === "claude");
+      if (!byClaude) return;
+      for (const [k, v] of Object.entries(row)) {
+        if (k.endsWith("_ref") && typeof v === "string" && LOCAL_REF.test(v) && !existsSync(join(caseDir(root, next.case_id), v))) {
+          out.push({ code: "EVIDENCE_FILE_MISSING", path: `${t}[${i}].${k}`, message: v });
+        }
+      }
+    });
+  }
+  return out;
+}
+
 /** Validate, bump the revision and write. `expectRevision` guards against a write based on an older read. */
-export function saveCase(root: string, next: CaseRecord, opts: { expectRevision?: number; now?: string } = {}): { record: CaseRecord; warnings: Finding[] } {
+export function saveCase(rootIn: string, next: CaseRecord, opts: { expectRevision?: number; now?: string; actor?: Actor } = {}): { record: CaseRecord; warnings: Finding[] } {
+  const root = assertRootAllowed(rootIn);
   const p = casePath(root, next.case_id);
   ensureDir(dirname(p));
   return withLock(p, () => {
@@ -123,15 +170,17 @@ export function saveCase(root: string, next: CaseRecord, opts: { expectRevision?
     const candidate = { ...next, revision: (current?.revision ?? 0) + 1, updated_at: opts.now ?? new Date().toISOString() };
     const res = validateCase(candidate);
     if (!res.ok || !res.record) throw new LedgerError("CASE_INVALID", res.errors);
+    const missing = missingEvidence(root, current, res.record, opts.actor);
+    if (missing.length) throw new LedgerError("CASE_INVALID", missing);
     atomicWrite(p, canonicalJson(res.record));
     return { record: res.record, warnings: res.warnings };
   });
 }
 
-export function nextCaseId(root: string, opened: string, fictional: boolean): string {
+export function nextCaseId(rootIn: string, opened: string, fictional: boolean): string {
   const ym = opened.slice(0, 4) + opened.slice(5, 7);
   const prefix = `CASE${fictional ? "F" : ""}-${ym}-`;
-  const used = listCaseIds(root)
+  const used = listCaseIds(rootIn)
     .filter((id) => id.startsWith(prefix))
     .map((id) => Number(id.slice(-3)));
   const n = (used.length ? Math.max(...used) : 0) + 1;
@@ -146,28 +195,38 @@ export type NewCaseInput = {
   opened_on: string;
   fictional?: boolean;
   tax_treatment?: string;
+  private_terms?: string[];
   sales_prospect_id?: string | null;
   sales_outreach_id?: string | null;
   private_csv_ref?: string | null;
-  by?: "owner" | "claude";
+  source_sha256?: string | null;
+  actor: Actor;
   now?: string;
+  /** Internal: a fixed id (sales pools). */
+  case_id?: string;
 };
 
 function newRecord(root: string, input: NewCaseInput): CaseRecord {
   initRoot(root);
   const fictional = input.fictional ?? false;
-  const case_id = nextCaseId(root, input.opened_on, fictional);
-  const rec = {
+  const case_id = input.case_id ?? nextCaseId(root, input.opened_on, fictional);
+  return {
     schema: CASE_SCHEMA,
     case_id,
     fictional,
     title: input.title,
     pseudonym: input.pseudonym,
+    private_terms: input.private_terms ?? [],
     trade: input.trade,
     stage: "lead",
-    stage_history: [{ stage: "lead", on: input.opened_on, by: input.by ?? "owner", note: null }],
+    stage_history: [{ stage: "lead", on: input.opened_on, by: input.actor, note: null }],
     opened_on: input.opened_on,
-    links: { sales_prospect_id: input.sales_prospect_id ?? null, sales_outreach_id: input.sales_outreach_id ?? null, private_csv_ref: input.private_csv_ref ?? null },
+    links: {
+      sales_prospect_id: input.sales_prospect_id ?? null,
+      sales_outreach_id: input.sales_outreach_id ?? null,
+      private_csv_ref: input.private_csv_ref ?? null,
+      source_sha256: input.source_sha256 ?? null,
+    },
     tax_treatment: input.tax_treatment ?? "unknown",
     hearing: [],
     materials: [],
@@ -177,21 +236,42 @@ function newRecord(root: string, input: NewCaseInput): CaseRecord {
     documents: [],
     payments: [],
     improvement_notes: [],
+    imports: [],
     revision: 0,
     updated_at: input.now ?? new Date().toISOString(),
   } as unknown as CaseRecord;
-  return rec;
 }
 
-export function createCase(root: string, input: NewCaseInput) {
+export function createCase(rootIn: string, input: NewCaseInput) {
+  const root = assertRootAllowed(rootIn);
   const rec = newRecord(root, input);
-  const saved = saveCase(root, rec, { expectRevision: 0, now: input.now });
+  const saved = saveCase(root, rec, { expectRevision: 0, now: input.now, actor: input.actor });
   ensureDir(join(caseDir(root, rec.case_id), "files"));
   return saved;
 }
 
+/** The month's sales pool (CASE-POOL-YYYYMM): created on first use, returned as it is afterwards. */
+export function ensurePool(rootIn: string, month: string, opts: { fictional?: boolean; actor: Actor; now?: string }): CaseRecord {
+  const root = assertRootAllowed(rootIn);
+  const m = /^(20\d{2})-(0[1-9]|1[0-2])$/.exec(month);
+  if (!m) throw new LedgerError("POOL_MONTH_INVALID");
+  const id = `CASE${opts.fictional ? "F" : ""}-POOL-${m[1]}${m[2]}`;
+  if (existsSync(casePath(root, id))) return loadCase(root, id);
+  return createCase(root, {
+    case_id: id,
+    title: `営業プール ${month}`,
+    pseudonym: `pool-${m[1]}${m[2]}`,
+    trade: "other",
+    opened_on: `${month}-01`,
+    fictional: opts.fictional,
+    actor: opts.actor,
+    now: opts.now,
+  }).record;
+}
+
 /** Append one row (values as typed: strings are coerced by the column types). Returns the new row id. */
-export function addRow(root: string, id: string, table: TableName, values: Record<string, unknown>, opts: { now?: string } = {}) {
+export function addRow(rootIn: string, id: string, table: TableName, values: Record<string, unknown>, opts: { actor: Actor; now?: string }) {
+  const root = assertRootAllowed(rootIn);
   if (!TABLE_NAMES.includes(table)) throw new LedgerError("TABLE_UNKNOWN");
   const known = new Set(columnsOf(table).map((c) => c.key));
   const unknown = Object.keys(values).filter((k) => !known.has(k));
@@ -199,47 +279,82 @@ export function addRow(root: string, id: string, table: TableName, values: Recor
   if ("id" in values && values.id !== null && values.id !== undefined) throw new LedgerError("ROW_ID_IS_ASSIGNED");
   const rec = loadCase(root, id);
   const row = rowFrom(table, values);
+  const problems = applyActor(table, row, opts.actor, true);
+  if (problems.length) throw new LedgerError("ACTOR_REFUSED", problems.map((code) => ({ code, path: table })));
   row.id = nextRowId(table, rec[table] as Row[]);
   const next = { ...rec, [table]: [...(rec[table] as Row[]), row] } as CaseRecord;
-  const out = saveCase(root, next, { expectRevision: rec.revision, now: opts.now });
+  const out = saveCase(root, next, { expectRevision: rec.revision, now: opts.now, actor: opts.actor });
   return { ...out, rowId: String(row.id) };
 }
 
-export function setStage(root: string, id: string, stage: Stage, on: string, by: "owner" | "claude", note: string | null, opts: { now?: string } = {}) {
+export function setStage(rootIn: string, id: string, stage: Stage, on: string, actor: Actor, note: string | null, opts: { now?: string } = {}) {
+  const root = assertRootAllowed(rootIn);
   const rec = loadCase(root, id);
-  const next = { ...rec, stage, stage_history: [...rec.stage_history, { stage, on, by, note }] };
-  return saveCase(root, next, { expectRevision: rec.revision, now: opts.now });
+  const next = { ...rec, stage, stage_history: [...rec.stage_history, { stage, on, by: actor, note }] };
+  return saveCase(root, next, { expectRevision: rec.revision, now: opts.now, actor });
 }
 
-export function workbookPath(root: string, id: string) {
-  return join(caseDir(root, id), "case.xlsx");
+export function workbookPath(rootIn: string, id: string) {
+  return join(caseDir(assertRootAllowed(rootIn), id), "case.xlsx");
 }
 
-export function writeCaseWorkbook(root: string, id: string, out?: string): string {
+/** Writes the case workbook (default: next to case.json). `out` is checked like a root (no git tree, no ~/sr-runs). */
+export function writeCaseWorkbook(rootIn: string, id: string, out?: string): string {
+  const root = assertRootAllowed(rootIn);
   const rec = loadCase(root, id);
-  const path = out ?? workbookPath(root, id);
+  let path = workbookPath(root, id);
+  if (out) {
+    path = join(assertRootAllowed(dirname(resolve(out))), basename(out));
+  }
   atomicWrite(path, writeXlsx(caseToSheets(rec, summarizeCase(rec))));
   return path;
 }
 
-export function importCaseWorkbook(root: string, id: string, file: string, opts: { acceptEdits?: boolean; dryRun?: boolean; now?: string } = {}): MergeResult & { warnings: Finding[] } {
-  const rec = loadCase(root, id);
-  const merged = mergeWorkbook(rec, readXlsx(readFileSync(file)), { acceptEdits: opts.acceptEdits });
-  if (opts.dryRun) {
-    const res = validateCase({ ...merged.record, revision: rec.revision + 1 });
-    if (!res.ok) throw new LedgerError("CASE_INVALID", res.errors);
-    return { ...merged, warnings: res.warnings };
-  }
-  const saved = saveCase(root, merged.record, { expectRevision: rec.revision, now: opts.now });
-  writeCaseWorkbook(root, id);
-  return { ...merged, record: saved.record, warnings: saved.warnings };
+function readInput(file: string): Buffer {
+  const st = statSync(file);
+  if (!st.isFile()) throw new LedgerError("INPUT_NOT_A_FILE");
+  if (st.size > MAX_INPUT_BYTES) throw new LedgerError("XLSX_FILE_TOO_LARGE");
+  return readFileSync(file);
 }
 
-/** A filled-in blank template → a new case (header from 案件, rows from the table sheets). */
-export function importNewCase(root: string, file: string, opts: { now?: string; fictional?: boolean } = {}) {
-  const sheets = readXlsx(readFileSync(file));
+/** After a successful save, the workbook is regenerated; a failure there is reported, not thrown (the JSON is saved). */
+function regenerate(root: string, id: string): string | null {
+  try {
+    writeCaseWorkbook(root, id);
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message.split("\n")[0] : "unknown error";
+  }
+}
+
+export type ImportResult = MergeResult & { warnings: Finding[]; unchanged: boolean; workbookError: string | null };
+
+export function importCaseWorkbook(rootIn: string, id: string, file: string, opts: { actor: Actor; acceptEdits?: boolean; dryRun?: boolean; now?: string }): ImportResult {
+  const root = assertRootAllowed(rootIn);
+  const rec = loadCase(root, id);
+  const merged = mergeWorkbook(rec, readXlsx(readInput(file)), { actor: opts.actor, acceptEdits: opts.acceptEdits });
+  const unchanged = Object.keys(merged.added).length === 0 && Object.keys(merged.edited).length === 0;
+  if (unchanged) return { ...merged, record: rec, warnings: [], unchanged, workbookError: null };
+  const withImport = { ...merged.record, imports: [...merged.record.imports, { token: merged.token, imported_at: opts.now ?? new Date().toISOString(), by: opts.actor }] };
+  if (opts.dryRun) {
+    const res = validateCase({ ...withImport, revision: rec.revision + 1 });
+    if (!res.ok) throw new LedgerError("CASE_INVALID", res.errors);
+    return { ...merged, warnings: res.warnings, unchanged, workbookError: null };
+  }
+  const saved = saveCase(root, withImport, { expectRevision: rec.revision, now: opts.now, actor: opts.actor });
+  return { ...merged, record: saved.record, warnings: saved.warnings, unchanged, workbookError: regenerate(root, id) };
+}
+
+/** A filled-in blank template → a new case (header from 案件, rows from the table sheets). The same file only once. */
+export function importNewCase(rootIn: string, file: string, opts: { actor: Actor; now?: string; fictional?: boolean }) {
+  const root = assertRootAllowed(rootIn);
+  const buf = readInput(file);
+  const source = createHash("sha256").update(buf).digest("hex");
+  const sheets = readXlsx(buf);
   const meta = workbookMeta(sheets);
   if (meta.case_id) throw new LedgerError("NOT_A_BLANK_TEMPLATE");
+  const repeated = listCaseIds(root).find((cid) => loadCase(root, cid).links.source_sha256 === source);
+  if (repeated) throw new LedgerError("IMPORT_NEW_REPEATED", [{ code: "IMPORT_NEW_REPEATED", path: repeated }]);
   const h = headerFromSheets(sheets);
   const missing = ["title", "pseudonym", "trade", "opened_on"].filter((k) => !h[k]);
   if (missing.length) throw new LedgerError("TEMPLATE_HEADER_MISSING", missing.map((k) => ({ code: "TEMPLATE_HEADER_MISSING", path: k })));
@@ -250,24 +365,27 @@ export function importNewCase(root: string, file: string, opts: { now?: string; 
     opened_on: String(h.opened_on),
     fictional: opts.fictional ?? h.fictional === true,
     tax_treatment: h.tax_treatment ? String(h.tax_treatment) : undefined,
+    private_terms: h.private_terms ? String(h.private_terms).split(/[;；]/).map((t) => t.trim()).filter(Boolean) : [],
     sales_prospect_id: (h.sales_prospect_id as string | null) ?? null,
     sales_outreach_id: (h.sales_outreach_id as string | null) ?? null,
     private_csv_ref: (h.private_csv_ref as string | null) ?? null,
+    source_sha256: source,
+    actor: opts.actor,
     now: opts.now,
   });
   const id = fresh.case_id;
   // rows: the same merge as from-xlsx, with a meta naming the new case (every row is new: no ids). Nothing is written
   // unless the header and every row are valid.
   const withMeta = sheets.map((s) => (s.name === "_meta" ? { ...s, rows: s.rows.map((r) => (r[0] === "case_id" ? ["case_id", id] : r[0] === "revision" ? ["revision", 0] : r)) } : s));
-  const merged = mergeWorkbook(fresh, withMeta);
-  const saved = saveCase(root, merged.record, { expectRevision: 0, now: opts.now });
+  const merged = mergeWorkbook(fresh, withMeta, { actor: opts.actor });
+  const rec = { ...merged.record, imports: [{ token: merged.token, imported_at: opts.now ?? new Date().toISOString(), by: opts.actor }] };
+  const saved = saveCase(root, rec, { expectRevision: 0, now: opts.now, actor: opts.actor });
   ensureDir(join(caseDir(root, id), "files"));
-  writeCaseWorkbook(root, id);
-  return { record: saved.record, warnings: saved.warnings, added: merged.added };
+  return { record: saved.record, warnings: saved.warnings, added: merged.added, workbookError: regenerate(root, id) };
 }
 
-export function writeTemplate(root: string): string {
-  initRoot(root);
+export function writeTemplate(rootIn: string): string {
+  const root = initRoot(rootIn);
   const path = join(root, "templates", "case-ledger-template.xlsx");
   atomicWrite(path, writeXlsx(caseToSheets(null, null)));
   return path;
@@ -275,16 +393,16 @@ export function writeTemplate(root: string): string {
 
 // ---------- CSV export (generated, one-way) ----------
 
+/** RFC 4180 quoting; a text cell starting with = + - @ gets a leading ' so Excel does not run it as a formula. */
 export function csvCell(v: unknown): string {
   if (v === null || v === undefined) return "";
   let s = String(v);
-  // a cell starting with = + - @ would be a formula in Excel (CSV injection): prefix with '
   if (/^[=+\-@\t\r]/.test(s) && typeof v === "string") s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function exportCsv(root: string, records: CaseRecord[]): string[] {
-  initRoot(root);
+export function exportCsv(rootIn: string, records: CaseRecord[]): string[] {
+  const root = initRoot(rootIn);
   const written: string[] = [];
   for (const t of TABLE_NAMES) {
     const cols = columnsOf(t).map((c) => c.key);
@@ -294,15 +412,16 @@ export function exportCsv(root: string, records: CaseRecord[]): string[] {
     atomicWrite(path, `﻿${lines.join("\r\n")}\r\n`);
     written.push(path);
   }
-  const caseCols = ["case_id", "fictional", "pseudonym", "trade", "stage", "opened_on", "tax_treatment", "sales_prospect_id", "sales_outreach_id", "private_csv_ref", "revision"];
+  const caseCols = ["case_id", "fictional", "sales_pool", "pseudonym", "trade", "stage", "opened_on", "tax_treatment", "sales_prospect_id", "sales_outreach_id", "private_csv_ref", "revision"];
   const lines = [caseCols.join(",")];
-  for (const r of records) lines.push([r.case_id, r.fictional, r.pseudonym, r.trade, r.stage, r.opened_on, r.tax_treatment, r.links.sales_prospect_id, r.links.sales_outreach_id, r.links.private_csv_ref, r.revision].map(csvCell).join(","));
+  for (const r of records)
+    lines.push(
+      [r.case_id, r.fictional, parseCaseId(r.case_id)?.pool ?? false, r.pseudonym, r.trade, r.stage, r.opened_on, r.tax_treatment, r.links.sales_prospect_id, r.links.sales_outreach_id, r.links.private_csv_ref, r.revision]
+        .map(csvCell)
+        .join(","),
+    );
   const path = join(root, "exports", "cases.csv");
   atomicWrite(path, `﻿${lines.join("\r\n")}\r\n`);
   written.push(path);
   return written;
-}
-
-export function isPrivateMode(root: string): boolean {
-  return (statSync(root).mode & 0o077) === 0;
 }

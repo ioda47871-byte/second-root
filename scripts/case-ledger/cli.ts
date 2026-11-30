@@ -3,13 +3,18 @@
  *
  *   npx tsx scripts/case-ledger/cli.ts <command> [--root DIR] ...
  *
+ * Every command that writes the record (new, pool, add, stage, from-xlsx, import-new) needs the actor: --by owner|claude
+ * or SR_LEDGER_ACTOR in the environment (no default; both given and different → refused). The recorder columns are set
+ * from it and cannot be typed. A guard against honest mistakes, not against a false --by (spec §4.4).
+ *
  *   init                                    create the store (0700) and its folders
  *   template                                write the blank workbook to <root>/templates/
  *   new --title T --pseudonym P --trade bakery --opened 2026-12-03 [--fictional] [--prospect-id UUID]
- *       [--outreach-id UUID] [--csv-ref REF] [--tax unknown|taxable|exempt] [--by owner|claude]
+ *       [--outreach-id UUID] [--csv-ref REF] [--tax unknown|taxable|exempt] [--private-terms "店名;人名;地名"]
+ *   pool --month 2026-12 [--fictional]      the month's sales pool CASE-POOL-202612 (sales time on leads with no case)
  *   add <table> --case ID key=value ...     table: hearing materials spec_changes time_entries expenses documents
  *                                           payments improvement_notes  (aliases: time expense material note)
- *   stage --case ID --to STAGE --on DATE [--by owner|claude] [--note TEXT]
+ *   stage --case ID --to STAGE --on DATE [--note TEXT]
  *   validate [--case ID]                    all cases when --case is omitted
  *   aggregate [--case ID] [--json]
  *   to-xlsx --case ID [--out FILE]
@@ -18,17 +23,20 @@
  *   export-csv                              <root>/exports/*.csv (generated, all cases)
  *   learnings [--case ID]                   the anonymised, publishable learnings as JSON (stdout)
  *
- * Exit 0 ok, 1 refused / invalid, 2 usage. Prints ids, counts and finding codes; never prints private text except
+ * Exit 0 ok, 1 refused / invalid (nothing written), 2 usage, 3 saved but the workbook was not regenerated
+ * (run to-xlsx again). Prints ids, counts and finding codes; never prints private text except
  * what `aggregate` / `learnings` are asked for.
  */
 import { summarizeAll, summarizeCase } from "../../lib/case-ledger/aggregate";
 import { validateCase } from "../../lib/case-ledger/check";
 import { publicLearnings } from "../../lib/case-ledger/learnings";
+import { resolveActor, type Actor } from "../../lib/case-ledger/actor";
 import { STAGES, TABLE_NAMES, type Stage, type TableName } from "../../lib/case-ledger/schema";
 import {
   addRow,
   casePath,
   createCase,
+  ensurePool,
   exportCsv,
   importCaseWorkbook,
   importNewCase,
@@ -86,7 +94,18 @@ function main(argv: string[]): number {
   }
   const { flags, pos, kv } = parse(rest);
   const root = resolveRoot(str(flags.root));
-  const by = (str(flags.by) ?? "owner") as "owner" | "claude";
+  const actor = (): Actor => {
+    try {
+      return resolveActor(str(flags.by), process.env.SR_LEDGER_ACTOR);
+    } catch (e) {
+      throw new UsageError(`${(e as Error).message}: give --by owner|claude (or SR_LEDGER_ACTOR)`);
+    }
+  };
+  const savedButNoWorkbook = (err: string | null) => {
+    if (!err) return 0;
+    out(`saved; workbook not regenerated (${err}) — run to-xlsx again`);
+    return 3;
+  };
   switch (cmd) {
     case "init":
       initRoot(root);
@@ -106,15 +125,21 @@ function main(argv: string[]): number {
         sales_prospect_id: str(flags["prospect-id"]) ?? null,
         sales_outreach_id: str(flags["outreach-id"]) ?? null,
         private_csv_ref: str(flags["csv-ref"]) ?? null,
-        by,
+        private_terms: (str(flags["private-terms"]) ?? "").split(/[;；]/).map((t) => t.trim()).filter(Boolean),
+        actor: actor(),
       });
       out(`ok new ${r.record.case_id} ${casePath(root, r.record.case_id)}`);
+      return 0;
+    }
+    case "pool": {
+      const r = ensurePool(root, need(flags, "month"), { fictional: flags.fictional === true, actor: actor() });
+      out(`ok pool ${r.case_id}`);
       return 0;
     }
     case "add": {
       const t = (ALIASES[pos[0]] ?? pos[0]) as TableName;
       if (!TABLE_NAMES.includes(t)) throw new UsageError(`unknown table ${pos[0]}`);
-      const r = addRow(root, need(flags, "case"), t, kv);
+      const r = addRow(root, need(flags, "case"), t, kv, { actor: actor() });
       out(`ok add ${r.record.case_id} ${r.rowId} revision=${r.record.revision}`);
       for (const w of r.warnings) out(`warn ${w.code} ${w.path}`);
       return 0;
@@ -122,7 +147,7 @@ function main(argv: string[]): number {
     case "stage": {
       const to = need(flags, "to") as Stage;
       if (!STAGES.includes(to)) throw new UsageError(`unknown stage ${to}`);
-      const r = setStage(root, need(flags, "case"), to, need(flags, "on"), by, str(flags.note) ?? null);
+      const r = setStage(root, need(flags, "case"), to, need(flags, "on"), actor(), str(flags.note) ?? null);
       out(`ok stage ${r.record.case_id} ${to}`);
       return 0;
     }
@@ -144,7 +169,7 @@ function main(argv: string[]): number {
         out(JSON.stringify(s, null, flags.json ? 0 : 2));
       } else {
         const all = summarizeAll(listCaseIds(root).map((id) => loadCase(root, id)));
-        out(JSON.stringify(flags.json ? all : { ...all, per_case: all.per_case.map((c) => c.case_id) }, null, flags.json ? 0 : 2));
+        out(JSON.stringify(flags.json ? all : { ...all, per_case: all.per_case.map((c) => c.case_id), pools: all.pools.map((c) => c.case_id) }, null, flags.json ? 0 : 2));
       }
       return 0;
     }
@@ -152,17 +177,21 @@ function main(argv: string[]): number {
       out(`ok to-xlsx ${writeCaseWorkbook(root, need(flags, "case"), str(flags.out))}`);
       return 0;
     case "from-xlsx": {
-      const r = importCaseWorkbook(root, need(flags, "case"), need(flags, "in"), { acceptEdits: flags["accept-edits"] === true, dryRun: flags["dry-run"] === true });
+      const r = importCaseWorkbook(root, need(flags, "case"), need(flags, "in"), { actor: actor(), acceptEdits: flags["accept-edits"] === true, dryRun: flags["dry-run"] === true });
+      if (r.unchanged) {
+        out(`ok from-xlsx ${r.record.case_id} no changes (nothing written)`);
+        return 0;
+      }
       const added = Object.entries(r.added).map(([t, ids]) => `${t}+${ids!.length}`);
       const edited = Object.entries(r.edited).map(([t, ids]) => `${t}~${ids!.length}`);
       out(`ok from-xlsx${flags["dry-run"] ? " (dry-run, nothing written)" : ""} ${r.record.case_id} ${[...added, ...edited].join(" ") || "no changes"}`);
       for (const w of r.warnings) out(`warn ${w.code} ${w.path}`);
-      return 0;
+      return savedButNoWorkbook(r.workbookError);
     }
     case "import-new": {
-      const r = importNewCase(root, need(flags, "in"));
+      const r = importNewCase(root, need(flags, "in"), { actor: actor() });
       out(`ok import-new ${r.record.case_id} ${Object.entries(r.added).map(([t, ids]) => `${t}+${ids!.length}`).join(" ")}`);
-      return 0;
+      return savedButNoWorkbook(r.workbookError);
     }
     case "export-csv":
       for (const p of exportCsv(root, listCaseIds(root).map((id) => loadCase(root, id)))) out(`ok ${p}`);

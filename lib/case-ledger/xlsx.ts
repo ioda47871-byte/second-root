@@ -8,6 +8,7 @@
  * <rPh> runs dropped), numbers, booleans, formula string results. No formulas are evaluated; no styles are read.
  * Guards: no zip64, no encryption, at most 500 entries and 30 MB uncompressed (XLSX_*).
  */
+import { posix } from "node:path";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 export type Cell = string | number | boolean | null;
@@ -220,7 +221,8 @@ function sheetXml(s: SheetIn): string {
       } else if (typeof v === "boolean") {
         cells.push(`<c r="${ref}"${style} t="b"><v>${v ? 1 : 0}</v></c>`);
       } else {
-        const text = xmlEscape(String(v));
+        // a literal "_x0041_" in the text must survive the reader's _xHHHH_ decoding: escape its underscore (_x005F_)
+        const text = xmlEscape(String(v).replace(/_(x[0-9A-Fa-f]{4}_)/g, "_x005F_$1"));
         const sp = /^\s|\s$|\n/.test(text) ? ' xml:space="preserve"' : "";
         cells.push(`<c r="${ref}"${style || ' s="2"'} t="inlineStr"><is><t${sp}>${text}</t></is></c>`);
       }
@@ -352,15 +354,21 @@ export function readXlsx(buf: Buffer): SheetOut[] {
   const text = (n: string) => files.get(n)?.toString("utf8");
   const wb = text("xl/workbook.xml");
   if (!wb) throw new Error("XLSX_NO_WORKBOOK");
+  // the 1904 date system (old Mac Excel) would shift every date by 4 years: refused rather than guessed
+  if (/<workbookPr\b[^>]*\bdate1904\s*=\s*["'](1|true)["']/.test(wb)) throw new Error("XLSX_DATE1904_UNSUPPORTED");
   const relsXml = text("xl/_rels/workbook.xml.rels") ?? "";
   const rels = new Map<string, string>();
   for (const m of relsXml.matchAll(/<Relationship\b([^>]*?)\/?>/g)) {
     const a = attrs(m[1]);
-    if (a.Id && a.Target) rels.set(a.Id, a.Target.startsWith("/") ? a.Target.slice(1) : `xl/${a.Target}`);
+    if (!a.Id || !a.Target) continue;
+    const target = posix.normalize(a.Target.startsWith("/") ? a.Target.slice(1) : `xl/${a.Target}`);
+    if (target.startsWith("..") || target.startsWith("/")) throw new Error("XLSX_BAD_RELATIONSHIP");
+    rels.set(a.Id, target);
   }
   const shared: string[] = [];
   const sst = text("xl/sharedStrings.xml");
-  if (sst) for (const m of sst.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)) shared.push(runText(m[1]));
+  // <si/> (an empty string) is self-closing and must keep its index
+  if (sst) for (const m of sst.matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)) shared.push(m[1] === undefined ? "" : runText(m[1]));
   const out: SheetOut[] = [];
   for (const m of wb.matchAll(/<sheet\b([^>]*?)\/?>/g)) {
     const a = attrs(m[1]);

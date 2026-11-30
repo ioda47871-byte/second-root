@@ -146,6 +146,8 @@ function fromSerial(serial: number): { date: string; hh: number; mm: number } {
 export function coerce(col: Column, raw: unknown): string | number | boolean | null {
   if (raw === null || raw === undefined) return null;
   if (typeof raw === "string" && raw.trim() === "") return null;
+  // full-width digits, ￥, ／ and ： (as typed with a Japanese IME) → half-width, for every non-text column
+  if (typeof raw === "string" && col.type !== "text" && col.type !== "enum") raw = raw.normalize("NFKC");
   switch (col.type) {
     case "int": {
       if (typeof raw === "number") return raw;
