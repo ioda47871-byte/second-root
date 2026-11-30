@@ -18,7 +18,8 @@
  *                                           payments improvement_notes  (aliases: time expense material note)
  *   stage --case ID --to STAGE --on DATE [--note TEXT]
  *   validate [--case ID]                    all cases when --case is omitted
- *   aggregate [--case ID] [--json]
+ *   aggregate [--case ID] [--json] [--no-research]   includes the pre-case sales time of <root>/sales-research
+ *                                           (derived, not copied; SR_SALES_RESEARCH_ROOT overrides the place)
  *   to-xlsx --case ID [--out FILE]
  *   from-xlsx --case ID --in FILE [--accept-edits] [--dry-run]
  *   import-new --in FILE                    a filled-in blank template → a new case
@@ -54,10 +55,13 @@ import {
   writeTemplate,
 } from "../../lib/case-ledger/store";
 import { WorkbookImportError } from "../../lib/case-ledger/workbook";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { withResearchSales } from "../../lib/sales-research/ledger-bridge";
+import { loadResearch, RECORD_FILE } from "../../lib/sales-research/store";
 
 const ALIASES: Record<string, TableName> = { time: "time_entries", expense: "expenses", material: "materials", note: "improvement_notes", change: "spec_changes", doc: "documents", payment: "payments" };
-const BOOL_FLAGS = new Set(["fictional", "json", "accept-edits", "dry-run"]);
+const BOOL_FLAGS = new Set(["fictional", "json", "accept-edits", "dry-run", "no-research"]);
 
 function parse(argv: string[]) {
   const flags: Record<string, string | true> = {};
@@ -179,12 +183,24 @@ function main(argv: string[]): number {
       return bad ? 1 : 0;
     }
     case "aggregate": {
+      // Pre-case sales time is canonical in the sales research record; it is derived into the cases / sales pools
+      // here, in memory (lib/sales-research/ledger-bridge.ts). --no-research shows the ledger files alone.
+      let records = listCaseIds(root).map((id) => loadCase(root, id));
+      let research: Record<string, unknown> = { included: false };
+      const researchRoot = process.env.SR_SALES_RESEARCH_ROOT || join(root, "sales-research");
+      if (flags["no-research"] !== true && existsSync(join(researchRoot, RECORD_FILE))) {
+        const bridged = withResearchSales(records, loadResearch(researchRoot));
+        records = bridged.records;
+        research = { included: true, derived_time_entries: bridged.derived_time_entries, derived_expenses: bridged.derived_expenses, synthesized_pools: bridged.synthesized_pools, warnings: bridged.warnings };
+      }
       if (str(flags.case)) {
-        const s = summarizeCase(loadCase(root, need(flags, "case")));
-        out(JSON.stringify(s, null, flags.json ? 0 : 2));
+        const id = need(flags, "case");
+        const rec = records.find((r) => r.case_id === id) ?? loadCase(root, id);
+        out(JSON.stringify({ ...summarizeCase(rec), sales_research: research }, null, flags.json ? 0 : 2));
       } else {
-        const all = summarizeAll(listCaseIds(root).map((id) => loadCase(root, id)));
-        out(JSON.stringify(flags.json ? all : { ...all, per_case: all.per_case.map((c) => c.case_id), pools: all.pools.map((c) => c.case_id) }, null, flags.json ? 0 : 2));
+        const all = summarizeAll(records);
+        const view = flags.json ? all : { ...all, per_case: all.per_case.map((c) => c.case_id), pools: all.pools.map((c) => c.case_id) };
+        out(JSON.stringify({ ...view, sales_research: research }, null, flags.json ? 0 : 2));
       }
       return 0;
     }

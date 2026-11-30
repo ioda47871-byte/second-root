@@ -91,9 +91,10 @@ const DATE_KEYS = /^(date|.*_on)$/;
 const DATETIME_KEYS = /^(started_at|ended_at)$/;
 
 type AnyZ = z.ZodType & { def?: unknown };
-function describe(key: string, t: AnyZ): Column {
+/** One zod field → its column (also used by the sales research record, lib/sales-research/columns.ts). */
+export function describeColumn(key: string, t: z.ZodType, labels: Record<string, string> = LABELS): Column {
   let nullable = false;
-  let cur: AnyZ = t;
+  let cur: AnyZ = t as AnyZ;
   if (cur instanceof z.ZodNullable) {
     nullable = true;
     cur = cur.unwrap() as AnyZ;
@@ -110,7 +111,7 @@ function describe(key: string, t: AnyZ): Column {
   else if (cur instanceof z.ZodNumber) type = "int";
   else if (DATETIME_KEYS.test(key)) type = "datetime";
   else if (DATE_KEYS.test(key)) type = "date";
-  return { key, label: LABELS[key] ?? key, type, nullable, options };
+  return { key, label: labels[key] ?? key, type, nullable, options };
 }
 
 const cache = new Map<TableName, Column[]>();
@@ -118,7 +119,7 @@ export function columnsOf(table: TableName): Column[] {
   let cols = cache.get(table);
   if (!cols) {
     const shape = (TABLES[table].schema as unknown as z.ZodObject).shape as Record<string, AnyZ>;
-    cols = Object.entries(shape).map(([k, v]) => describe(k, v));
+    cols = Object.entries(shape).map(([k, v]) => describeColumn(k, v));
     cache.set(table, cols);
   }
   return cols;

@@ -4,6 +4,7 @@ import {
   CRITERION_MAX,
   assignComparisonArm,
   evaluateCandidate,
+  isForbiddenInference,
   type CandidateInput,
   type Fact,
   type Provenance,
@@ -248,6 +249,23 @@ describe("evaluateCandidate — hypotheses", () => {
     const e = evaluateCandidate(base({ hypotheses: [{ id: "h1", topic: "site_improvement", text: "https://example.com を参考に" }] }));
     expect(e.hypotheses).toEqual([]);
     expect(e.warnings).toEqual([{ code: "HYPOTHESIS_REFUSED", id: "h1", reason: "contact_or_link" }]);
+  });
+});
+
+describe("isForbiddenInference — the refused-topic check, exported for the sales research record", () => {
+  it("refuses ability to pay and IT skill as well as income and motivation", () => {
+    for (const t of ["支払い能力がありそう", "支払能力は低い", "これなら払える", "予算がない店", "予算が少なそう", "ITリテラシーが低い", "デジタルに弱い", "パソコンが苦手", "パソコンが使えない", "can afford it", "low digital literacy", "not tech-savvy", "ability to pay is high"]) {
+      expect(isForbiddenInference(t), t).toBe(true);
+    }
+  });
+  it("lets ordinary structure hypotheses through", () => {
+    for (const t of ["施工事例を部位ごとにまとめると比べやすい可能性", "予算帯のプランを並べる構成", "営業時間をサイトと地図で揃える", "図面なしの相談の受け方を頁にする"]) {
+      expect(isForbiddenInference(t), t).toBe(false);
+    }
+  });
+  it("is the same check evaluateCandidate applies to hypotheses", () => {
+    const e = evaluateCandidate(base({ hypotheses: [{ id: "h1", topic: "other", text: "ＩＴリテラシーが低そう" }] }));
+    expect(e.warnings).toEqual([{ code: "FORBIDDEN_INFERENCE", id: "h1" }]);
   });
 });
 

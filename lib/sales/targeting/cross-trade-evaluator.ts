@@ -168,11 +168,20 @@ export type Evaluation = {
   warnings: Warning[];
 };
 
-// Income, sales, money, motivation, busyness, willingness, skill: never
-// inferred. Keyword matching is best-effort (it cannot catch every wording);
+// Income, sales, money, ability to pay, motivation, busyness, willingness,
+// IT skill: never inferred. Keyword matching is best-effort (it cannot catch every wording);
 // a person reviews every hypothesis before it is used anywhere.
 const FORBIDDEN_INFERENCE =
-  /(収入|年収|所得|売上|売り上げ|利益|儲|稼|お金|赤字|黒字|資金|経営難|経営状況|資産|借金|客が少な|意欲|やる気|熱意|モチベーション|関心が?な|興味が?な|忙し|多忙|暇|余裕が?な|手が回らな|時間がな|面倒|苦手|疎い|不慣れ|ITに弱|income|revenue|profit|money|\bsales\b|\bearn|motivat|not interested|bad at|lazy|busy)/i;
+  /(収入|年収|所得|売上|売り上げ|利益|儲|稼|お金|赤字|黒字|資金|経営難|経営状況|資産|借金|客が少な|意欲|やる気|熱意|モチベーション|関心が?な|興味が?な|忙し|多忙|暇|余裕が?な|手が回らな|時間がな|面倒|苦手|疎い|不慣れ|ITに弱|支払い?能力|払える|払えな|予算が?(あ|な|少|多|乏)|リテラシー|デジタルに弱|パソコンが?(苦手|使え)|income|afford|ability to pay|literacy|tech-savvy|revenue|profit|money|\bsales\b|\bearn|motivat|not interested|bad at|lazy|busy)/i;
+
+/**
+ * The refused-topic check on its own (income, sales, profit, money, motivation, busyness, skill), so other private
+ * records (lib/sales-research) refuse the same inferences. Best-effort keyword matching after NFKC; a person still
+ * reads every text.
+ */
+export function isForbiddenInference(text: string): boolean {
+  return FORBIDDEN_INFERENCE.test(text.normalize("NFKC"));
+}
 
 const ESTABLISHED_YEARS_STRONG = 3;
 const RECENT_ACTIVITY_DAYS = 60;
@@ -315,7 +324,7 @@ export function evaluateCandidate(input: CandidateInput): Evaluation {
       warnings.push({ code: "HYPOTHESIS_REFUSED", id: typeof h?.id === "string" ? h.id : "?", reason: "invalid" });
       continue;
     }
-    if (FORBIDDEN_INFERENCE.test(h.text.normalize("NFKC"))) {
+    if (isForbiddenInference(h.text)) {
       warnings.push({ code: "FORBIDDEN_INFERENCE", id: h.id });
       continue;
     }
