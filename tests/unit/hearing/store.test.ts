@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -142,6 +142,16 @@ describe("the neutral private-store helpers", () => {
     const cp = casePath(root, id);
     expect(() => atomicWritePrivate(cp, "{}")).toThrow(/CASE_JSON_RESERVED/);
     expect(() => withPrivateLock(cp, () => 1)).toThrow(/CASE_JSON_RESERVED/);
+    expect(() => atomicWritePrivate(cp.replace("case.json", "CASE.JSON"), "{}")).toThrow(/CASE_JSON_RESERVED/);
+    expect(() => atomicWritePrivate(cp.replace("case.json", "ｃａｓｅ.json"), "{}")).toThrow(/CASE_JSON_RESERVED/);
+    // a stale temp file (here a symlink to elsewhere) is replaced, never followed
+    const target = join(root, "cases", id, "other.txt");
+    const victim = join(root, "victim.txt");
+    writeFileSync(victim, "keep");
+    symlinkSync(victim, `${target}.tmp-${process.pid}`);
+    atomicWritePrivate(target, "new");
+    expect(readFileSync(target, "utf8")).toBe("new");
+    expect(readFileSync(victim, "utf8")).toBe("keep");
     expect(loadCase(root, id).case_id).toBe(id);
   });
 });
@@ -186,7 +196,7 @@ describe("sync-ledger (through the ledger's gated appendHearingRows)", () => {
   it("the ledger API refuses non-derived rows, bad supersedes and Claude superseding an owner row; addRow refuses derived rows", () => {
     const root = tmpRoot();
     const id = autoCase(root);
-    const base = { recorded_on: "2026-12-03", topic: "other", statement: "架空のメモ", status: "unconfirmed", source: "claude_draft", decided_by: null, decided_on: null, superseded_by: null };
+    const base = { recorded_on: "2026-12-03", topic: "other", statement: "［ヒアリング common.hours］架空のメモ", status: "unconfirmed", source: "claude_draft", decided_by: null, decided_on: null, superseded_by: null };
     expect(codes(() => appendHearingRows(root, id, [{ values: { ...base, evidence_ref: null } }], { ...claude, now: NOW }))).toContain("NOT_DERIVED_ROW");
     const derived = { ...base, source: "owner_note", evidence_ref: "notes/hearing.json" };
     const first = appendHearingRows(root, id, [{ values: derived }], { ...owner, now: NOW });
@@ -195,6 +205,8 @@ describe("sync-ledger (through the ledger's gated appendHearingRows)", () => {
     expect(codes(() => appendHearingRows(root, id, [{ values: derived, supersedes: "H-0099" }], { ...owner, now: NOW }))).toContain("SUPERSEDE_INVALID");
     expect(codes(() => appendHearingRows(root, id, [{ values: derived }], { actor: "owner", now: NOW } as never))).toContain("OWNER_GATE_REQUIRED");
     expect(codes(() => addRow(root, id, "hearing", { ...derived }, { ...owner, now: NOW }))).toContain("DERIVED_ROW_VIA_ADD");
+    expect(codes(() => appendHearingRows(root, id, [{ values: { ...derived, superseded_by: "H-0001" } }], { ...owner, now: NOW }))).toContain("SUPERSEDED_BY_ON_INPUT");
+    expect(codes(() => appendHearingRows(root, id, [{ values: { ...derived, statement: "前置きの無い文（架空）" } }], { ...owner, now: NOW }))).toContain("DERIVED_STATEMENT_PREFIX");
   });
 
   it("a mirror row cannot be edited from the workbook (DERIVED_ROW_EDIT)", () => {
@@ -211,5 +223,72 @@ describe("sync-ledger (through the ledger's gated appendHearingRows)", () => {
     const edited = join(root, "edited.xlsx");
     writeFileSync(edited, writeXlsx(sheets.map((s) => ({ name: s.name, rows: s.rows, hidden: s.hidden }))));
     expect(codes(() => importCaseWorkbook(root, id, edited, { ...owner, acceptEdits: true, now: NOW }))).toContain("DERIVED_ROW_EDIT");
+  });
+});
+
+describe("re-review fixes", () => {
+  it("a revived answer is mirrored again: answer → sync → hide → sync → show → sync", () => {
+    const root = tmpRoot();
+    const id = autoCase(root);
+    start(root, id);
+    recordAnswer(root, id, { question_id: "common.existing_site", value: "has" }, { ...claude, mode: "answer", now: NOW });
+    recordAnswer(root, id, { question_id: "common.keep_from_site", value: ["photos"] }, { ...claude, mode: "answer", now: NOW });
+    expect(syncLedger(root, id, { ...claude, now: NOW }).added).toEqual(["H-0001", "H-0002"]);
+    const flip = (v: string, why: string) => recordAnswer(root, id, { question_id: "common.existing_site", value: v, reason: why }, { ...claude, mode: "edit", now: NOW });
+    flip("none", "hide（架空）");
+    expect(syncLedger(root, id, { ...claude, now: NOW }).added).toEqual(["H-0003", "H-0004"]); // existing_site mirror, keep_from_site closed
+    flip("has", "show（架空）");
+    expect(syncLedger(root, id, { ...claude, now: NOW }).added).toEqual(["H-0005", "H-0006"]); // existing_site mirror, keep_from_site reopened
+    flip("none", "hide again（架空）");
+    flip("has", "show again（架空）");
+    // hidden and shown again between two syncs: the reopened row already says so; only existing_site changes
+    expect(syncLedger(root, id, { ...claude, now: NOW }).added).toEqual(["H-0007"]);
+    const ledger = loadCase(root, id);
+    expect(validateCase(ledger).ok).toBe(true);
+    const h = new Map(ledger.hearing.map((r) => [r.id, r]));
+    expect(h.get("H-0004")!.superseded_by).toBe("H-0006");
+    expect(h.get("H-0006")!.statement).toContain("分岐で戻った回答");
+    expect(h.get("H-0006")!.status).toBe("unconfirmed");
+    const kinds = loadHearing(root, id).record.ledger_sync.filter((x) => x.seq === 2).map((x) => x.kind);
+    expect(kinds).toEqual(["mirror", "closed", "reopened"]);
+    expect(syncLedger(root, id, { ...claude, now: NOW }).added).toEqual([]);
+  });
+
+  it("superseding a confirmed customer row asks for customer approval", () => {
+    const root = tmpRoot();
+    const id = autoCase(root);
+    const row = { recorded_on: "2026-12-03", topic: "other", statement: "［ヒアリング common.hours］架空", status: "confirmed", source: "customer_words", decided_by: "customer", decided_on: "2026-12-03", evidence_ref: "notes/hearing.json", superseded_by: null };
+    appendHearingRows(root, id, [{ values: row }], { ...owner, now: NOW });
+    const { gate, calls } = trustedGate();
+    appendHearingRows(root, id, [{ values: { ...row, status: "unconfirmed", decided_by: null, decided_on: null, statement: "［ヒアリング common.hours］架空（直し）" }, supersedes: "H-0001" }], { actor: "owner", ownerGate: gate, now: NOW });
+    expect(calls[0].actions.map((a) => a.reasons)).toEqual([["customer_approval", "supersedes_confirmed"]]);
+  });
+
+  it("a workbook cannot add a derived row, not even in a dry run", () => {
+    const root = tmpRoot();
+    const id = autoCase(root);
+    const wb = writeCaseWorkbook(root, id);
+    const sheets = readXlsx(readFileSync(wb));
+    const sheet = sheets.find((s) => s.name === "ヒアリング")!;
+    const keys = sheet.rows[0].map((h) => /\[(\w+)\]/.exec(String(h))![1]);
+    const values: Record<string, unknown> = { recorded_on: "2026-12-03", topic: "other", statement: "［ヒアリング common.hours］偽の写し", status: "unconfirmed", source: "owner_note", evidence_ref: "notes/hearing.json" };
+    sheet.rows.push(keys.map((k) => (values[k] ?? null) as never));
+    const path = join(root, "added.xlsx");
+    writeFileSync(path, writeXlsx(sheets.map((s) => ({ name: s.name, rows: s.rows, hidden: s.hidden }))));
+    expect(codes(() => importCaseWorkbook(root, id, path, { ...owner, dryRun: true, now: NOW }))).toContain("DERIVED_ROW_VIA_IMPORT");
+    expect(codes(() => importCaseWorkbook(root, id, path, { ...owner, now: NOW }))).toContain("DERIVED_ROW_VIA_IMPORT");
+  });
+
+  it("older hearing files without ledger_sync kind still load", () => {
+    const root = tmpRoot();
+    const id = autoCase(root);
+    start(root, id);
+    recordAnswer(root, id, { question_id: "common.existing_site", value: "has" }, { ...claude, mode: "answer", now: NOW });
+    syncLedger(root, id, { ...claude, now: NOW });
+    const p = hearingPath(root, id);
+    const raw = JSON.parse(readFileSync(p, "utf8"));
+    delete raw.ledger_sync[0].kind;
+    writeFileSync(p, JSON.stringify(raw));
+    expect(loadHearing(root, id).record.ledger_sync[0].kind).toBe("mirror");
   });
 });

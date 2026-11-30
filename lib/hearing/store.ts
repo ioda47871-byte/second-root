@@ -180,17 +180,15 @@ export function syncLedger(rootIn: string, id: string, opts: HearingWriteOpts): 
   const { record, bank } = loadHearing(root, id);
   const ledger = ledgerCaseFor(root, id, bank);
   const ledgerRow = new Map(ledger.hearing.map((r) => [r.id, r]));
-  const mirrorOf = new Map(record.ledger_sync.filter((s) => s.kind === "mirror").map((s) => [s.seq, s.ledger_row]));
-  const closedSeqs = new Set(record.ledger_sync.filter((s) => s.kind === "closed").map((s) => s.seq));
-  // the newest ledger row standing for each question (mirror or closing), if it is still current
-  const current = new Map<string, { row: string; seq: number }>();
+  // the newest ledger row standing for each question: mirror / reopened (the answer) or closed (hidden by a branch)
+  const current = new Map<string, { row: string; seq: number; kind: "mirror" | "closed" | "reopened" }>();
   for (const s of record.ledger_sync) {
     const a = record.answers.find((x) => x.seq === s.seq)!;
-    current.set(a.question_id, { row: s.ledger_row, seq: s.seq });
+    current.set(a.question_id, { row: s.ledger_row, seq: s.seq, kind: s.kind });
   }
   const today = opts.now.slice(0, 10);
   const items: HearingRowInput[] = [];
-  const plan: { seq: number; kind: "mirror" | "closed"; index: number | null; row?: string }[] = [];
+  const plan: { seq: number; kind: "mirror" | "closed" | "reopened"; index: number | null; row?: string }[] = [];
   const skipped: SyncResult["skipped"] = [];
   const pendingStatements = new Set<string>();
   for (const s of questionStates(bank, record)) {
@@ -200,8 +198,12 @@ export function syncLedger(rootIn: string, id: string, opts: HearingWriteOpts): 
     const prevRow = prev ? ledgerRow.get(prev.row) : undefined;
     const prevOpen = prevRow && prevRow.superseded_by === null ? prevRow : undefined;
     const ownerRowBlocks = opts.actor === "claude" && prevOpen?.recorded_by === "owner";
-    if (s.visible && !mirrorOf.has(a.seq)) {
-      if (opts.actor === "claude" && a.status === "confirmed") {
+    const reopening = s.visible && prev?.seq === a.seq && prev.kind === "closed";
+    const needsMirror = s.visible && (!prev || prev.seq !== a.seq || prev.kind === "closed");
+    if (needsMirror) {
+      // a revived answer (its question came back) is mirrored as unconfirmed until it is answered again
+      const status = reopening ? "unconfirmed" : a.status;
+      if (opts.actor === "claude" && status === "confirmed") {
         skipped.push({ question_id: s.question.id, reason: "confirmed_needs_owner" });
         continue;
       }
@@ -209,25 +211,37 @@ export function syncLedger(rootIn: string, id: string, opts: HearingWriteOpts): 
         skipped.push({ question_id: s.question.id, reason: "owner_row_needs_owner" });
         continue;
       }
-      const statement = `［ヒアリング ${s.question.id}］${s.question.prompt} → ${valueText(s.question, a.value)}${a.note ? ` ／メモ: ${a.note}` : ""}`.slice(0, 1000);
-      const same = ledger.hearing.find((r) => r.statement === statement && r.evidence_ref === HEARING_REL && r.superseded_by === null && r.status === a.status);
+      const suffix = reopening ? "（分岐で戻った回答。再確認が要る）" : "";
+      const statement = `［ヒアリング ${s.question.id}］${s.question.prompt} → ${valueText(s.question, a.value)}${a.note ? ` ／メモ: ${a.note}` : ""}`.slice(0, 1000 - suffix.length) + suffix;
+      const kind = reopening ? "reopened" : "mirror";
+      const same = ledger.hearing.find((r) => r.statement === statement && r.evidence_ref === HEARING_REL && r.superseded_by === null && r.status === status && !record.ledger_sync.some((x) => x.ledger_row === r.id));
       if (same) {
-        plan.push({ seq: a.seq, kind: "mirror", index: null, row: same.id });
+        plan.push({ seq: a.seq, kind, index: null, row: same.id });
         continue;
       }
       if (pendingStatements.has(statement)) continue;
       pendingStatements.add(statement);
-      plan.push({ seq: a.seq, kind: "mirror", index: items.length });
+      plan.push({ seq: a.seq, kind, index: items.length });
       items.push({
-        values: { recorded_on: today, topic: s.question.topic, statement, status: a.status, source: a.source, decided_by: a.decided_by, decided_on: a.decided_on, evidence_ref: HEARING_REL, superseded_by: null },
+        values: {
+          recorded_on: today,
+          topic: s.question.topic,
+          statement,
+          status,
+          source: a.source,
+          decided_by: reopening ? null : a.decided_by,
+          decided_on: reopening ? null : a.decided_on,
+          evidence_ref: HEARING_REL,
+          superseded_by: null,
+        },
         supersedes: prevOpen?.id ?? null,
       });
-    } else if (s.inactive && prevOpen && !closedSeqs.has(prev!.seq) && mirrorOf.has(prev!.seq)) {
+    } else if (s.inactive && prev && prev.kind !== "closed" && prevOpen) {
       if (ownerRowBlocks) {
         skipped.push({ question_id: s.question.id, reason: "owner_row_needs_owner" });
         continue;
       }
-      plan.push({ seq: prev!.seq, kind: "closed", index: items.length });
+      plan.push({ seq: prev.seq, kind: "closed", index: items.length });
       items.push({
         values: {
           recorded_on: today,

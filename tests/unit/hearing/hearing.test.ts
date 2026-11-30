@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listTrades, loadBank } from "@/lib/hearing/banks";
+import { bankWarnings, listTrades, loadBank } from "@/lib/hearing/banks";
 import { AUTOMOTIVE_PACK } from "@/lib/hearing/banks/automotive";
 import { COMMON_PACK } from "@/lib/hearing/banks/common";
 import { buildRequestMessage, renderQuestionSheet, requestMessageProblems } from "@/lib/hearing/documents";
@@ -39,6 +39,7 @@ describe("question bank", () => {
   it("every registered trade loads and validates (automotive first)", () => {
     expect(listTrades()).toContain("automotive");
     for (const t of listTrades()) expect(() => loadBank(t)).not.toThrow();
+    for (const t of listTrades()) expect(bankWarnings(t)).toEqual([]);
     expect(validatePack(COMMON_PACK).problems).toEqual([]);
     expect(validatePack(AUTOMOTIVE_PACK, [validatePack(COMMON_PACK).pack!]).problems).toEqual([]);
   });
@@ -275,7 +276,8 @@ describe("material-request message and question sheet", () => {
     expect(requestMessageProblems("三万円から承ります")).toContain("AMOUNT");
     expect(requestMessageProblems("五千円")).toContain("AMOUNT");
     for (const w of ["無償で", "タダで", "特別価格", "キャンペーン中", "お値打ち"]) expect(requestMessageProblems(w)).toContain("PRICE_INCENTIVE");
-    for (const w of ["今月中に", "今週中に", "最短で", "3日以内", "期限は", "5日で仕上げ", "十日まで"]) expect(requestMessageProblems(w)).toContain("DEADLINE");
+    for (const w of ["今月中に", "今週中に", "最短で", "3日以内", "期限は", "5日で仕上げ", "十日まで", "年内に", "月末にお届け", "来月中旬", "すぐに対応", "一週間後"]) expect(requestMessageProblems(w)).toContain("DEADLINE");
+    expect(requestMessageProblems("格安で")).toContain("PRICE_INCENTIVE");
   });
   it("the first-meeting sheet lists every first-meeting question with its branch, and nothing from later collection", () => {
     const sheet = renderQuestionSheet(bank);

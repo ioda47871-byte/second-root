@@ -102,7 +102,7 @@
 - 質問を束の順に見て、条件は「**見えている**前の質問の回答」だけで判定する。親が見えなくなると、その下の枝も全部見えなくなる（**親が見えないとき、子の条件は親の古い回答を見ない**。たとえば「今のサイト: ある → 残すもの」で、今のサイトを「ない」に直すと、残すものの回答があっても、残すものを条件にする質問はすべて見えなくなる）。
 - 退役した質問（`retired`）は見えない質問と同じ扱いで、それを条件にする質問は古い回答があっても見えない。束の検査はその依存を注意（`RETIRED_DEPENDENCY`）として出す。
 - 親の回答を直して見えなくなった質問の回答は、記録に**残し**（`inactive`）、仕様には使わない。`status` に出る。台帳への写しでは、その質問の行を「分岐で対象外」の閉じる行で置き換える。
-- 親をもう一度直して質問が**戻ってきた**とき、古い回答は「分岐で戻った回答」（`revived`）として扱い、仕様では【未確認】にして §8 に載せる。もう一度答える（edit）と外れる。
+- 親をもう一度直して質問が**戻ってきた**とき、古い回答は「分岐で戻った回答」（`revived`）として扱い、仕様では【未確認】にして §8 に載せる。もう一度答える（edit）と外れる。台帳への写しでは、閉じる行を「分岐で戻った回答。再確認が要る」の未確認の行（`ledger_sync[].kind = reopened`）で置き換える。
 - `next` は、見えていて未回答の質問を、初回 → 後日の回収、束の順で出す。
 
 ## 4. 制作仕様（P0-B）
@@ -192,5 +192,7 @@ npx tsx scripts/hearing/cli.ts sync-ledger --case ID --by owner
 - 依頼文の検査は語の一覧による見張りで、言い換えた約束は拾えないことがある。
 - `sync-ledger` は台帳の関所つきの API `appendHearingRows` だけを使い、派生の行（`evidence_ref = notes/hearing.json`）を足し、置き換える行の `superseded_by` を設定する。派生の行はブックから直せない（`DERIVED_ROW_EDIT`）し、`add hearing` で作れない（`DERIVED_ROW_VIA_ADD`）。Claude は確定の回答と、オーナーが記録した行の置き換えを飛ばして名前を出す（オーナーが実行する）。
 - **`case.json` を書くのは台帳の store だけ**。中立の部品 `lib/private-store/fs.ts`（`ensurePrivateDir`・`atomicWritePrivate`・`withPrivateLock`・`isLedgerCaseFile`・`PrivateStoreError`）は `case.json` とその一時・ロックのファイルを拒否する（`CASE_JSON_RESERVED`）。
-- 回答の記録の形を 2026-12-01 に変えた（`ledger_sync[].kind`）。実案件の記録はまだ無いので移行はしていない。
+- 回答の記録の形を 2026-12-01 に変えた（`ledger_sync[].kind`: mirror／closed／reopened）。kind の無い古いファイルは mirror として読む。
+- 台帳の `appendHearingRows` は、入力の `superseded_by` が null であること、文が `［ヒアリング <質問ID>］` で始まることを求め、確定（お客様の決定）の行を置き換えるときは `customer_approval` を求める。ブックからの取り込みは派生の行を新しく足せない（`DERIVED_ROW_VIA_IMPORT`、dry run でも）。
+- 一時ファイルは、残った古いもの（シンボリックリンクを含む）を消してから排他的に作る（中立の部品と台帳の store の両方）。`case.json` の判定は NFKC の後に大文字・小文字を区別しない。
 - 回答の記録は 3000 件、台帳のヒアリングの表は 500 行が上限。

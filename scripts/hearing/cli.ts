@@ -30,7 +30,7 @@
 import { isClaudeSession, makeOwnerGate, OwnerConfirmationError, resolveActor } from "../../lib/case-ledger/actor";
 import { readSync } from "node:fs";
 import { LedgerError, resolveRoot, type ActorOpts } from "../../lib/case-ledger/store";
-import { listTrades, loadBank } from "../../lib/hearing/banks";
+import { bankWarnings, listTrades, loadBank } from "../../lib/hearing/banks";
 import { renderQuestionSheet } from "../../lib/hearing/documents";
 import { HearingError, history, nextQuestions, parseValue, progress, questionById, valueText, type AnswerInput } from "../../lib/hearing/engine";
 import { ANSWER_SOURCES, PHASE_LABEL, PHASES, type Phase } from "../../lib/hearing/schema";
@@ -157,10 +157,15 @@ function main(argv: string[]): number {
   const { flags } = parse(rest);
   switch (cmd) {
     case "trades":
-      for (const t of listTrades()) console.log(`${t}\t${loadBank(t).label}`);
+      for (const t of listTrades()) {
+        console.log(`${t}\t${loadBank(t).label}`);
+        for (const w of bankWarnings(t)) console.error(`warn ${w.code}@${w.path}${w.message ? ` (${w.message})` : ""}`);
+      }
       return 0;
     case "sheet": {
-      process.stdout.write(renderQuestionSheet(loadBank(need(flags, "trade")), phaseOf(str(flags, "phase")) ?? "first_meeting"));
+      const trade = need(flags, "trade");
+      for (const w of bankWarnings(trade)) console.error(`warn ${w.code}@${w.path}${w.message ? ` (${w.message})` : ""}`);
+      process.stdout.write(renderQuestionSheet(loadBank(trade), phaseOf(str(flags, "phase")) ?? "first_meeting"));
       return 0;
     }
     case "start": {

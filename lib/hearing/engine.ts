@@ -354,8 +354,9 @@ export function checkRecord(input: unknown, bank: Bank): { record: HearingRecord
   const synced = new Set<string>();
   r.ledger_sync.forEach((s, i) => {
     if (!bySeq.has(s.seq)) err("LEDGER_SYNC_SEQ_UNKNOWN", `ledger_sync[${i}]`);
-    if (synced.has(`${s.seq}:${s.kind}`)) err("LEDGER_SYNC_DUPLICATE", `ledger_sync[${i}]`);
-    synced.add(`${s.seq}:${s.kind}`);
+    // a row id stands for one sync entry; the same answer may be closed and reopened more than once
+    if (synced.has(s.ledger_row)) err("LEDGER_SYNC_DUPLICATE", `ledger_sync[${i}]`);
+    synced.add(s.ledger_row);
   });
   return { record: errors.length ? null : r, errors };
 }

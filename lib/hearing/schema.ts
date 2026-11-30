@@ -198,10 +198,15 @@ export const Answer = z.strictObject({
 export type Answer = z.infer<typeof Answer>;
 
 /**
- * One ledger row written by sync-ledger. `mirror`: the answer itself. `closed`: the answer's question was hidden by a
+ * One ledger row written by sync-ledger. `mirror`: the answer itself. `reopened`: the answer again after its question came back. `closed`: the answer's question was hidden by a
  * branch, so its mirror row was superseded by a closing row (the answer stays in this record as inactive).
  */
-export const LedgerSync = z.strictObject({ seq: z.number().int().min(1), ledger_row: z.string().regex(/^H-\d{4}$/), kind: z.enum(["mirror", "closed"]) });
+export const LedgerSync = z.strictObject({
+  seq: z.number().int().min(1),
+  ledger_row: z.string().regex(/^H-\d{4}$/),
+  /** Older files have no kind: they only held mirrors. `reopened`: a revived answer mirrored again after a closing row. */
+  kind: z.enum(["mirror", "closed", "reopened"]).default("mirror"),
+});
 
 export const HearingRecord = z.strictObject({
   schema: z.literal(HEARING_SCHEMA),

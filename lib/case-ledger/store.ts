@@ -86,7 +86,13 @@ export const casePath = (root: string, id: string) => join(caseDir(root, id), "c
 /** Write a temp file, fsync it, rename it over the target, fsync the directory (survives a crash or power loss). */
 function atomicWrite(path: string, data: string | Buffer) {
   const tmp = `${path}.tmp-${process.pid}`;
-  const fd = openSync(tmp, "w", 0o600);
+  // a stale temp file (or a symlink planted there) is removed, then the temp file is created exclusively
+  try {
+    unlinkSync(tmp);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  const fd = openSync(tmp, "wx", 0o600);
   try {
     writeSync(fd, typeof data === "string" ? Buffer.from(data, "utf8") : data);
     fsyncSync(fd);
@@ -402,6 +408,9 @@ export type HearingRowInput = {
  * that is not derived, unknown or already superseded (SUPERSEDE_INVALID), and Claude superseding a row the owner
  * recorded (SUPERSEDE_OWNER_ROW_BY_CLAUDE).
  */
+/** A mirror row's statement names the hearing question it mirrors (lib/hearing sync-ledger). */
+const DERIVED_STATEMENT_RE = /^［ヒアリング [a-z][a-z0-9]*(\.[a-z][a-z0-9_]*){1,3}］/;
+
 export function appendHearingRows(rootIn: string, id: string, items: HearingRowInput[], opts: WriteOpts & { expectRevision?: number }): { record: CaseRecord; warnings: Finding[]; rowIds: string[] } {
   const root = assertRootAllowed(rootIn);
   const rec = loadCase(root, id);
@@ -415,15 +424,21 @@ export function appendHearingRows(rootIn: string, id: string, items: HearingRowI
     const p = `hearing+${i}`;
     const unknown = Object.keys(item.values).filter((k) => !known.has(k) || k === "id");
     if (unknown.length) problems.push({ code: "FIELD_UNKNOWN", path: p, message: unknown.join(",") });
+    if (item.values.superseded_by !== null && item.values.superseded_by !== undefined) problems.push({ code: "SUPERSEDED_BY_ON_INPUT", path: p, message: "a new row is never superseded; pass `supersedes` for the row it replaces" });
     const row = rowFrom("hearing", item.values);
     if (!isDerivedHearingRow(row)) problems.push({ code: "NOT_DERIVED_ROW", path: p });
+    if (typeof row.statement !== "string" || !DERIVED_STATEMENT_RE.test(row.statement)) problems.push({ code: "DERIVED_STATEMENT_PREFIX", path: p, message: "a mirror row starts with ［ヒアリング <question id>］" });
     for (const code of applyActor("hearing", row, opts.actor, true)) problems.push({ code, path: p });
     row.id = nextRowId("hearing", rows);
     if (item.supersedes) {
       const old = rows.find((r) => r.id === item.supersedes);
       if (!old || !isDerivedHearingRow(old) || old.superseded_by !== null) problems.push({ code: "SUPERSEDE_INVALID", path: p, message: item.supersedes });
       else if (opts.actor === "claude" && old.recorded_by === "owner") problems.push({ code: "SUPERSEDE_OWNER_ROW_BY_CLAUDE", path: p, message: item.supersedes });
-      else rows = rows.map((r) => (r.id === item.supersedes ? { ...r, superseded_by: row.id } : r));
+      else {
+        rows = rows.map((r) => (r.id === item.supersedes ? { ...r, superseded_by: row.id } : r));
+        // replacing a decision the customer made is itself a customer decision (the owner retypes the case id)
+        if (old.status === "confirmed" && old.decided_by === "customer") actions.push({ ref: `hearing:${old.id}`, reasons: ["customer_approval", "supersedes_confirmed"], amount_jpy: null });
+      }
     }
     rows.push(row);
     rowIds.push(String(row.id));
@@ -515,6 +530,8 @@ export function importCaseWorkbook(rootIn: string, id: string, file: string, opt
   const rec = loadCase(root, id);
   const merged = mergeWorkbook(rec, readXlsx(readInput(file)), { actor: opts.actor, acceptEdits: opts.acceptEdits });
   const mergeWarnings: Finding[] = merged.warnings.map((w) => ({ code: w.code, path: `${w.sheet}:${w.row}`, message: w.detail }));
+  const derivedAdded = (merged.added.hearing ?? []).filter((rid) => merged.record.hearing.some((h) => h.id === rid && isDerivedHearingRow(h)));
+  if (derivedAdded.length) throw new LedgerError("DERIVED_ROW_VIA_IMPORT", derivedAdded.map((rid) => ({ code: "DERIVED_ROW_VIA_IMPORT", path: `hearing:${rid}`, message: "rows pointing at notes/hearing.json come from scripts/hearing sync-ledger" })));
   const unchanged = Object.keys(merged.added).length === 0 && Object.keys(merged.edited).length === 0;
   if (unchanged) return { ...merged, record: rec, warnings: mergeWarnings, unchanged, workbookError: null };
   const withImport = { ...merged.record, imports: [...merged.record.imports, importEntry(merged, opts.actor, opts.now)] };
@@ -564,6 +581,7 @@ export function importNewCase(rootIn: string, file: string, opts: WriteOpts & { 
   // unless the header and every row are valid.
   const withMeta = sheets.map((s) => (s.name === "_meta" ? { ...s, rows: s.rows.map((r) => (r[0] === "case_id" ? ["case_id", id] : r[0] === "revision" ? ["revision", 0] : r)) } : s));
   const merged = mergeWorkbook(fresh, withMeta, { actor: opts.actor });
+  if (merged.record.hearing.some(isDerivedHearingRow)) throw new LedgerError("DERIVED_ROW_VIA_IMPORT");
   const rec = { ...merged.record, imports: [importEntry(merged, opts.actor, opts.now)] };
   precheck(root, null, rec, opts.actor);
   gate(opts, id, importOwnerActions(merged, false));

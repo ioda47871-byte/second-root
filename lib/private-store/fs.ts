@@ -22,9 +22,9 @@ export class PrivateStoreError extends Error {
   }
 }
 
-/** True for the ledger's canonical file and its siblings (case.json, case.json.lock, case.json.tmp-*). */
+/** True for the ledger's canonical file and its siblings (case.json, case.json.lock, case.json.tmp-*), any case, after NFKC. */
 export function isLedgerCaseFile(path: string): boolean {
-  return /^case\.json($|\.)/.test(basename(path));
+  return /^case\.json($|\.)/i.test(basename(path).normalize("NFKC"));
 }
 
 function refuseLedger(path: string) {
@@ -42,7 +42,13 @@ export function ensurePrivateDir(path: string): void {
 export function atomicWritePrivate(path: string, data: string | Buffer): void {
   refuseLedger(path);
   const tmp = `${path}.tmp-${process.pid}`;
-  const fd = openSync(tmp, "w", 0o600);
+  // a stale temp file (or a symlink planted there) is removed, then the temp file is created exclusively
+  try {
+    unlinkSync(tmp);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  const fd = openSync(tmp, "wx", 0o600);
   try {
     writeSync(fd, typeof data === "string" ? Buffer.from(data, "utf8") : data);
     fsyncSync(fd);

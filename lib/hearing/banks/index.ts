@@ -8,7 +8,7 @@
  * Nothing else changes: the engine, the spec generator, the sheet and the CLI read whatever is registered. Every pack
  * is validated here (validatePack); a pack with problems throws at load, and the unit tests load every pack.
  */
-import { HearingError, mergeBank, validatePack } from "../engine";
+import { HearingError, mergeBank, validatePack, type Finding } from "../engine";
 import type { Bank, BankPack } from "../schema";
 import { AUTOMOTIVE_PACK } from "./automotive";
 import { COMMON_PACK } from "./common";
@@ -38,4 +38,12 @@ export function loadBank(trade: string): Bank {
   if (!pack || problems.length) throw new HearingError("BANK_INVALID", problems.map((p) => ({ ...p, path: `${trade}.${p.path}` })));
   if (pack.trade !== trade) throw new HearingError("BANK_INVALID", [{ code: "TRADE_KEY_MISMATCH", path: trade }]);
   return mergeBank(common, pack);
+}
+
+/** The non-blocking findings of a registered trade's packs (e.g. RETIRED_DEPENDENCY). Shown by `trades` and `sheet`. */
+export function bankWarnings(trade: string): Finding[] {
+  if (!TRADE_PACKS[trade]) throw new HearingError("TRADE_NOT_REGISTERED", [{ code: "TRADE_NOT_REGISTERED", path: trade }]);
+  const common = validatePack(COMMON_PACK);
+  const pack = validatePack(TRADE_PACKS[trade], common.pack ? [common.pack] : []);
+  return [...common.warnings.map((w) => ({ ...w, path: `common.${w.path}` })), ...pack.warnings.map((w) => ({ ...w, path: `${trade}.${w.path}` }))];
 }
