@@ -77,14 +77,14 @@ export function initRoot(rootIn: string): string {
   return root;
 }
 
-const caseDir = (root: string, id: string) => {
+export const caseDir = (root: string, id: string) => {
   if (!CASE_ID_RE.test(id)) throw new LedgerError("CASE_ID_INVALID");
   return join(root, "cases", id);
 };
 export const casePath = (root: string, id: string) => join(caseDir(root, id), "case.json");
 
 /** Write a temp file, fsync it, rename it over the target, fsync the directory (survives a crash or power loss). */
-function atomicWrite(path: string, data: string | Buffer) {
+export function atomicWrite(path: string, data: string | Buffer) {
   const tmp = `${path}.tmp-${process.pid}`;
   const fd = openSync(tmp, "w", 0o600);
   try {
@@ -120,7 +120,7 @@ export function rootModeWarning(rootIn: string): string | null {
  * exists" is CASE_LOCKED; the message names the lock. A lock left by a crashed process: check that the pid in it is
  * not running (`ps -p <pid>`), then delete the .lock file by hand.
  */
-function withLock<T>(path: string, fn: () => T): T {
+export function withLock<T>(path: string, fn: () => T): T {
   const lock = `${path}.lock`;
   let fd: number;
   try {

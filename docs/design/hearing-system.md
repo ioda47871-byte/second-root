@@ -1,0 +1,186 @@
+# ヒアリングの仕組み（P0-A）と、回答から作る制作仕様（P0-B）
+
+- 位置づけ: 2026-11-30 のオーナー方針（見込み客 → ヒアリング → 仕様 → 素材 → 制作 → 納品 → 請求 → 入金 → 利益 を標準にする）のうち、**ヒアリング → 仕様**の部分。`cms-seo-trade-generalization.md` §9 の「ヒアリングの結果（事実）→ 制作仕様」を、コードとして最初に形にしたもの。
+- 範囲: **自動車（コーティング・フィルム・板金塗装）**だけを通しで作った。ほかの業種は対象外で、足す場所（§6）だけを用意した。
+- 事前承認の範囲: 架空のデータとローカルのコード、テスト、feature ブランチへの push。**承認されていないもの**: 実案件での利用の開始、お客様への送付、価格・契約条件の決定。この文書は承認でも約束でもない。
+- 実装: `lib/hearing/`（schema・engine・spec・documents・store・banks）、CLI `scripts/hearing/cli.ts`、テスト `tests/unit/hearing/`（架空の案件 `CASEF-202612-001` だけ）。
+- 正本の研究: `docs/design/info-structure-research/README.md`・`automotive.md`（質問の【初回】／【後日の回収】、構成案、CMS の collection）。
+
+## 0. 結論（5 行）
+
+1. **質問は宣言的なデータ**（`lib/hearing/banks/*.ts`、`satisfies BankPack` の型と zod の検査）。全業種の共通の質問 + 業種の質問 + 分岐の条件 + 生成の規則 + サイトマップの節点を、コードではなくデータで持つ。業種を足すのはデータ 1 つと登録 1 行。
+2. **回答は案件台帳の隣**（`~/second-root-business/cases/<案件ID>/notes/hearing.json`、0600）。案件台帳の案件ID・状態の語（確定・提案・未確定）・実行者の見張り・置き場の守り（git の作業ツリーと `~/sr-runs` の拒否、0700/0600、ロックと一時ファイル → rename、版の確認）を**そのまま使い**、作り直していない。`sync-ledger` で案件台帳のヒアリングの表に 1 回答 1 行を写し、確定・提案・未確定の数は台帳の集計に一本化する。
+3. **回答は追記だけ**。直すときは前の回答を `replaces` で指す新しい回答を足すので、どの質問も履歴が残る。1 問ずつ保存するので、途中で止めても `next` で続きから聞ける。
+4. **生成する仕様の全項目に印**: 【確定】（お客様かオーナーが決めた回答だけ）／【提案】（生成した項目はすべてこれ。AI の生成物は決して確定にならない）／【未確認】（未回答・未定・未確認の回答）。価格・契約条件・お客様の希望を AI は決めず、生成もしない。
+5. 初回の商談で使う**質問シート**（Markdown、印刷用）を `sheet` で出せる。初回は「目的・情報構造・掲載方針・更新範囲」だけ（SR-SALES-002）で、数値・一覧・写真は後日の回収に回す。
+
+## 1. 流れ
+
+```
+営業台帳の候補 ─→ 案件台帳 new（CASE-YYYYMM-NNN、trade=auto）
+                    │
+   質問シート（sheet）を印刷 → 初回の商談で書き込む
+                    │
+   hearing start → answer / edit（1 問ずつ保存。next で次の質問、status で進み具合）
+                    │       ↑ 分岐: 回答で次の質問が変わる
+                    │
+   後日の回収（店の事実・素材）→ answer
+                    │
+   generate-spec → spec.json / spec.md（10 の節、全項目に印）
+   request-message → request-message.md（お客様あての下書き。送るのはオーナー）
+   sync-ledger → 案件台帳のヒアリングの表（確定・提案・未確定の数）
+                    │
+   （次の段）仕様 → trade profile → CMS の設定（cms-seo-trade-generalization.md §9）
+```
+
+| 段 | 誰が | 何を |
+|---|---|---|
+| 初回の商談 | オーナー（Claude は同席しない） | 質問シートに印とお客様の言葉。決まったものに「決定」、決まらないものに「未定」 |
+| 入力 | オーナー（`--by owner`）または Claude（`--by claude`） | オーナーは「確定」を入れられる。Claude はお客様の言葉を「未確認」として書き写すだけ（確定は入れられない） |
+| 読み合わせ | オーナーとお客様 | 未確認の回答をお客様に確かめ、オーナーが `edit --status confirmed --decided-by customer` で確定にする |
+| 仕様の生成 | Claude か オーナー | 生成物はすべて【提案】。オーナーが読み、お客様とサイトマップを確認する |
+| 素材の依頼 | オーナーが送る | 下書きの宛名・署名をオーナーが入れて送る。Claude はお客様に連絡しない |
+
+## 2. 質問（自動車で通したもの）
+
+| 区分 | 初回 | 後日の回収 |
+|---|---|---|
+| 目的 | 目的（複数）、来てほしいお客様、公開時期の希望、今のサイトの有無 →（ある）残すもの →（ある・SNS）困っていること | 今のサイトの契約者 |
+| 情報構造 | 連絡の手段、LINE 公式アカウント（ない／ある／作りたい／分からない）→ LINE で受けたいこと →（作りたい）作り方（お店の名義）、紹介する作業 → 主力 → 分類の軸（コーティング系: グレード・新車中古・範囲・車格／板金: 症状・部位・保険）、写真での見積もり相談 | LINE の ID（ある のとき） |
+| 掲載方針 | 価格の見せ方（一覧／範囲／項目ごと／事例ごと／決まり方だけ／触れない）→ 税の表記・価格の分け方、住所の公開範囲、スタッフの写真、お客様の声、保険の説明（板金）、代車（板金・整備）、実績に載せる欄、お客様の車の写真 →（同意を取る）同意の取り方・ナンバーの扱い | 商品名・グレードの違い・保険の説明の中身・代車の条件・保証・支払い・引き取り・予約の決まり・設備 |
+| 更新範囲 | 更新する人 →（お店）更新したいもの・頻度、施工写真の量、実績を足す人 | 更新の画面を使う人の数と役割 |
+| 素材 | — | ロゴ |
+
+- 研究の示唆（`automotive.md` §12 ①〜⑦）と対応: ① 分類の軸、② 価格の出し方と税、③ 実績の欄と同意、④ 保険・代車・保証・支払い（後日）、⑤ 連絡の手段と写真の見積もり、⑥ 誰が実績を足すか、⑦ 商品名・写真（後日）。
+- **質問にしないもの**: 価格の金額、制作の料金、契約の条件。お店の価格は「見せ方」だけを聞き、数値は後日にお店の資料から受け取る（生成物は金額を書かない）。
+- `reserved`（お客様の希望: 目的・来てほしいお客様・公開時期・困っていること）は、AI が下書き・提案できない（`AI_PROPOSES_RESERVED_TOPIC`）。
+
+## 3. データの形
+
+### 3.1 質問の束（`sr_hearing_bank_v1`、公開の repo）
+
+| 欄 | 中身 |
+|---|---|
+| `trade`・`label`・`ledger_trade`・`version` | 業種の名前、案件台帳の `trade`（自動車は `auto`。違う案件では始められない）、版 |
+| `questions[]` | `id`（`<業種>.<名前>`、一度使った ID の意味を変えない。消さずに `retired`）・`phase`（first_meeting／later_collection）・`area`（purpose／structure／publishing／update／facts／materials）・`topic`（案件台帳のヒアリングの話題）・`kind`（single／multi／text）・`prompt`・`help`・`options[]`・`when`（分岐）・`reserved`・`ask`（お客様向けの言い方。依頼文に使う） |
+| `when` | `{q, is}`・`{q, in}`・`{q, has}`・`{q, has_any}`・`{q, answered}`、`all`／`any`／`not` で組む。**前の質問だけ**を指せる（1 回で見える・見えないが決まる） |
+| `sitemap[]` | 節点（`id`・`parent`・`title`・`role`・`sections`・`when`）。`each` で「選んだ作業ごとに 1 頁」 |
+| `rules[]` | `when` が真なら、頁の節・機能・CMS・写真・資料・タスクに項目を足す。文の中の `{labels:<質問ID>}` は選んだ選択肢の名前になる（自由記述は入らない） |
+
+読み込み時の検査（`validatePack`、テストが全業種を読み込む）: ID の重複・接頭辞、後ろの質問や無い選択肢を指す条件、自由記述の値への条件、**初回の質問が 4 つの区分以外**（`FIRST_MEETING_AREA`）、予算・契約・希望の話題に `reserved` が無い、選択肢の無い選択式、無い頁への節、知らない差し込み、親の無い節点など。
+
+### 3.2 回答の記録（`sr_hearing_v1`、非公開の置き場だけ）
+
+| 欄 | 中身 |
+|---|---|
+| `case_id`・`fictional`・`trade`・`bank_versions`・`started_on`・`started_by` | 案件台帳の案件ID（台帳の案件が先に必要）。`CASEF-` と `fictional` の一致 |
+| `answers[]` | `seq`（1 から連番）・`question_id`・`value`（選択の値／値の配列／お客様の言葉／`null` = 未定）・`status`（confirmed／producer_proposal／unconfirmed）・`source`（customer_words／owner_note／claude_draft）・`decided_by`（customer／owner）・`decided_on`・`note`・`evidence_ref`・`recorded_by`（実行者から付く）・`recorded_at`・`replaces`（直した回答の seq）・`reason`（直した理由、必須） |
+| `ledger_sync[]` | 台帳に写した回答の seq と台帳の行ID（H-0001…） |
+| `revision`・`updated_at` | 版（古い読み込みからの書き込みは `REVISION_CONFLICT`） |
+
+規則（`checkRecord`。台帳の `check.ts` と同じ名前の印）: 確定には決めた人と日付（`CONFIRMED_WITHOUT_DECIDER`）、AI の下書きは確定にならない（`AI_DRAFT_CONFIRMED`）、確定を Claude が記録しない（`CONFIRMED_BY_CLAUDE`）、未確定に決めた人を書かない（`DECIDER_ON_OPEN_ITEM`）、未定（null）は必ず未確認（`UNDECIDED_NOT_UNCONFIRMED`）、選択肢に無い値（`VALUE_OPTION_UNKNOWN`）、直しは最新の回答を指し理由を書く（`EDIT_MUST_REPLACE_LATEST`・`EDIT_WITHOUT_REASON`）。
+
+実行者（`--by owner|claude` か `SR_LEDGER_ACTOR`、既定なし）が claude のとき拒否: 確定の回答（`CONFIRMED_BY_CLAUDE_ACTOR`）、**確定の回答の書き換え**（`REPLACE_CONFIRMED_BY_CLAUDE_ACTOR`、人が決めたことは人が直す）。owner が `claude_draft` を名乗るのも拒否。台帳と同じく**正直な間違いを止める見張り**で、偽って `--by owner` を名乗る者は止められない。
+
+### 3.3 置き場
+
+```
+~/second-root-business/cases/<案件ID>/
+  case.json             案件台帳（先に必要）
+  notes/hearing.json    0600  回答（追記だけ、履歴つき）
+  spec.json / spec.md   0600  生成した制作仕様
+  request-message.md    0600  生成した素材の依頼文（下書き）
+```
+
+公開の repo に置くのは、質問の束・スキーマ・生成のコード・架空の回答（`tests/unit/hearing/fixtures/`）・テストだけ。実案件の回答は repo にも Issue にも書かない。
+
+### 3.4 分岐の決まり方
+
+- 質問を束の順に見て、条件は「**見えている**前の質問の回答」だけで判定する。親が見えなくなると、その下の枝も全部見えなくなる。
+- 親の回答を直して見えなくなった質問の回答は、記録に**残し**（`inactive`）、仕様には使わない。`status` に出る。
+- `next` は、見えていて未回答の質問を、初回 → 後日の回収、束の順で出す。
+
+## 4. 制作仕様（P0-B）
+
+`generate-spec` が `spec.json`（機械用、`sr_hearing_spec_v1`）と `spec.md`（人用）を書く。
+
+| 節 | 中身 | 印 |
+|---|---|---|
+| 1 ヒアリングの結果 | 見えている質問の全部（初回・後日の回収）。回答・決めた人と日・修正の回数・メモ | 回答の状態のまま（確定／提案／未確認）。未回答と未定は未確認 |
+| 2 サイトマップの案 | 節点の木。選んだ作業ごとにサービスの頁 | 提案 |
+| 3 必要な頁 | 頁ごとの役割と節（規則で足した節を含む。板金の節は板金の頁だけ、など） | 提案 |
+| 4 必要な機能 | 連絡の入口・電話のリンク・フォーム・LINE のリンク・価格の表示・CMS・写真の見積もりなど | 提案 |
+| 5 CMS で管理する項目 | `shop`・`news`・`works`（掲載してよい欄、板金なら part／damageType、日数を出すなら duration） | 提案 |
+| 6 必要な写真 | 外観・施工前後・お客様の車（同意のあるものだけ）・作業場など | 提案 |
+| 7 必要な資料 | 今のサイトの内容・価格の元の資料・商品のカタログなど | 提案 |
+| 8 未確認の事項 | 未回答・未定・未確認の回答 | 未確認 |
+| 9 素材の依頼文 | §5 | — |
+| 10 制作タスク | 読み合わせ・サイトマップの確認・素材と権利・同意の記録・公開前の検査・納品など | 提案 |
+
+- 生成した項目には `basis`（根拠の質問）と `basis_unconfirmed`（根拠に未確認がある）が付く。Markdown では「（根拠の回答に未確認あり）」と出る。確定の回答から作った項目でも、**生成した時点で提案**である（サイトマップを決めるのはお客様とオーナー）。
+- **Identity Lock**: 生成する文は、束の一般的な文と、お客様が選んだ選択肢の名前だけ。自由記述の回答はヒアリングの結果の表にだけ、そのまま出る（テストが、自由記述の目印の語が他の節に出ないことを確かめる）。分からない事実は「（未確認）」と出し、補わない。金額は生成しない（テストで円・万円・￥を確かめる）。
+- AI が決めないもの（仕様の冒頭に毎回書く）: 価格（制作の料金・お店の価格の数値）、契約の条件（範囲・日程・支払い）、お客様の希望。
+
+## 5. 素材の依頼文と質問シート
+
+- 依頼文（`request-message`）: 丁寧な日本語、宛名と署名は `{お客様名}`・`{担当者名}` の差し込みのまま（名前を生成しない）。並べるのは、生成した写真・資料のうちお客様向けの言い方（`ask`）があるものと、後日の回収で未回答・未定の事実。人や他の方の車が写る写真は掲載の可否を先に確かめてもらう一文を入れる。
+- 依頼文の検査（`requestMessageProblems`）: 金額（数字＋円・万、￥）、無料・割引、約束（必ず・確実に・保証します・お約束）、期限（〜までに完成／公開、日以内、納期）が入っていれば生成を止める（`REQUEST_MESSAGE_FORBIDDEN_WORDING`）。これは見張りで、送る前にオーナーが読む。
+- 質問シート（`sheet --trade automotive`）: 初回の質問を区分ごとに番号つきで、選択肢のチェック欄・未定／決定の欄・メモの欄。分岐は「（Q4 が「ある」のとき）」と書く。価格・料金・契約はこのシートで扱わないことを冒頭に書く。`--phase later_collection` で後日の回収の一覧も出せる。お客様のデータは入らない（業種で同じ紙）。
+
+## 6. ほかの業種への広げ方（拡張点）
+
+1. `lib/hearing/banks/<業種>.ts` を**データとして**書く（`satisfies BankPack`）。質問の ID は `<業種>.` で始める。質問・構成案・CMS の collection は `info-structure-research/<業種>.md` の §11（構成案）と §12（示唆の【初回】／【後日の回収】）から取る。
+2. `lib/hearing/banks/index.ts` の `TRADE_PACKS` に 1 行足す。
+3. engine・仕様の生成・質問シート・CLI は変えない。読み込みの検査と、テストの「登録した全業種が読み込める」が通れば使える。
+
+業種ごとに変わるのは、分類の軸・実績の欄・価格の出し方・連絡の手段（README §0 の 2）で、質問の骨格（目的・情報構造・掲載方針・更新範囲）と共通の質問（`common.*`）は変えない。次の候補と、業種ごとの論点:
+
+| 業種 | 業種の質問の中心（研究の §12 から） | 案件台帳の trade |
+|---|---|---|
+| 美容 | 人物写真の同意、予約ポータルとの関係、体調の質問 | salon |
+| 外構・工務店 | 施主の特定を防ぐ実績の欄、段階別の流れ | builder |
+| 飲食 | 営業時間・季節の品・外部予約 | bakery・cafe・restaurant |
+| 専門加工 | 何が作れるか、図面と形式、守秘 | （台帳の trade に無い。足すなら台帳の変更） |
+
+注意: 業種の規則で新しい CMS の欄や collection を出すときは、`cms-seo-trade-generalization.md` §9 のとおり、profile の既にある鍵に対応するものだけを仕様に書き、新しい欄はコードの変更（試験つき）として扱う。
+
+## 7. CLI
+
+```
+npx tsx scripts/hearing/cli.ts trades
+npx tsx scripts/hearing/cli.ts sheet --trade automotive [--phase first_meeting|later_collection]  > sheet.md
+npx tsx scripts/hearing/cli.ts start --case CASE-202612-001 --trade automotive --on 2026-12-05 --by owner
+npx tsx scripts/hearing/cli.ts next --case ID [--phase later_collection] [--limit 5]
+npx tsx scripts/hearing/cli.ts answer --case ID --q automotive.services --value "coating,板金塗装" \
+    --status confirmed --decided-by customer --decided-on 2026-12-05 --by owner
+npx tsx scripts/hearing/cli.ts answer --case ID --q common.tax_notation --value 未定 --by owner
+npx tsx scripts/hearing/cli.ts edit --case ID --q automotive.photo_estimate --value both --reason "フォームでも受けたい" --by owner
+npx tsx scripts/hearing/cli.ts status --case ID [--history common.existing_site] [--json]
+npx tsx scripts/hearing/cli.ts generate-spec --case ID --by claude
+npx tsx scripts/hearing/cli.ts request-message --case ID --by claude
+npx tsx scripts/hearing/cli.ts sync-ledger --case ID --by owner
+```
+
+- 置き場は `--root`、`SR_BUSINESS_ROOT`、既定の `~/second-root-business` の順。git の作業ツリーの中・`~/sr-runs` の下・`$HOME` そのものは拒否（台帳と同じ）。
+- 値は選択肢の値でも名前でもよい。複数は `,`・`、`・`;` で区切る。`-` か `未定` で未定。
+- 終了コード: 0 成功、1 拒否（何も書いていない）、2 使い方の誤り。
+- `sync-ledger` を Claude が実行すると、確定の回答は台帳が拒否するので飛ばし、名前を出す（オーナーが実行して写す）。
+
+## 8. 営業・制作・満足・利益への効き
+
+| 対象 | 何が効くか |
+|---|---|
+| 営業 | 初回の商談が「目的・情報構造・掲載方針・更新範囲」に絞られ、印刷した 1 枚で聞き漏れなく短く終わる。分岐で関係の無い質問を飛ばす。同業のサイトの構造の研究（`info-structure-research/`）から来た質問なので、制作者側から構成を提案する話（SR-SALES-005/007）につながる |
+| 制作 | 回答から、サイトマップ・頁・機能・CMS の欄・写真・資料・タスクの**下書き**がすぐに出る。未確認の事項が一覧になり、素材の依頼文の下書きも同時に出るので、「何を待っているか」が分かる。次の段で仕様 → trade profile → CMS の設定へつなぐ入口になる |
+| 顧客満足 | お客様が決めたこと（確定）・制作側の提案・まだ決まっていないこと が混ざらず、履歴が残るので「言った・言わない」を防ぐ。同意（お客様の車・スタッフ・お客様の声）を初回に聞き、記録の仕組み（台帳の素材の表）に流す。依頼文は約束・金額を書かない |
+| 利益 | 初回の時間を短くし、後日の回収を依頼文 1 通にまとめて往復を減らす。範囲外の作業の持ち出しは、確定の回答と仕様の提案を分けることで見えやすくなる（範囲と費用はオーナーが決める）。台帳への写しで、案件ごとのヒアリングの状態が利益の集計と同じ所に残る |
+
+## 9. 限界と、まだしていないこと
+
+- 自動車だけ。共通の質問が他の業種でもそのまま使えるかは、次の業種を足すときに確かめる。
+- **実案件ではまだ使っていない**。質問の言い回し・数・初回の長さは、オーナーが実際の商談で 1 回使ってから直す前提。
+- 規則は「足す」だけで、項目どうしの矛盾（例: 価格に触れないのに実績に金額を出す）を検出しない。
+- 仕様 → trade profile（`ShopProfile`・`SiteSeo`）→ CMS の設定への自動の変換は、まだ作っていない（§1 の次の段）。
+- 依頼文の検査は語の一覧による見張りで、言い換えた約束は拾えないことがある。
+- `sync-ledger` は台帳の行の `superseded_by` を設定する（台帳の決まり「行は直さず、新しい行で置き換える」の置き換えの印）。それ以外の台帳の行は変えない。
+- 回答の記録は 3000 件、台帳のヒアリングの表は 500 行が上限。
