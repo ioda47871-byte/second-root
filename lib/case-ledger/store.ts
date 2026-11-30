@@ -184,6 +184,14 @@ function missingEvidence(root: string, current: CaseRecord | null, next: CaseRec
   return out;
 }
 
+/**
+ * Warnings shown after a write. PRIVATE_TERMS_EMPTY on a fictional case is left to `validate` (it would otherwise
+ * repeat on every add and import); on a real case it is an error and never reaches here.
+ */
+export function writeWarnings(ws: Finding[]): Finding[] {
+  return ws.filter((w) => w.code !== "PRIVATE_TERMS_EMPTY");
+}
+
 /** Validate, bump the revision and write. `expectRevision` guards against a write based on an older read. */
 export function saveCase(rootIn: string, next: CaseRecord, opts: { expectRevision?: number; now?: string; actor?: Actor } = {}): { record: CaseRecord; warnings: Finding[] } {
   const root = assertRootAllowed(rootIn);
@@ -198,7 +206,7 @@ export function saveCase(rootIn: string, next: CaseRecord, opts: { expectRevisio
     const missing = missingEvidence(root, current, res.record, opts.actor);
     if (missing.length) throw new LedgerError("CASE_INVALID", missing);
     atomicWrite(p, canonicalJson(res.record));
-    return { record: res.record, warnings: res.warnings };
+    return { record: res.record, warnings: writeWarnings(res.warnings) };
   });
 }
 
@@ -389,7 +397,7 @@ export function importCaseWorkbook(rootIn: string, id: string, file: string, opt
   if (opts.dryRun) {
     const res = validateCase({ ...withImport, revision: rec.revision + 1 });
     if (!res.ok) throw new LedgerError("CASE_INVALID", res.errors);
-    return { ...merged, warnings: [...mergeWarnings, ...res.warnings], unchanged, workbookError: null };
+    return { ...merged, warnings: [...mergeWarnings, ...writeWarnings(res.warnings)], unchanged, workbookError: null };
   }
   const saved = saveCase(root, withImport, { expectRevision: rec.revision, now: opts.now, actor: opts.actor });
   return { ...merged, record: saved.record, warnings: [...mergeWarnings, ...saved.warnings], unchanged, workbookError: regenerate(root, id) };

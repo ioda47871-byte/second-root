@@ -155,6 +155,9 @@ describe("workbook import (JSON canonical, workbook = view + new rows)", () => {
     const sheets = sheetsOf(r);
     table(sheets, "入金").rows.splice(1, 1);
     expect(problemCodes(() => mergeWorkbook(r, sheets, { actor: "owner" }))).toContain("ROW_REMOVED_IN_WORKBOOK");
+    // a new row in another sheet is listed as not imported, with the paste step (not an edit)
+    typeRow(sheets, "改善メモ", { recorded_on: "2026-12-11", area: "sales", observation: "x", publishable: "FALSE" });
+    expect(() => mergeWorkbook(r, sheets, { actor: "owner" })).toThrow(/NOT_IMPORTED@改善メモ:4.*paste the rows listed above/);
     const s2 = sheetsOf(r);
     table(s2, "作業時間").rows[1][0] = "T-0999";
     expect(problemCodes(() => mergeWorkbook(r, s2, { actor: "owner" }))).toEqual(expect.arrayContaining(["UNKNOWN_ROW_ID", "ROW_REMOVED_IN_WORKBOOK"]));
@@ -287,7 +290,31 @@ describe("store (temporary private root)", () => {
     } catch (e) {
       message = (e as Error).message;
     }
-    expect(message).toMatch(/REIMPORTED_ROWS_MISSING@改善メモ:0\(N-0001\).*NOT_IMPORTED@改善メモ:2.*close Excel, run to-xlsx/);
+    expect(message).toMatch(/REIMPORTED_ROWS_MISSING@改善メモ:0\(N-0001\).*NOT_IMPORTED_POSSIBLE_EDIT@改善メモ:2\(possible edit of N-0001\).*close Excel, run to-xlsx.*--accept-edits/);
+  });
+  it("probe: an imported amount changed in place (50 → 51) is labelled a possible edit, with --accept-edits as the next step", () => {
+    const root = tmpRoot();
+    fictional(root, "架空の店 S", "F-s");
+    const id = "CASEF-202612-001";
+    const sheets = readXlsx(readFileSync(writeCaseWorkbook(root, id)));
+    typeRow(sheets, "経費", { date: "2026-12-04", amount_jpy: 50, category: "other", paid_by: "second_root", reimbursable: "FALSE", basis: "estimated" });
+    const file = join(root, "open.xlsx");
+    save(sheets, file);
+    expect(importCaseWorkbook(root, id, file, { actor: "owner", now: NOW }).added).toEqual({ expenses: ["E-0001"] });
+    const e = table(sheets, "経費");
+    e.rows[1][e.rows[0].findIndex((h) => String(h).endsWith("[amount_jpy]"))] = 51;
+    save(sheets, file);
+    let message = "";
+    try {
+      importCaseWorkbook(root, id, file, { actor: "owner" });
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toContain("REIMPORTED_ROWS_MISSING@経費:0(E-0001)");
+    expect(message).toContain("NOT_IMPORTED_POSSIBLE_EDIT@経費:2(possible edit of E-0001)");
+    expect(message).toMatch(/--accept-edits/);
+    expect(message).not.toMatch(/paste the rows listed above/);
+    expect(loadCase(root, id).expenses.map((x) => x.amount_jpy)).toEqual([50]);
   });
   it("re-import matches by content: a row inserted above the imported ones, and a sort, are fine", () => {
     const root = tmpRoot();
@@ -317,7 +344,9 @@ describe("store (temporary private root)", () => {
     const real = { title: "架空の実案件扱い", pseudonym: "P2612-a", trade: "bakery", opened_on: "2026-12-02", actor: "owner" as const, now: NOW };
     expect(() => createCase(root, real)).toThrow(/PRIVATE_TERMS_EMPTY/);
     const c = fictional(root, "架空の店 Q", "F-q");
-    expect(c.warnings.map((w) => w.code)).toContain("PRIVATE_TERMS_EMPTY");
+    // fictional: shown by validate only, not after every write
+    expect(c.warnings.map((w) => w.code)).not.toContain("PRIVATE_TERMS_EMPTY");
+    expect(validateCase(loadCase(root, c.record.case_id)).warnings.map((w) => w.code)).toContain("PRIVATE_TERMS_EMPTY");
     const id = c.record.case_id;
     const learning = { recorded_on: "2026-12-04", area: "materials", observation: "待ち", public_summary: "こむぎ堂では待ちが出た", publishable: "true" };
     expect(addRow(root, id, "improvement_notes", learning, { actor: "owner", now: NOW }).rowId).toBe("N-0001");

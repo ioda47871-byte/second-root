@@ -172,9 +172,13 @@ function summaryRows(s: CaseSummary): Cell[][] {
 export type ImportProblem = { code: string; sheet: string; row: number; detail?: string };
 /** What to do when an import is refused: nothing was taken, so the owner's rows are still only in that workbook. */
 export const IMPORT_NEXT_STEP = "nothing was imported; close Excel, run to-xlsx, open the new case.xlsx and paste the rows listed above into it, then import again";
+/** When the refused rows look like in-place edits of rows this workbook already imported: edit, do not paste. */
+export const IMPORT_NEXT_STEP_EDIT =
+  "nothing was imported; the rows marked NOT_IMPORTED_POSSIBLE_EDIT look like changes to rows already imported — close Excel, run to-xlsx, make the change on that row (it now has its row id) in the new case.xlsx and import it with --accept-edits (owner); do not paste it as a new row";
 export class WorkbookImportError extends Error {
   constructor(public problems: ImportProblem[]) {
-    super(`WORKBOOK_IMPORT_REFUSED ${problems.map((p) => `${p.code}@${p.sheet}:${p.row}${p.detail ? `(${p.detail})` : ""}`).join(" ")} — ${IMPORT_NEXT_STEP}`);
+    const step = problems.some((p) => p.code === "NOT_IMPORTED_POSSIBLE_EDIT") ? IMPORT_NEXT_STEP_EDIT : IMPORT_NEXT_STEP;
+    super(`WORKBOOK_IMPORT_REFUSED ${problems.map((p) => `${p.code}@${p.sheet}:${p.row}${p.detail ? `(${p.detail})` : ""}`).join(" ")} — ${step}`);
   }
 }
 
@@ -310,7 +314,11 @@ export function mergeWorkbook(record: CaseRecord, sheets: SheetOut[], opts: { ac
       }
     }
     const unmatched = already.filter((_, i) => !matched.has(i)).map((r) => String(r.id));
-    if (unmatched.length) problems.push({ code: "REIMPORTED_ROWS_MISSING", sheet: sheet.name, row: 0, detail: unmatched.join(",") });
+    if (unmatched.length) {
+      problems.push({ code: "REIMPORTED_ROWS_MISSING", sheet: sheet.name, row: 0, detail: unmatched.join(",") });
+      // a row taken before has no match and a new row appeared in the same sheet: most likely the owner edited it in place
+      for (const c of candidates) if (c.sheet === sheet.name) Object.assign(c, { code: "NOT_IMPORTED_POSSIBLE_EDIT", detail: `possible edit of ${unmatched.join(" or ")}` });
+    }
     // only rows that existed when the workbook was made can have been removed from it
     for (const c of record[t] as Row[]) if (rowNum(c.id) <= maxCell && !seen.has(String(c.id))) problems.push({ code: "ROW_REMOVED_IN_WORKBOOK", sheet: sheet.name, row: 0, detail: String(c.id) });
   }
