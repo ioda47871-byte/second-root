@@ -18,7 +18,7 @@
 | # | 中身 | 目安（見積） | 要る承認 | オーナーが要る理由 |
 |---|---|---|---|---|
 | 1 | CMS の実機（試験用の利用者、editor の iPhone Safari・Brave、HEIC、権限、非表示・削除、複数写真、構築の失敗と復旧、Rollback、所要時間、Additions の Domains とサインインの方法） | 2〜3 時間 | ① 試験用サイトの操作の開始の合図（オーナー自身の試験の範囲）／② **セキュリティ設定の変更の承認**（1-11 の Additions の Domains・GitHub でのサインイン無効、1-6 の利用者の無効化・削除・パスワードの再設定（editor の再設定と、任意の主の管理者 `trial-admin` の再設定）、1-13 の後片付け） | Additions の admin・試験用の利用者のパスワード、iPhone、GitHub・Cloudflare の画面はオーナーだけが持つ |
-| 2 | 統合 ZIP の適用と公開の検査（sha256、1 commit で上げる、`/works/<ID>/`・404、`_headers` の CSP と noindex、robots・sitemap、管理画面がまだ動くか、新しい CMS の欄、戻し方） | 1〜1.5 時間 | **「CMS統合ZIPの実環境適用」の個別承認**（必須）。301 の試験（2-11）を行うなら別に **セキュリティ設定の変更の承認**（Cloudflare のアカウント単位の Bulk Redirects、試験用のドメイン）。既定は 2-11 を行わない | 試験用 repo への commit とCloudflare の画面はオーナーの口座 |
+| 2 | 統合 ZIP の適用と公開の検査（sha256、1 commit で上げる、`/works/<ID>/`・404、`_headers` の CSP と noindex、robots・sitemap、管理画面がまだ動くか、新しい CMS の欄、戻し方） | 1〜1.5 時間 | **「CMS統合ZIPの実環境適用」の個別承認**（必須）。301 の試験（2-11）を行うなら別に **セキュリティ設定の変更の承認**（Cloudflare のアカウント単位の Bulk Redirects、試験用のドメイン）。既定は 2-11 を行わない。**条件つき**: 2-2 の構築が失敗したら、repo を ZIP の前の版に戻すこと（2-10）に**別の承認**。終わりの後片付け（2-12）で試験用の利用者を無効化・削除するなら**セキュリティ設定の変更の承認** | 試験用 repo への commit とCloudflare の画面はオーナーの口座 |
 | 3 | LINE 公式アカウント（**試験用アカウントだけ**: 開設、あいさつ・応答、写真の受け取り、友だち追加 URL と QR、チャットと数、権限の招待と削除、CMS の LINE の欄） | 1〜1.5 時間 | **外部アカウントの新規作成の承認**（オーナー名義の試験用のビジネス ID・ビジネスマネージャーの組織・LINE 公式アカウント。3-5 の招かれる側の作業用 LINE がまだ無ければ、それも）／**セキュリティ設定の変更の承認**（権限管理でメンバーを招待・削除）。3-6 はセッション 2 の後 | ビジネス ID・SMS の認証・LINE のアプリはオーナーの端末と名義 |
 
 **どのセッションでも承認されていないもの**: お客様（実案件 A を含む）のアカウントの作成・変更・サインイン（GitHub・Cloudflare・Google・LINE・ドメイン）。実案件 A の repo・サイトへの操作。架空の店での Google ビジネスプロフィール・Search Console・独自ドメインの購入。問い合わせフォーム（段階 2）。
@@ -203,7 +203,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 - **オーナーが要るか**: 要る（repo は非公開で、Claude の token では読めない）。
 - **オーナーの手順**:
   1. GitHub の試験用 repo の最初の頁 → 緑の **Code** → **Download ZIP**。ブラウザの「ダウンロード」フォルダに `sr-cms-trial-autocare-main.zip` ができる。
-  2. 自分の WSL の端末（Ubuntu、利用者 ioda0）で、次の 1 行を貼って Enter（`<Windowsの利用者名>` は自分の名前に直す。sudo のパスワードを聞かれたら入れる）:
+  2. 自分の WSL の端末（Ubuntu、自分の WSL の利用者）で、次の 1 行を貼って Enter（`<Windowsの利用者名>` は自分の名前に直す。sudo のパスワードを聞かれたら入れる）:
 
      ```bash
      sudo install -o sr-designgen -g sr-designgen -m 0600 /mnt/c/Users/<Windowsの利用者名>/Downloads/sr-cms-trial-autocare-main.zip /home/sr-designgen/second-root-trial/repo-zip-session1.zip
@@ -235,7 +235,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 
 ### 1-13 セッションの終わりの後片付け（決めること）
 
-- `backup-admin` と `shop-editor` を**残すか・無効にするか・削除するか**をオーナーが決める（`shop-viewer` は 1-6 で削除済み）。セッション 2 の 2-7 で `shop-editor` を使うので、既定は**セッション 2 まで残し、その後に決める**。
+- `backup-admin` と `shop-editor` を**残すか・無効にするか・削除するか**をオーナーが決める（`shop-viewer` は 1-6 で削除済み）。セッション 2 の 2-7 で `shop-editor` を使うので、既定は**セッション 2 まで残し、2-12 で決める**。
 - 無効化・削除はセキュリティ設定の変更（試験用の利用者だけ）。決めた内容と時刻を記録に書く。仮パスワードの控えはパスワード管理アプリの中で整理する。
 
 ## 4. セッション 2: 統合 ZIP の適用と公開の検査
@@ -248,7 +248,7 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 - **前提**: ZIP は Claude の側の非公開の置き場（`/home/sr-designgen/second-root-trial/update-integrated-2026-11-29/`）にある。Windows 側の受け取りのフォルダは、OneDrive などで**同期されない**場所にする（例 `C:\sr-trial\`。「ドキュメント」「デスクトップ」は同期されることがあるので使わない）。
 - **オーナーが要るか**: 要る（PC の手元のファイル）。
 - **オーナーの手順**:
-  0. エクスプローラーで `C:\sr-trial\` を作り、フォルダを右クリックして OneDrive などの同期の印（雲の印）が付いていないことを確かめる。自分の WSL の端末（利用者 ioda0）で、次の 2 行を 1 行ずつ貼って Enter:
+  0. エクスプローラーで `C:\sr-trial\` を作り、フォルダを右クリックして OneDrive などの同期の印（雲の印）が付いていないことを確かめる。自分の WSL の端末（自分の WSL の利用者）で、次の 2 行を 1 行ずつ貼って Enter:
 
      ```bash
      sudo cp /home/sr-designgen/second-root-trial/update-integrated-2026-11-29/integrated-update.zip /mnt/c/sr-trial/integrated-update.zip
@@ -370,6 +370,12 @@ Claude の側の境界（[`claude-autonomy.md`](../operations/claude-autonomy.md
 - **試験用サイトで行わない理由**: 試験は `*.pages.dev` だけで独自ドメインが無い。行うにはオーナーの既存のドメインに試験用のサブドメインを足し、アカウント単位の Bulk Redirects を作る必要があり、**オーナーの既存の 4 つのプロジェクト・DNS と同じアカウントの設定を変える**（記録の環境の行で「変えていない」と約束した範囲）。
 - **要る承認**: セキュリティ設定の変更（アカウント単位の Bulk Redirects・DNS）。**既定は、実案件 A が独自ドメインを使うと決まったときに、お客様のアカウントで、お客様の承認の上で行う**（そのときの手順は上の公式の手順）。
 - **Claude が後で確かめられること**: `curl -sI https://<project>.pages.dev/works/<ID>/?a=1` が `301` と `location: https://<独自ドメイン>/works/<ID>/?a=1`。
+
+### 2-12 セッション 2 の終わりの後片付け（決めること）
+
+- 1-13 で残した `backup-admin` と `shop-editor` を、**残すか・無効にするか・削除するか**をオーナーが決める（2-7 で `shop-editor` を使い終わったので、ここで決める）。セッション 3 は Additions の利用者を使わない。
+- 無効化・削除はセキュリティ設定の変更（試験用の利用者だけ）。決めた内容と時刻を記録に書き、パスワード管理アプリの控えを整理する。残すなら、試験用サイトの次の試験まで使わない旨を記録に書く。
+- `C:\sr-trial\` に ZIP・展開したフォルダが残っていないことを確かめる。
 
 ## 5. セッション 3: LINE 公式アカウント（試験用アカウントだけ）
 

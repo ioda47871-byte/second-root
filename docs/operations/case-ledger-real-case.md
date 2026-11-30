@@ -45,7 +45,8 @@
 
 ### 1.2 オーナーがコマンドを打つ形
 
-- オーナーは**自分の WSL の端末**（Ubuntu、利用者 `ioda0`）で、`sr-designgen` として CLI を動かす。`sudo` は端末をそのまま渡すので、オーナーだけの操作の打ち直し（§2.1）ができる。`sudo` は環境変数を消すので `--by owner` を必ず書く。
+- オーナーは**自分の WSL の端末**（Ubuntu、自分の WSL の利用者）で、`sr-designgen` として CLI を動かす。`sudo` は端末をそのまま渡すので、オーナーだけの操作の打ち直し（§2.1）ができる。`sudo` は環境変数を消すので `--by owner` を必ず書く。
+- `sudo` が消す環境変数には `CLAUDECODE`（Claude のセッションの印）も含まれる。それでも安全なのは、jail の中の Claude が `sudo` を使えない（`sr-designgen` に sudo を与えていない、[`design-wsl-autonomy.md`](design-wsl-autonomy.md)）からで、この形を打てるのは sudo を持つオーナーだけ、という前提に立っている。
 - `admin.sh run` は**使わない**: 端末が無い（`systemd-run --pipe`）ので、端末での確認が `OWNER_CONFIRMATION_NEEDS_TTY` で止まる。
 - この形は jail の外で `sr-designgen` の bash を短く動かす。**レビュー中**（非公開の Excel の試験の手順書と同じ形）。レビューの結果で変わったら、この節を直す。
 - 形（全部 1 行。`…` の所だけ各節の 1 行をそのまま使う）:
@@ -80,7 +81,7 @@
 
 | コマンド | Claude | オーナー | 確かめた |
 |---|---|---|---|
-| `import-new`（雛形から案件を開く） | 普通の行だけなら取り込める | **推奨**（D1） | — |
+| `import-new`（雛形から案件を開く） | Claude 自身が書いたブックだけ取り込む（オーナーが書いた雛形はオーナーが取り込む） | **推奨**（D1） | — |
 | `new`（コマンドで案件を開く） | できる（店名がチャット・コマンドに出る） | できる（店名が履歴に出る）→ `import-new` を推奨 | Claude の `new` は通る |
 | `terms --add/--remove`（公開の学びに出さない語） | **できない**（`TERMS_BY_CLAUDE_ACTOR`） | オーナーだけ。語はシェルの履歴に残るので、最初の語は §3.1 の雛形で入れ、`terms` は後から足す・外すときだけ使う | 仕様 §4.1 |
 | `add time`（作業時間） | 自分の AI の時間（`ai_pool`・`ai_runs` 必須）、オーナーが伝えた時間、お客様待ち | できる | 通る |
@@ -93,7 +94,7 @@
 | `stage`（段階） | lead・meeting・proposal・production・delivered・invoiced | contracted・paid・closed・lost・cancelled はオーナーだけ | Claude の contracted は `STAGE_BY_CLAUDE_ACTOR` で拒否 |
 | `to-xlsx`・`validate`・`aggregate`・`export-csv`・`learnings` | できる（読む・作り直す） | できる | 通る |
 | `from-xlsx --dry-run` | できる（形の誤りを先に見つける。オーナーの行は拒否と出るのが正しい） | できる | — |
-| `from-xlsx`（ブックの取り込み） | 普通の行（作業時間・経費・未確定のヒアリングなど）だけなら取り込める。ただしオーナーが打った行の記録者は claude になる | オーナーが打った行・決めごとの行を含むなら**オーナー** | — |
+| `from-xlsx`（ブックの取り込み） | Claude 自身が書いたブックだけ取り込む（中身は普通の行: 作業時間・経費・未確定のヒアリングなど） | オーナーが書いたブックは**オーナー**が取り込む（記録者を正しく残すため） | — |
 | `from-xlsx --accept-edits` | **できない** | オーナーだけ | 仕様 §4.4 |
 | `pool --month`（営業プール） | できる | できる | 通る |
 
@@ -205,7 +206,7 @@
 
 ### 3.6 週の集計（毎週月曜、Claude）
 
-1. §1.3 の更新の確認。
+1. §1.3 の更新の確認。(a′)（§5）を選んでいれば、以下の 2〜6 を既定の置き場と、`--root /home/sr-designgen/second-root-business-case-a` を付けた (a′) の置き場の**両方**で行う（全案件の数は 2 つを足す。時間あたりは足した合計から計算し直す）。
 2. `L validate`（全案件）。`INVALID` があればオーナーに伝える。`OPEN_CASE_STALE`（60 日を超えて段階の変化なし）も伝える。
 3. `L aggregate --json`（全案件）と `L aggregate --case <ID> --json`（動いている案件ごと）。出力は画面で読むだけ（`~/work/` の下に保存しない）。
 4. `L export-csv` → 置き場の `exports/time_entries.csv` から、先週（月〜日）の行を日付で絞って、種類 × 目的の分を足す（今の CLI の `aggregate` には期間の指定が無い。`--from/--to` を足すのは別の小さな PR の候補）。
@@ -244,6 +245,12 @@
    tar -C /home/sr-designgen -czf /home/sr-designgen/second-root-business/backup-2026-12-07.tar.gz second-root-business/cases second-root-business/templates
    ```
 
+   (a′)（§5）を選んでいれば、(a′) の置き場も同じ tar に入れる:
+
+   ```bash
+   tar -C /home/sr-designgen -czf /home/sr-designgen/second-root-business/backup-2026-12-07.tar.gz second-root-business/cases second-root-business/templates second-root-business-case-a/cases
+   ```
+
 2. Claude: `sha256sum` の値とファイル名をオーナーに伝える。
 3. オーナー（WSL の端末、1 行。`C:\sr-backup\` は最初に作り、同期の印が無いことを確かめる）。合言葉はその場で 2 回入れる。`--no-symkey-cache` で合言葉を gpg の agent に残さない。Claude は合言葉を知らない:
 
@@ -270,7 +277,7 @@
 | 案 | 中身 | 利点 | 危険 | 承認 |
 |---|---|---|---|---|
 | **(a) 同じ利用者・同じ非公開の置き場を CLI で**（推奨） | 専用プロジェクトのセッションも jail の中の `sr-designgen` で動かし、台帳専用の worktree（§1.3）の CLI で同じ `~/second-root-business/` を読み書きする | 正本が 1 つ。ロック（`CASE_LOCKED`）と版（`REVISION_CONFLICT`）が同時の書き込みを守る。写しが増えない。実行者の見張り（自動判定のマージ後は自動）がそのまま効く | ① 専用プロジェクトが**全ての案件を読める**。「自分の案件だけ」は規則で、**強制されない**。② 利用者が同じなので、**GitHub への push の資格情報**（`sr-designgen` の git の credential helper）も、**他の非公開の置き場**（`~/second-root-trial/` など）も同じように使える。③ 専用プロジェクトが自分の repo に `case.json` を写してしまう（CLI は git の作業ツリーへの書き出しを拒否するが、手で `cp` すれば入る）。④ 専用プロジェクトがクラウドのセッションなら WSL に届かず使えない | オーナーの決定（D4）。設定の変更は無し |
-| (a′) (a) ＋ `--root` で置き場を分ける | 実案件 A だけの置き場（例 `~/second-root-business-case-a/`）を作り、専用プロジェクトは常に `--root` でそこだけを使う | CLI の上では**強制される**: `validate`・`aggregate`・`export-csv` は別の置き場の案件を見ない | OS の上では同じ利用者なので、ファイルとしては読める（②③は残る）。全案件の集計が 2 つの置き場に分かれる（週の集計で両方を見る） | オーナーの決定 |
+| (a′) (a) ＋ `--root` で置き場を分ける | 実案件 A だけの置き場（例 `~/second-root-business-case-a/`）を作り、専用プロジェクトは常に `--root` でそこだけを使う | **`--root` を付けたときだけ分かれる**: 付けたコマンドの `validate`・`aggregate`・`export-csv` は別の置き場の案件を見ない。付け忘れると既定の置き場（全案件）を触る | OS の上では同じ利用者なので、ファイルとしては読める（②③は残る）。全案件の集計が 2 つの置き場に分かれる（週の集計で両方を見る） | オーナーの決定 |
 | (b) 書き出し・取り込みの束（JSON とファイル、sha256 の目録）をオーナーが運ぶ | 置き場から案件 1 つ分（`case.json`・`files/`）と `manifest.json`（各ファイルの sha256）を束にし、オーナーが専用プロジェクトの環境へ運ぶ。戻すときも束で | 案件 1 つだけを渡せる。資格情報・他の置き場は渡らない。環境が別（クラウド）でも使える | ① **正本が 2 つになる**: 両方で書くと食い違い、今の CLI には束を合わせる機能が無い（取り込みは Excel の新しい行だけ）。② 束が運ぶ途中で残る（暗号化と片付けが要る）。③ 束を作る・確かめる機能は**まだ無い**（`tar` と `sha256sum` の手作業か、小さな機能の追加） | オーナーの決定。運ぶのはオーナー。クラウドの環境にお客様のデータを置く判断もオーナー |
 | (c) 業務データ用の非公開の Git の repo | 置き場を非公開の repo にし、両方のプロジェクトが clone する | 履歴・差分（JSON は 1 行ずつ）、どこからでも使える | ① **新しい repo の作成**と、お客様のデータを GitHub（第三者）に置く判断。② 置き場が git の作業ツリーになると、**今の CLI が置き場として拒否する**（`ROOT_FORBIDDEN_*`）ので CLI の変更が要る。③ 公開の repo と取り違えて push する危険。④ 両方の clone で書くと git の衝突（ロックが効かない） | **新しい非公開 repo の作成の承認**、CLI の変更の承認。推奨しない |
 | (d) 無し（専用プロジェクトが自分の写しを持つ） | 専用プロジェクトが独自のメモ・表で時間などを付ける | 準備ゼロ | ① 同じ数字を 2 か所に打つ（仕様 §2 が避けたこと）。② 1 件あたりの時間と利益の実測が台帳に残らない。③ 見張り（確定・金額・入金を AI が埋めない）が効かない。④ 写しの置き場が repo の中になる危険 | 承認は要らないが推奨しない |
@@ -281,10 +288,22 @@
 
 1. 台帳は `~/work/sr-ledger-cli` の CLI だけで触る。`case.json` を直接書き換えない。自動判定のマージ前は **`--by claude` を必ず付ける**。
 2. 台帳の中身（`case.json`・ブック・CSV・`files/`）を、専用プロジェクトの repo・`~/work/` の下・Issue・PR・チャットの添付に**写さない**。専用プロジェクトの repo が非公開でも同じ。
-3. 使ってよいのは自分の案件IDだけ（`--case CASE-202612-001`）。全案件の `aggregate`・`export-csv` を作らない（週の集計は Second Root 側の Claude が行う）。(a′) なら常に `--root`。
+3. 使ってよいのは自分の案件IDだけ（`--case CASE-202612-001`）。全案件の `aggregate`・`export-csv` を作らない（週の集計は Second Root 側の Claude が行う）。(a′) なら下の「(a′) の決まり」。
 4. 店名を書いてよいのは非公開の置き場の中だけ。公開に出す名前は匿名のラベル。
 5. `~/second-root-trial/` など台帳以外の非公開の置き場を読まない。
 6. 専用プロジェクトがクラウドのセッションで WSL に届かないと分かったら、(b) に切り替える前にオーナーに聞く（束の機能は無く、正本が 2 つになるため）。
+
+(a′) の決まり（(a′) を選んだときだけ）:
+
+1. (a′) の置き場（例 `/home/sr-designgen/second-root-business-case-a`）の案件に触る**全てのコマンドに `--root` を明示する**。オーナーのコマンド（§1.2 の形）も、Claude のコマンド（専用プロジェクトも Second Root 側も）も同じ。例（オーナー、1 行）:
+
+   ```bash
+   sudo -u sr-designgen -H bash -lc 'cd /home/sr-designgen/work/sr-ledger-cli && npx tsx scripts/case-ledger/cli.ts validate --root /home/sr-designgen/second-root-business-case-a --by owner'
+   ```
+
+2. `--root` を付け忘れると、既定の置き場 `~/second-root-business/` を触る（分かれるのは付けたときだけ）。置き場は最初に Claude が `L init --root /home/sr-designgen/second-root-business-case-a` で作る（0700）。
+3. 専用プロジェクトのセッションに `SR_BUSINESS_ROOT` を設定して付け忘れを防ぐことは、**セッションの設定の変更**なので、オーナーの承認が要る（この文書では設定しない。既定は毎回の `--root`）。
+4. 週の集計（§3.6）とバックアップ（§4）は、既定の置き場と (a′) の置き場の**両方**を対象にする。
 
 ## 6. 最初の 1 週間の確かめ（実案件 A の前に、架空の案件で）
 
