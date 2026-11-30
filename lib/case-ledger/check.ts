@@ -8,6 +8,7 @@
  */
 import { CaseRecord, parseCaseId, POOL_TABLES, RESERVED_TOPICS, TABLES, TABLE_NAMES, type Row } from "./schema";
 import { leaksIn, normalizeForMatch } from "./learnings";
+import { isCustomerApprovalDoc } from "./actor";
 
 export type Finding = { code: string; path: string; message?: string };
 export type CheckResult = { ok: boolean; errors: Finding[]; warnings: Finding[]; record: CaseRecord | null };
@@ -165,6 +166,7 @@ export function checkRules(r: CaseRecord, opts: CheckOptions = {}): { errors: Fi
   r.documents.forEach((d, i) => {
     const p = `documents[${i}]`;
     if (d.amount_jpy_tax_included !== null && d.entered_by !== "owner") err("AMOUNT_NOT_OWNER_ENTERED", p, "a quoted / contracted / invoiced amount is the owner's decision");
+    if (d.entered_by === "claude" && isCustomerApprovalDoc(d)) err("CUSTOMER_APPROVAL_BY_CLAUDE", p, "a quote accepted, a contract past its draft or an invoice paid is the customer's decision, recorded by the owner");
     if (d.entered_by === "claude" && (d.due_on !== null || d.label !== null) && !d.doc_ref) err("CONTRACT_JUDGEMENT_WITHOUT_EVIDENCE", p, "a due date or a payment label is a term: null, or the document it comes from");
     if (["sent", "accepted", "signed", "paid"].includes(d.status) && !d.issued_on) err("ISSUED_WITHOUT_DATE", p);
     if (d.related_doc_id && (!docs.has(d.related_doc_id) || d.related_doc_id === d.id)) err("RELATED_DOC_UNKNOWN", p);

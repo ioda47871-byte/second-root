@@ -7,10 +7,11 @@
  * or SR_LEDGER_ACTOR in the environment (no default; both given and different → refused). The recorder columns are set
  * from it and cannot be typed. A guard against honest mistakes, not against a false --by (spec §4.4).
  * In a Claude Code session (CLAUDECODE or CLAUDE_CODE_ENTRYPOINT set) the actor is claude without --by, and
- * --by owner / SR_LEDGER_ACTOR=owner are refused (OWNER_CLAIM_FROM_CLAUDE_SESSION). Owner-only actions (amounts,
- * payments, contracts, customer approvals, --accept-edits, terms, stage contracted/paid/closed/lost/cancelled) ask the
- * owner to retype the case id and each amount on a real terminal; without one they are refused
- * (OWNER_CONFIRMATION_NEEDS_TTY). Raises the bar; not authentication (spec §4.5).
+ * --by owner / SR_LEDGER_ACTOR=owner are refused (OWNER_CLAIM_FROM_CLAUDE_SESSION). Every write by the owner needs a
+ * real terminal (stdin and stdout TTY; else OWNER_CONFIRMATION_NEEDS_TTY); ordinary rows ask nothing more. Owner-only
+ * actions (amounts, payments, contracts, customer approvals, --accept-edits, terms, stage
+ * contracted/paid/closed/lost/cancelled) ask the owner to retype the case id and each amount. Raises the bar; not
+ * authentication (spec §4.5).
  *
  *   init                                    create the store (0700) and its folders
  *   template                                write the blank workbook to <root>/templates/
@@ -171,6 +172,7 @@ function main(argv: string[]): number {
         private_csv_ref: str(flags["csv-ref"]) ?? null,
         private_terms: (str(flags["private-terms"]) ?? "").split(/[;；]/).map((t) => t.trim()).filter(Boolean),
         actor: actor(),
+        ownerGate,
       });
       out(`ok new ${r.record.case_id} ${casePath(root, r.record.case_id)}`);
       return 0;
@@ -185,7 +187,7 @@ function main(argv: string[]): number {
       return 0;
     }
     case "pool": {
-      const r = ensurePool(root, need(flags, "month"), { fictional: flags.fictional === true, actor: actor() });
+      const r = ensurePool(root, need(flags, "month"), { fictional: flags.fictional === true, actor: actor(), ownerGate });
       out(`ok pool ${r.case_id}`);
       return 0;
     }

@@ -8,12 +8,15 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { isClaudeSession, makeOwnerGate, OwnerConfirmationError, ownerOnlyActions, resolveActor, type ConfirmIO, type OwnerAction, type OwnerGate } from "@/lib/case-ledger/actor";
 import { summarizeCase } from "@/lib/case-ledger/aggregate";
-import { addRow, createCase, importCaseWorkbook, importOwnerActions, loadCase, setPrivateTerms, setStage } from "@/lib/case-ledger/store";
-import { caseToSheets } from "@/lib/case-ledger/workbook";
+import { validateCase } from "@/lib/case-ledger/check";
+import { addRow, createCase, ensurePool, importCaseWorkbook, importOwnerActions, loadCase, setPrivateTerms, setStage } from "@/lib/case-ledger/store";
+import { caseToSheets, mergeWorkbook } from "@/lib/case-ledger/workbook";
 import { readXlsx, writeXlsx, type Cell, type SheetOut } from "@/lib/case-ledger/xlsx";
 
 const NOW = "2026-12-10T00:00:00Z";
 const ID = "CASEF-202612-001";
+/** Tests are trusted code: an explicit gate that accepts (the CLI's gate needs a terminal). */
+const trusted: OwnerGate = () => {};
 const tmpDirs: string[] = [];
 function tmpRoot(): string {
   const d = mkdtempSync(join(tmpdir(), "case-ledger-actor-"));
@@ -23,7 +26,7 @@ function tmpRoot(): string {
 afterAll(() => {
   for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
 });
-const fictional = (root: string) => createCase(root, { title: "架空自動車工房 単体試験", pseudonym: "F-auto-unit", trade: "auto", opened_on: "2026-12-01", fictional: true, actor: "owner", now: NOW });
+const fictional = (root: string) => createCase(root, { title: "架空自動車工房 単体試験", pseudonym: "F-auto-unit", trade: "auto", opened_on: "2026-12-01", fictional: true, actor: "owner", ownerGate: trusted, now: NOW });
 
 /** A scripted terminal: flags and the lines the "owner" types. */
 function io(answers: Array<string | null>, tty = { stdin: true, stdout: true }): ConfirmIO & { said: string[]; asked: string[] } {
@@ -51,6 +54,8 @@ function recordingGate(): OwnerGate & { calls: OwnerAction[][] } {
   return Object.assign(g, { calls });
 }
 const noTty = makeOwnerGate(io([], { stdin: false, stdout: false }));
+/** A terminal with nothing typed: enough for an ordinary owner write (nothing is asked). */
+const tty = () => makeOwnerGate(io([]));
 
 describe("Claude Code session → actor claude", () => {
   it("detects CLAUDECODE (any non-empty value) or CLAUDE_CODE_ENTRYPOINT", () => {
@@ -110,8 +115,20 @@ describe("terminal confirmation (makeOwnerGate)", () => {
       expect(t.asked).toEqual([]);
     }
   });
-  it("asks nothing when there is nothing owner-only (works without a terminal)", () => {
-    expect(() => noTty(ID, [])).not.toThrow();
+  it("every owner write needs a terminal; an ordinary one asks nothing more", () => {
+    expect(() => noTty(ID, [])).toThrow("OWNER_CONFIRMATION_NEEDS_TTY");
+    const t = io([]);
+    expect(() => makeOwnerGate(t)(ID, [])).not.toThrow();
+    expect(t.asked).toEqual([]);
+  });
+  it("reads the retyped case id after NFKC (full-width letters and digits)", () => {
+    expect(() => makeOwnerGate(io(["ＣＡＳＥＦ－２０２６１２－００１"]))(ID, [{ ref: "stage:paid", reasons: ["stage"], amount_jpy: null }])).not.toThrow();
+  });
+  it("shows a changed amount as before → after and asks for the new one", () => {
+    const t = io([ID, "60000"]);
+    makeOwnerGate(t)(ID, [{ ref: "documents:D-0001", reasons: ["amount"], amount_jpy: 60000, before_amount_jpy: 55000 }]);
+    expect(t.said[1]).toBe("  documents:D-0001  amount  55,000 円 → 60,000 円");
+    expect(() => makeOwnerGate(io([ID, "55000"]))(ID, [{ ref: "documents:D-0001", reasons: ["amount"], amount_jpy: 60000, before_amount_jpy: 55000 }])).toThrow("OWNER_CONFIRMATION_MISMATCH");
   });
   it("passes when the owner retypes the case id and every amount shown (full-width, commas and 円 are read)", () => {
     const t = io([` ${ID} `, "５５，０００", "22,000円"]);
@@ -129,15 +146,17 @@ describe("terminal confirmation (makeOwnerGate)", () => {
 
 describe("store: owner-only writes go through the gate; nothing is written when it refuses", () => {
   const invoice = { kind: "invoice", status: "sent", amount_jpy_tax_included: "55000", issued_on: "2026-12-10" };
-  it("add: an amount and a payment by the owner are gated; ordinary rows are not; claude is refused before any gate", () => {
+  it("add: an amount and a payment by the owner are confirmed; an ordinary row needs only the terminal; claude is refused before any gate", () => {
     const root = tmpRoot();
     fictional(root);
     const g = recordingGate();
     expect(() => addRow(root, ID, "documents", invoice, { actor: "owner", ownerGate: g })).toThrow("OWNER_CONFIRMATION_NEEDS_TTY");
     expect(g.calls[0]).toEqual([{ ref: "documents:D-0001", reasons: ["amount"], amount_jpy: 55000 }]);
     expect(loadCase(root, ID).revision).toBe(1);
-    // an ordinary row by the owner needs no terminal
-    expect(addRow(root, ID, "time_entries", { date: "2026-12-02", minutes: 30, kind: "owner_bound", purpose: "sales", stage: "S7", actor: "owner", basis: "estimated" }, { actor: "owner", ownerGate: noTty }).rowId).toBe("T-0001");
+    // an ordinary row by the owner: refused without a terminal, written on one without questions
+    const time = { date: "2026-12-02", minutes: 30, kind: "owner_bound", purpose: "sales", stage: "S7", actor: "owner", basis: "estimated" };
+    expect(() => addRow(root, ID, "time_entries", time, { actor: "owner", ownerGate: noTty })).toThrow("OWNER_CONFIRMATION_NEEDS_TTY");
+    expect(addRow(root, ID, "time_entries", time, { actor: "owner", ownerGate: tty() }).rowId).toBe("T-0001");
     // confirmed on a terminal → written
     const ok = makeOwnerGate(io([ID, "55000"]));
     expect(addRow(root, ID, "documents", invoice, { actor: "owner", ownerGate: ok }).rowId).toBe("D-0001");
@@ -147,10 +166,11 @@ describe("store: owner-only writes go through the gate; nothing is written when 
     expect(g2.calls).toEqual([]);
     expect(loadCase(root, ID).payments).toEqual([]);
   });
-  it("stage: contracted / paid / closed / lost / cancelled are gated; other stages are not", () => {
+  it("stage: contracted / paid / closed / lost / cancelled are confirmed; other stages need only the terminal", () => {
     const root = tmpRoot();
     fictional(root);
-    expect(setStage(root, ID, "meeting", "2026-12-03", "owner", null, { ownerGate: noTty }).record.stage).toBe("meeting");
+    expect(() => setStage(root, ID, "meeting", "2026-12-03", "owner", null, { ownerGate: noTty })).toThrow("OWNER_CONFIRMATION_NEEDS_TTY");
+    expect(setStage(root, ID, "meeting", "2026-12-03", "owner", null, { ownerGate: tty() }).record.stage).toBe("meeting");
     for (const s of ["contracted", "paid", "closed", "lost", "cancelled"] as const) {
       expect(() => setStage(root, ID, s, "2026-12-04", "owner", null, { ownerGate: noTty })).toThrow("OWNER_CONFIRMATION_NEEDS_TTY");
     }
@@ -203,5 +223,91 @@ describe("store: owner-only writes go through the gate; nothing is written when 
     const root = tmpRoot();
     const rec = fictional(root).record;
     expect(importOwnerActions({ record: rec, added: {}, edited: {} }, true)).toEqual([]);
+  });
+});
+
+describe("H1: a claude actor never records a customer's approval on a document", () => {
+  const doc = (kind: string, status: string) => ({ kind, status, issued_on: ["sent", "accepted", "signed", "paid"].includes(status) ? "2026-12-05" : null });
+  it("accepted / signed / paid, and a contract past its draft, are refused for claude (CUSTOMER_APPROVAL_BY_CLAUDE_ACTOR)", () => {
+    const root = tmpRoot();
+    fictional(root);
+    for (const [k, st] of [["quote", "accepted"], ["contract", "signed"], ["invoice", "paid"], ["contract", "sent"], ["contract", "void"], ["contract", "rejected"]]) {
+      expect(() => addRow(root, ID, "documents", doc(k, st), { actor: "claude" })).toThrow(/CUSTOMER_APPROVAL_BY_CLAUDE_ACTOR/);
+    }
+    expect(loadCase(root, ID).documents).toEqual([]);
+    // what Claude may record: a document not yet decided by the customer
+    expect(addRow(root, ID, "documents", doc("contract", "drafted"), { actor: "claude" }).rowId).toBe("D-0001");
+    expect(addRow(root, ID, "documents", doc("quote", "sent"), { actor: "claude" }).rowId).toBe("D-0002");
+    // the owner may, through the gate (customer_approval, paid included)
+    const g = recordingGate();
+    expect(() => addRow(root, ID, "documents", doc("invoice", "paid"), { actor: "owner", ownerGate: g })).toThrow("OWNER_CONFIRMATION_NEEDS_TTY");
+    expect(g.calls[0][0].reasons).toEqual(["customer_approval"]);
+    expect(addRow(root, ID, "documents", doc("invoice", "paid"), { actor: "owner", ownerGate: makeOwnerGate(io([ID])) }).record.documents.at(-1)!.entered_by).toBe("owner");
+  });
+  it("validateCase refuses such a row with entered_by=claude (CUSTOMER_APPROVAL_BY_CLAUDE)", () => {
+    const root = tmpRoot();
+    const rec = fictional(root).record;
+    const base = { id: "D-0001", label: null, amount_jpy_tax_included: null, entered_by: "claude", issued_on: "2026-12-05", due_on: null, related_doc_id: null, doc_ref: null, note: null };
+    const codes = (d: object) => validateCase({ ...rec, documents: [{ ...base, ...d }] }).errors.map((e) => e.code);
+    expect(codes({ kind: "invoice", status: "paid" })).toContain("CUSTOMER_APPROVAL_BY_CLAUDE");
+    expect(codes({ kind: "contract", status: "sent" })).toContain("CUSTOMER_APPROVAL_BY_CLAUDE");
+    expect(codes({ kind: "quote", status: "sent" })).not.toContain("CUSTOMER_APPROVAL_BY_CLAUDE");
+    expect(codes({ kind: "invoice", status: "paid", entered_by: "owner" })).not.toContain("CUSTOMER_APPROVAL_BY_CLAUDE");
+  });
+  it("a workbook row like that, imported by claude, is refused", () => {
+    const root = tmpRoot();
+    const rec = fictional(root).record;
+    const sheets: SheetOut[] = readXlsx(writeXlsx(caseToSheets(rec, summarizeCase(rec))));
+    const s = sheets.find((x) => x.name === "書類")!;
+    const keys = s.rows[0].map((h) => /\[(\w+)\]/.exec(String(h))![1]);
+    const v: Record<string, Cell> = { kind: "contract", status: "signed", issued_on: "2026-12-07" };
+    s.rows.push(keys.map((k) => v[k] ?? null));
+    expect(() => mergeWorkbook(rec, sheets, { actor: "claude" })).toThrow(/CUSTOMER_APPROVAL_BY_CLAUDE_ACTOR/);
+  });
+  it("ownerOnlyActions: status paid is a customer approval", () => {
+    expect(ownerOnlyActions("documents", { id: "D-0001", kind: "invoice", status: "paid", amount_jpy_tax_included: null })[0].reasons).toEqual(["customer_approval"]);
+  });
+});
+
+describe("M2 / L2: the library refuses an owner write without a gate, and checks before it asks", () => {
+  it("OWNER_GATE_REQUIRED on every owner entry point without a gate; claude needs none", () => {
+    const root = tmpRoot();
+    const input = { title: "架空自動車工房 単体試験", pseudonym: "F-auto-unit", trade: "auto", opened_on: "2026-12-01", fictional: true, now: NOW };
+    // an untyped caller (plain JS) that forgets the gate
+    const loose = (o: object) => o as never;
+    expect(() => createCase(root, loose({ ...input, actor: "owner" }))).toThrow("OWNER_GATE_REQUIRED");
+    createCase(root, { ...input, actor: "claude" });
+    const time = { date: "2026-12-02", minutes: 30, kind: "owner_bound", purpose: "sales", stage: "S7", actor: "owner", basis: "estimated" };
+    expect(() => addRow(root, ID, "time_entries", time, loose({ actor: "owner" }))).toThrow("OWNER_GATE_REQUIRED");
+    expect(() => setStage(root, ID, "meeting", "2026-12-03", "owner", null)).toThrow("OWNER_GATE_REQUIRED");
+    expect(() => setPrivateTerms(root, ID, { add: ["架空町"] }, "owner")).toThrow("OWNER_GATE_REQUIRED");
+    expect(() => ensurePool(root, "2026-12", loose({ fictional: true, actor: "owner" }))).toThrow("OWNER_GATE_REQUIRED");
+    expect(loadCase(root, ID).revision).toBe(1);
+    expect(addRow(root, ID, "time_entries", time, { actor: "claude" }).rowId).toBe("T-0001");
+  });
+  it("an invalid owner write fails its checks before the owner is asked anything", () => {
+    const root = tmpRoot();
+    fictional(root);
+    const g = recordingGate();
+    // a payment to an unknown invoice: PAYMENT_INVOICE_UNKNOWN, the gate is never called
+    expect(() => addRow(root, ID, "payments", { invoice_id: "D-0009", received_on: "2026-12-20", amount_jpy: "55000", method: "bank_transfer" }, { actor: "owner", ownerGate: g })).toThrow(/CASE_INVALID.*PAYMENT_INVOICE_UNKNOWN/);
+    expect(g.calls).toEqual([]);
+  });
+});
+
+describe("L3: an accepted edit of an owner-only row shows the amount before → after", () => {
+  it("importOwnerActions carries before_amount_jpy for a changed amount", () => {
+    const root = tmpRoot();
+    fictional(root);
+    addRow(root, ID, "documents", { kind: "quote", status: "sent", amount_jpy_tax_included: "55000", issued_on: "2026-12-05" }, { actor: "owner", ownerGate: makeOwnerGate(io([ID, "55000"])) });
+    const before = loadCase(root, ID);
+    const after = { ...before, documents: [{ ...before.documents[0], amount_jpy_tax_included: 60000 }] };
+    expect(importOwnerActions({ record: after, added: {}, edited: { documents: [{ id: "D-0001", recorder_was: "owner" }] } }, true, before)).toEqual([
+      { ref: "accept-edits:D-0001", reasons: ["accept_edits"], amount_jpy: null },
+      { ref: "documents:D-0001", reasons: ["amount"], amount_jpy: 60000, before_amount_jpy: 55000 },
+    ]);
+    // an amount removed by the edit is still owner-only (shown as 55,000 円 → なし)
+    const cleared = { ...before, documents: [{ ...before.documents[0], amount_jpy_tax_included: null }] };
+    expect(importOwnerActions({ record: cleared, added: {}, edited: { documents: [{ id: "D-0001", recorder_was: "owner" }] } }, true, before)[1]).toEqual({ ref: "documents:D-0001", reasons: ["amount"], amount_jpy: null, before_amount_jpy: 55000 });
   });
 });

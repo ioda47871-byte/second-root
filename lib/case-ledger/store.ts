@@ -16,7 +16,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, rea
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { applyActor, ownerOnlyActions, RECORDER_FIELDS, type Actor, type OwnerAction, type OwnerGate } from "./actor";
+import { applyActor, OwnerConfirmationError, ownerOnlyActions, RECORDER_FIELDS, type Actor, type OwnerAction, type OwnerGate } from "./actor";
 import { summarizeCase } from "./aggregate";
 import { CLAUDE_FORBIDDEN_STAGES, validateCase, type Finding } from "./check";
 import { columnsOf, rowFrom } from "./columns";
@@ -233,11 +233,32 @@ export type NewCaseInput = {
   sales_outreach_id?: string | null;
   private_csv_ref?: string | null;
   source_sha256?: string | null;
-  actor: Actor;
   now?: string;
   /** Internal: a fixed id (sales pools). */
   case_id?: string;
-};
+} & ActorOpts;
+
+/**
+ * Who writes, and for the owner the gate every owner write passes (spec §4.5): the CLI's terminal confirmation, or an
+ * explicit trusted gate in tests. An owner write without a gate is refused (OWNER_GATE_REQUIRED), so a library caller
+ * cannot write as the owner by forgetting it.
+ */
+export type ActorOpts = { actor: "claude"; ownerGate?: OwnerGate } | { actor: "owner"; ownerGate: OwnerGate };
+export type WriteOpts = ActorOpts & { now?: string };
+
+function gate(opts: { actor: Actor; ownerGate?: OwnerGate }, caseId: string, actions: OwnerAction[]) {
+  if (opts.actor !== "owner") return;
+  if (typeof opts.ownerGate !== "function") throw new OwnerConfirmationError("OWNER_GATE_REQUIRED", "a write by the owner needs the owner's gate");
+  opts.ownerGate(caseId, actions);
+}
+
+/** The checks saveCase will make, run BEFORE the gate, so the owner is never asked to confirm a write that fails. */
+function precheck(root: string, current: CaseRecord | null, next: CaseRecord, actor: Actor) {
+  const res = validateCase({ ...next, revision: (current?.revision ?? 0) + 1 });
+  if (!res.ok || !res.record) throw new LedgerError("CASE_INVALID", res.errors);
+  const missing = missingEvidence(root, current, res.record, actor);
+  if (missing.length) throw new LedgerError("CASE_INVALID", missing);
+}
 
 function newRecord(root: string, input: NewCaseInput): CaseRecord {
   initRoot(root);
@@ -275,16 +296,22 @@ function newRecord(root: string, input: NewCaseInput): CaseRecord {
   } as unknown as CaseRecord;
 }
 
+/**
+ * A new case. Initial private terms are not an owner-only action: they only make publication stricter, and removing
+ * one later is owner-only (`terms`, gated). Spec §4.5.
+ */
 export function createCase(rootIn: string, input: NewCaseInput) {
   const root = assertRootAllowed(rootIn);
   const rec = newRecord(root, input);
+  precheck(root, null, rec, input.actor);
+  gate(input, rec.case_id, []);
   const saved = saveCase(root, rec, { expectRevision: 0, now: input.now, actor: input.actor });
   ensureDir(join(caseDir(root, rec.case_id), "files"));
   return saved;
 }
 
 /** The month's sales pool (CASE-POOL-YYYYMM): created on first use, returned as it is afterwards. */
-export function ensurePool(rootIn: string, month: string, opts: { fictional?: boolean; actor: Actor; now?: string }): CaseRecord {
+export function ensurePool(rootIn: string, month: string, opts: WriteOpts & { fictional?: boolean }): CaseRecord {
   const root = assertRootAllowed(rootIn);
   const m = /^(20\d{2})-(0[1-9]|1[0-2])$/.exec(month);
   if (!m) throw new LedgerError("POOL_MONTH_INVALID");
@@ -297,22 +324,14 @@ export function ensurePool(rootIn: string, month: string, opts: { fictional?: bo
     trade: "other",
     opened_on: `${month}-01`,
     fictional: opts.fictional,
-    actor: opts.actor,
+    ...actorOf(opts),
     now: opts.now,
   }).record;
 }
 
+const actorOf = (o: ActorOpts): ActorOpts => (o.actor === "owner" ? { actor: "owner", ownerGate: o.ownerGate } : { actor: "claude" });
+
 /** Append one row (values as typed: strings are coerced by the column types). Returns the new row id. */
-/**
- * Owner-only actions by actor=owner go through the gate (the CLI's terminal confirmation) before anything is written.
- * Library callers without a gate (tests, trusted code) are not asked; the CLI always passes one (spec §4.5).
- */
-function gate(opts: { actor: Actor; ownerGate?: OwnerGate }, caseId: string, actions: OwnerAction[]) {
-  if (opts.actor === "owner" && opts.ownerGate && actions.length) opts.ownerGate(caseId, actions);
-}
-
-export type WriteOpts = { actor: Actor; now?: string; ownerGate?: OwnerGate };
-
 export function addRow(rootIn: string, id: string, table: TableName, values: Record<string, unknown>, opts: WriteOpts) {
   const root = assertRootAllowed(rootIn);
   if (!TABLE_NAMES.includes(table)) throw new LedgerError("TABLE_UNKNOWN");
@@ -325,8 +344,9 @@ export function addRow(rootIn: string, id: string, table: TableName, values: Rec
   const problems = applyActor(table, row, opts.actor, true);
   if (problems.length) throw new LedgerError("ACTOR_REFUSED", problems.map((code) => ({ code, path: table })));
   row.id = nextRowId(table, rec[table] as Row[]);
-  gate(opts, rec.case_id, ownerOnlyActions(table, row, `${table}:${row.id}`));
   const next = { ...rec, [table]: [...(rec[table] as Row[]), row] } as CaseRecord;
+  precheck(root, rec, next, opts.actor);
+  gate(opts, rec.case_id, ownerOnlyActions(table, row, `${table}:${row.id}`));
   const out = saveCase(root, next, { expectRevision: rec.revision, now: opts.now, actor: opts.actor });
   return { ...out, rowId: String(row.id) };
 }
@@ -336,8 +356,9 @@ export function setStage(rootIn: string, id: string, stage: Stage, on: string, a
   const decisive = (CLAUDE_FORBIDDEN_STAGES as readonly string[]).includes(stage);
   if (actor === "claude" && decisive) throw new LedgerError("STAGE_BY_CLAUDE_ACTOR");
   const rec = loadCase(root, id);
-  if (decisive) gate({ actor, ownerGate: opts.ownerGate }, rec.case_id, [{ ref: `stage:${stage}`, reasons: ["stage"], amount_jpy: null }]);
   const next = { ...rec, stage, stage_history: [...rec.stage_history, { stage, on, by: actor, note }] };
+  precheck(root, rec, next, actor);
+  gate({ actor, ownerGate: opts.ownerGate }, rec.case_id, decisive ? [{ ref: `stage:${stage}`, reasons: ["stage"], amount_jpy: null }] : []);
   return saveCase(root, next, { expectRevision: rec.revision, now: opts.now, actor });
 }
 
@@ -351,8 +372,10 @@ export function setPrivateTerms(rootIn: string, id: string, change: { add?: stri
   if (missing.length) throw new LedgerError("TERM_NOT_FOUND", missing.map((t) => ({ code: "TERM_NOT_FOUND", path: "private_terms", message: `${t.length} chars` })));
   const kept = rec.private_terms.filter((t) => !remove.has(t));
   const terms = [...new Set([...kept, ...(change.add ?? []).map((t) => t.trim()).filter(Boolean)])];
+  const next = { ...rec, private_terms: terms };
+  precheck(root, rec, next, actor);
   gate({ actor, ownerGate: opts.ownerGate }, rec.case_id, [{ ref: `terms:+${(change.add ?? []).length}/-${remove.size}`, reasons: ["terms"], amount_jpy: null }]);
-  return saveCase(root, { ...rec, private_terms: terms }, { expectRevision: rec.revision, now: opts.now, actor });
+  return saveCase(root, next, { expectRevision: rec.revision, now: opts.now, actor });
 }
 
 export function workbookPath(rootIn: string, id: string) {
@@ -400,19 +423,35 @@ function importEntry(m: MergeResult, actor: Actor, now?: string) {
 
 export type ImportResult = Omit<MergeResult, "warnings"> & { warnings: Finding[]; unchanged: boolean; workbookError: string | null };
 
-/** The owner-only actions of an import: rows added or edited that hold one, and the accepted edits themselves. */
-export function importOwnerActions(m: Pick<MergeResult, "record" | "added" | "edited">, acceptEdits: boolean): OwnerAction[] {
+/**
+ * The owner-only actions of an import: rows added or edited that hold one, and the accepted edits themselves. An
+ * edited row counts when it holds an owner-only part before OR after the edit; a changed amount shows before → after.
+ */
+export function importOwnerActions(m: Pick<MergeResult, "record" | "added" | "edited">, acceptEdits: boolean, before: CaseRecord | null = null): OwnerAction[] {
   const out: OwnerAction[] = [];
   for (const t of TABLE_NAMES) {
-    const ids = new Set([...(m.added[t] ?? []), ...(m.edited[t] ?? []).map((e) => e.id)]);
-    for (const row of m.record[t] as Row[]) if (ids.has(String(row.id))) out.push(...ownerOnlyActions(t, row, `${t}:${row.id}`));
+    const added = new Set(m.added[t] ?? []);
+    const edited = new Set((m.edited[t] ?? []).map((e) => e.id));
+    for (const row of m.record[t] as Row[]) {
+      const rid = String(row.id);
+      const ref = `${t}:${rid}`;
+      if (added.has(rid)) out.push(...ownerOnlyActions(t, row, ref));
+      if (!edited.has(rid)) continue;
+      const old = ((before?.[t] ?? []) as Row[]).find((r) => String(r.id) === rid);
+      const [a] = ownerOnlyActions(t, row, ref);
+      const [b] = old ? ownerOnlyActions(t, old, ref) : [];
+      if (!a && !b) continue;
+      const action: OwnerAction = { ref, reasons: [...new Set([...(a?.reasons ?? []), ...(b?.reasons ?? [])])], amount_jpy: a?.amount_jpy ?? null };
+      if (b && b.amount_jpy !== action.amount_jpy) action.before_amount_jpy = b.amount_jpy;
+      out.push(action);
+    }
   }
   const edited = Object.values(m.edited).flatMap((rows) => (rows ?? []).map((e) => e.id));
   if (acceptEdits && edited.length) out.unshift({ ref: `accept-edits:${edited.join(",")}`, reasons: ["accept_edits"], amount_jpy: null });
   return out;
 }
 
-export function importCaseWorkbook(rootIn: string, id: string, file: string, opts: { actor: Actor; acceptEdits?: boolean; dryRun?: boolean; now?: string; ownerGate?: OwnerGate }): ImportResult {
+export function importCaseWorkbook(rootIn: string, id: string, file: string, opts: WriteOpts & { acceptEdits?: boolean; dryRun?: boolean }): ImportResult {
   const root = assertRootAllowed(rootIn);
   const rec = loadCase(root, id);
   const merged = mergeWorkbook(rec, readXlsx(readInput(file)), { actor: opts.actor, acceptEdits: opts.acceptEdits });
@@ -425,13 +464,14 @@ export function importCaseWorkbook(rootIn: string, id: string, file: string, opt
     if (!res.ok) throw new LedgerError("CASE_INVALID", res.errors);
     return { ...merged, warnings: [...mergeWarnings, ...writeWarnings(res.warnings)], unchanged, workbookError: null };
   }
-  gate(opts, rec.case_id, importOwnerActions(merged, opts.acceptEdits === true));
+  precheck(root, rec, withImport, opts.actor);
+  gate(opts, rec.case_id, importOwnerActions(merged, opts.acceptEdits === true, rec));
   const saved = saveCase(root, withImport, { expectRevision: rec.revision, now: opts.now, actor: opts.actor });
   return { ...merged, record: saved.record, warnings: [...mergeWarnings, ...saved.warnings], unchanged, workbookError: regenerate(root, id) };
 }
 
 /** A filled-in blank template → a new case (header from 案件, rows from the table sheets). The same file only once. */
-export function importNewCase(rootIn: string, file: string, opts: { actor: Actor; now?: string; fictional?: boolean; ownerGate?: OwnerGate }) {
+export function importNewCase(rootIn: string, file: string, opts: WriteOpts & { fictional?: boolean }) {
   const root = assertRootAllowed(rootIn);
   const buf = readInput(file);
   const source = createHash("sha256").update(buf).digest("hex");
@@ -455,7 +495,7 @@ export function importNewCase(rootIn: string, file: string, opts: { actor: Actor
     sales_outreach_id: (h.sales_outreach_id as string | null) ?? null,
     private_csv_ref: (h.private_csv_ref as string | null) ?? null,
     source_sha256: source,
-    actor: opts.actor,
+    ...actorOf(opts),
     now: opts.now,
   });
   const id = fresh.case_id;
@@ -464,6 +504,7 @@ export function importNewCase(rootIn: string, file: string, opts: { actor: Actor
   const withMeta = sheets.map((s) => (s.name === "_meta" ? { ...s, rows: s.rows.map((r) => (r[0] === "case_id" ? ["case_id", id] : r[0] === "revision" ? ["revision", 0] : r)) } : s));
   const merged = mergeWorkbook(fresh, withMeta, { actor: opts.actor });
   const rec = { ...merged.record, imports: [importEntry(merged, opts.actor, opts.now)] };
+  precheck(root, null, rec, opts.actor);
   gate(opts, id, importOwnerActions(merged, false));
   const saved = saveCase(root, rec, { expectRevision: 0, now: opts.now, actor: opts.actor });
   ensureDir(join(caseDir(root, id), "files"));

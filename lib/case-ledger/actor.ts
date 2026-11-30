@@ -54,22 +54,41 @@ export function resolveActor(flag: string | undefined, env: string | undefined, 
 
 // ---------- owner-only actions: an interactive confirmation on a real terminal (spec §4.5) ----------
 
-/** One owner-only thing a write would do. `amount_jpy` set → the owner retypes that amount. */
-export type OwnerAction = { ref: string; reasons: string[]; amount_jpy: number | null };
-/** Called by the store before a write that holds owner-only actions by actor=owner; throws to refuse. */
+/**
+ * One owner-only thing a write would do. `amount_jpy` set → the owner retypes that amount. `before_amount_jpy`: an
+ * accepted edit changes an amount (shown as before → after; the owner retypes the new one).
+ */
+export type OwnerAction = { ref: string; reasons: string[]; amount_jpy: number | null; before_amount_jpy?: number | null };
+/**
+ * Called by the store before EVERY write by actor=owner (spec §4.5); throws to refuse. `actions` empty → an ordinary
+ * write (the CLI's gate still needs a terminal, but asks nothing).
+ */
 export type OwnerGate = (caseId: string, actions: OwnerAction[]) => void;
 
+export type OwnerConfirmationCode = "OWNER_CONFIRMATION_NEEDS_TTY" | "OWNER_CONFIRMATION_MISMATCH" | "OWNER_CONFIRMATION_ABORTED" | "OWNER_GATE_REQUIRED";
 export class OwnerConfirmationError extends Error {
-  constructor(public code: "OWNER_CONFIRMATION_NEEDS_TTY" | "OWNER_CONFIRMATION_MISMATCH" | "OWNER_CONFIRMATION_ABORTED", detail = "") {
+  constructor(
+    public code: OwnerConfirmationCode,
+    detail = "",
+  ) {
     super(detail ? `${code}: ${detail}` : code);
   }
+}
+
+/** Document states that record a customer's decision (a quote accepted, a contract signed, an invoice paid). */
+export const CUSTOMER_APPROVAL_DOC_STATUSES = ["accepted", "signed", "paid"] as const;
+/** A contract may be drafted by Claude; any later state (sent, signed, rejected, void...) is the owner's to record. */
+export const CONTRACT_DRAFT_STATUSES = ["not_started", "drafted"] as const;
+export function isCustomerApprovalDoc(row: Row): boolean {
+  return (CUSTOMER_APPROVAL_DOC_STATUSES as readonly unknown[]).includes(row.status) || (row.kind === "contract" && !(CONTRACT_DRAFT_STATUSES as readonly unknown[]).includes(row.status));
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : null);
 
 /**
  * The owner-only parts of one row: an amount, a payment, a contract, a customer's approval (a quote accepted, a
- * contract signed, a hearing item the customer decided, a spec change approved). Empty for an ordinary row.
+ * contract past its draft, an invoice paid, a hearing item the customer decided, a spec change approved). Empty for an
+ * ordinary row.
  */
 export function ownerOnlyActions(table: TableName, row: Row, ref = `${table}:${String(row.id ?? "new")}`): OwnerAction[] {
   const reasons: string[] = [];
@@ -84,7 +103,7 @@ export function ownerOnlyActions(table: TableName, row: Row, ref = `${table}:${S
       amount = num(row.amount_jpy_tax_included);
     }
     if (row.kind === "contract") reasons.push("contract");
-    if (row.status === "accepted" || row.status === "signed") reasons.push("customer_approval");
+    if (isCustomerApprovalDoc(row)) reasons.push("customer_approval");
   }
   if (table === "hearing" && row.status === "confirmed" && row.decided_by === "customer") reasons.push("customer_approval");
   if (table === "spec_changes" && (row.status === "approved" || row.status === "done" || (row.approved_by !== null && row.approved_by !== undefined))) reasons.push("approval");
@@ -101,21 +120,29 @@ export type ConfirmIO = {
 
 const normAmount = (s: string) => s.normalize("NFKC").replace(/[,\s円¥]/g, "");
 
+const yen = (n: number | null | undefined) => (n === null || n === undefined ? "なし" : `${n.toLocaleString("en-US")} 円`);
+function describeAction(a: OwnerAction): string {
+  const amount = a.before_amount_jpy !== undefined && a.before_amount_jpy !== a.amount_jpy ? `  ${yen(a.before_amount_jpy)} → ${yen(a.amount_jpy)}` : a.amount_jpy !== null ? `  ${yen(a.amount_jpy)}` : "";
+  return `  ${a.ref}  ${a.reasons.join(", ")}${amount}`;
+}
+
 /**
- * The owner confirms owner-only actions on a real terminal (stdin AND stdout are TTYs): the list is shown, the owner
- * retypes the case id and every amount shown. No terminal → OWNER_CONFIRMATION_NEEDS_TTY (so a Claude Bash tool,
- * which has no TTY, cannot complete them even with CLAUDECODE removed). This raises the bar; it is not authentication:
- * a process that fakes a terminal can answer. The owner's review stays the real control.
+ * The CLI's gate. EVERY write by actor=owner needs a real terminal (stdin AND stdout are TTYs), ordinary rows
+ * included; ordinary rows ask nothing more. Owner-only actions are listed and the owner retypes the case id and every
+ * amount shown. No terminal → OWNER_CONFIRMATION_NEEDS_TTY (so a Claude Bash tool, which has no TTY, cannot write as
+ * the owner even with CLAUDECODE removed). This raises the bar; it is not authentication: a process that fakes a
+ * terminal can answer. The owner's review stays the real control.
  */
 export function makeOwnerGate(io: ConfirmIO): OwnerGate {
   return (caseId, actions) => {
+    if (!io.stdinIsTTY || !io.stdoutIsTTY)
+      throw new OwnerConfirmationError("OWNER_CONFIRMATION_NEEDS_TTY", actions.length ? `${actions.length} owner-only item(s); run this yourself in a terminal` : "a write by the owner runs in the owner's own terminal");
     if (!actions.length) return;
-    if (!io.stdinIsTTY || !io.stdoutIsTTY) throw new OwnerConfirmationError("OWNER_CONFIRMATION_NEEDS_TTY", `${actions.length} owner-only item(s); run this yourself in a terminal`);
     io.say(`owner confirmation for ${caseId} — owner-only items:`);
-    for (const a of actions) io.say(`  ${a.ref}  ${a.reasons.join(", ")}${a.amount_jpy !== null ? `  ${a.amount_jpy.toLocaleString("en-US")} 円` : ""}`);
+    for (const a of actions) io.say(describeAction(a));
     const id = io.ask("retype the case id to confirm: ");
     if (id === null) throw new OwnerConfirmationError("OWNER_CONFIRMATION_ABORTED");
-    if (id.trim() !== caseId) throw new OwnerConfirmationError("OWNER_CONFIRMATION_MISMATCH", "case id");
+    if (id.normalize("NFKC").trim() !== caseId) throw new OwnerConfirmationError("OWNER_CONFIRMATION_MISMATCH", "case id");
     for (const a of actions) {
       if (a.amount_jpy === null) continue;
       const typed = io.ask(`retype the amount of ${a.ref} (円): `);
@@ -142,6 +169,7 @@ export function applyActor(table: TableName, row: Row, actor: Actor, strict: boo
     if (table === "payments") problems.push("PAYMENT_BY_CLAUDE_ACTOR");
     if (table === "materials" && (row.verified_by !== null || row.status === "verified")) problems.push("VERIFIED_BY_CLAUDE_ACTOR");
     if (table === "documents" && row.amount_jpy_tax_included !== null) problems.push("AMOUNT_BY_CLAUDE_ACTOR");
+    if (table === "documents" && isCustomerApprovalDoc(row)) problems.push("CUSTOMER_APPROVAL_BY_CLAUDE_ACTOR");
     if (table === "hearing" && row.status === "confirmed") problems.push("CONFIRMED_BY_CLAUDE_ACTOR");
     if (table === "spec_changes" && (row.status === "approved" || row.status === "done" || row.approved_by !== null)) problems.push("APPROVAL_BY_CLAUDE_ACTOR");
   }
