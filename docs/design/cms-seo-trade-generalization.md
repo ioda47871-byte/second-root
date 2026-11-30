@@ -4,6 +4,7 @@
 - 種類: 設計のみ。この文書ではコード・設定・試験データ・本番／試行のリポジトリとサイトを何も変えない。
 - 読んだもの（origin/develop、2ac3183d 時点）: `experiments/pages-cms/` の `shop-site.ts`・`content-model.ts`・`seo.ts`・`seo-check.ts`・`csp.ts`・`inquiry.ts`・`analytics.ts`・`price-display.ts`・`uuid.ts`・`migrate-ids.ts`・`pages-config.ts`・`sveltia-config.ts`・`build.ts`・`photos.ts`・`export-delivery.ts`・`delivery-template/`・`auto-site.ts`・`bakery-site.ts`・`cafe-site.ts`・`fixtures.ts`、`tests/unit/experiments/pages-cms.test.ts`、`docs/design/seo-standard.md`、`docs/design/cms-live-trial-results.md`。
 - 原則: **全部を共通にしない。** 共通にするのは「店の事実を作らない」「検索に出す頁を品質の門で選ぶ」「余計な通信を許さない」という仕組みであり、欄の名前・頁の種類・文言・構造化データの型は業種ごとに違ってよい（`shop-site.ts` の「データだけを共有し、構成・CSS・文言は店ごと」の方針をそのまま守る）。
+- 他の文書との関係（2026-11-30 追記）: 業種ごとの**頁の種類と collection の正本**は、別の調査の線である「業種ごとのサイトの情報構造の調査」（`docs/design/info-structure-research/`、作業中の branch は `feature/info-structure-research`）とする。この文書の §1・§4.1 の業種の表は、CMS・SEO の仕組みが耐えるかを確かめるための**仮の例**であり、調査の結果が出たらそちらに合わせて直す。ヒアリング → 制作仕様 → CMS の設定とのつながりは §9、段階 1 の進み具合は §6.0。
 
 ## 0. 要点
 
@@ -117,6 +118,20 @@ title・description の作り方も同じ考え方: 頁の固有の事実 → �
 
 ## 6. 段階的な計画
 
+### 6.0 進み具合（2026-11-30 時点）
+
+段階 1 の一部が `feature/dev380-trade-step1`（commit b1b9f39a、**develop には未マージ**）にある。owner の依頼で安全な区切りで止めてある。
+
+| 項目 | 状態 |
+|---|---|
+| 1a のうち fixture の id: パン屋・カフェの分類・品目・お知らせの id を `"<collection>/<読める鍵>"` の UUIDv5 にし、品目の `category` も分類の新しい id にする | 済（b1b9f39a）。パン屋・カフェの頁の出力は変わらない（固定の sha256 のまま。頁のコードは id を書かず、並び順と名前が同じ品目も無い） |
+| 1b `imageKind` の選択肢を 3 値にする（§6 1b の推奨案） | 済（b1b9f39a）。`bakery.pages.yml`・`cafe.pages.yml` を再生成。生成画像の付け替えは今までどおり `CONTENT_GENERATED_AS_SHOP` で止まる |
+| 既知の保存失敗（id が UUID でない・`imageKind` が選択肢に無い） | 0 件（b1b9f39a の試験が 0 件を要求する） |
+| 1a のうち `migrate-ids` を分類・品目と参照の書き換えへ広げる | **未着手** |
+| §5-7 の構造化データの禁じた鍵の検査（`seo-check.ts`） | **未着手** |
+| §2 の業種の型の許可一覧（`SiteSeo.businessType` を閉じた型にする） | **未着手** |
+| 1c パン屋の SEO・CSP・問い合わせの opt-in（品目の個別頁と門を含む） | **未着手**（§8-2 の判断が先） |
+
 ### 第 1 段: パン屋を SEO・CSP・問い合わせに opt-in
 
 前提として、パン屋・カフェの CMS の既知の問題（`cms-live-trial-results.md` の「パン屋・カフェの既知の問題」）を先に直す。
@@ -186,7 +201,24 @@ title・description の作り方も同じ考え方: 頁の固有の事実 → �
 
 ## 8. 人が決めること
 
-1. `imageKind` を CMS に 3 値で見せるか、出さないか（§6 1b）。
+1. `imageKind` を CMS に 3 値で見せるか、出さないか（§6 1b）。→ 3 値の案を `feature/dev380-trade-step1` で実装済み（develop へのマージは未了。§6.0）。
 2. パン屋の品目の個別頁を作るか（作るなら §4.1 の門の数値）。作らない場合も第 1 段の残り（UUID・CSP・問い合わせ）は進められる。
 3. 美容室のスタイル写真の同意の記録の形と、CMS での確認欄の要否。
 4. 飲食店の外部予約リンクの許可ホストの一覧。
+
+## 9. ヒアリング → 制作仕様 → CMS の設定とのつながり（2026-11-30 追記）
+
+Second Root は事業の流れ全体（見込み客 → ヒアリング → 仕様 → 素材 → 制作 → 納品 → 請求 → 入金 → 利益）を標準にする方針になった。この文書の範囲はその中の「仕様 → 制作 → 納品」の CMS・SEO の部分で、業種の形（trade profile）がつなぎ目になる。
+
+```
+ヒアリングの結果（事実）
+  → 制作仕様（業種・頁の種類・collection・欄・個別頁の有無・構造化データの型・問い合わせ・住所の公開）
+  → trade profile（ShopProfile と SiteSeo の値。コードの許可一覧の中から選ぶだけ）
+  → CMS の設定（.pages.yml・Sveltia の設定を profile から生成。今の pages-config.ts / sveltia-config.ts のまま）
+  → 頁のコード・build・公開前検査
+```
+
+- **仕様が決め、コードは選ぶだけ**: 制作仕様の各項目は、profile の既にある鍵に対応させる。collection → `ShopProfile.collections`、業種の拡張の欄 → `extensions`、住所の公開 → `addressPrivacy` と `shop.addressPublic`、問い合わせ → `inquiryLinks` と `shop.phone`・`email`・`lineId`、構造化データの型 → `SiteSeo.businessType`（許可一覧の中）、個別頁の有無と門 → §4 の `DetailPages`。仕様にあってもこの対応表に無い項目（新しい欄・新しい collection）は、自動で作らずコードの変更（試験付き）として扱う。
+- **事実だけを渡す**: ヒアリングで確かめていない値（`priceRange`・料理の種類・予約の可否・対応地域など）は仕様で空のままにし、profile も構造化データも出さない（§5、Identity Lock と同じ）。
+- **頁の種類と collection の候補**は、業種ごとの情報構造の調査（`docs/design/info-structure-research/`）を正本にする。この文書は、その候補を CMS の collection・欄・門・構造化データへ写すときの規則（§3〜§5）を持つ。
+- 仕様の書式（どの道具で書き、どう検査して profile へ変換するか）はこの文書では決めない。ヒアリングと仕様の標準の側で決め、決まったら §3 の対応を試験で固定する。
