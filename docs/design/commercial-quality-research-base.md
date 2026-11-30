@@ -1,6 +1,6 @@
 # 商用品質の因果研究ベース（Issue #403、仕様）
 
-状態: **仕様だけ**（2026-11-30）。コード・記録ファイル・既存の規則は変えない。調べた対象は develop `2ac3183d`（#417 まで）。
+状態: **仕様だけ**（2026-11-30）。コード・記録ファイル・既存の規則は変えない。実装の状態は §8（PR 1 実装済み、PR 2・3 は延期）、デザイン以外の研究の記録は §11。調べた対象は develop `2ac3183d`（#417 まで）。
 この文書は何も承認しない。画像生成・Codex・worker・実店舗のデータの登録・顧客への送信・公開・デプロイ・成功例への登録は、どれも既存の承認の規則のまま（`docs/operations/claude-autonomy.md`、Issue #403 の「境界」）。
 #235 の「複雑な汎用基盤を先に作ることだけを成果としない」に従い、既存の部品を組み合わせて**最小限**の記録・検査・比較だけを作る。
 
@@ -224,7 +224,7 @@ Issue #403 でオーナーはデザイン研究の方法を変えた: 対象業�
 ### 4.3 並べた比較（PC・SP の side-by-side）
 
 - `lib/design-agent/compare/contact-sheet.ts` の `writeContactSheet` で、版ごとに 1 行（PC 1440 と SP 390）の一覧画像を作る。全体の縮小に加え、#403 の原則 6 に従い**原寸の連続スクロールの抜粋**（等間隔の高さで切った PC/SP の組）も作る。
-- 差のある場所の測定は `impl-lane/compare.ts` の `compareViewport`（区画の id が無い版は区画の比較を省き、ページ全体の SSIM・色・エッジ・高さだけ）と `compare/metrics.ts` の `pixelDifference`。**数値は「どこが違うか」を示すだけで、品質の上下にも因果にも使わない**（記録の `success_reasons` の根拠に `measurement` を書けるのは、寸法の一致・不一致など事実の確認だけ）。
+- 差のある場所の測定は `compare/metrics.ts` の `pixelDifference`（全体と最初の画面の、違う画素の割合）。`impl-lane/compare.ts` の `compareViewport` は使わない: 読み込める場所が `tests/unit/design-agent/impl-lane/handoff.test.ts` で正確なパスに固定され（過去の追加はオーナーの指示を根拠にしている）、新しい読み込み先を足すにはオーナーの承認が要る。比較の道具は **`compare/metrics` + `compare/contact-sheet` + q1-check（`serveAndMeasure`・`safeOutDir`）** だけで組む。**数値は「どこが違うか」を示すだけで、品質の上下にも因果にも使わない**（記録の `success_reasons` の根拠に `measurement` を書けるのは、寸法の一致・不一致など事実の確認だけ）。
 - 出力先は scratchpad か `~/sr-runs/review-pages/`（研究ログの `review-page` と同じ検査）。オーナーには非公開の claude.ai artifact で見せる。
 
 ## 5. 因果の確からしさ
@@ -357,28 +357,31 @@ Issue #403 の本文の計画（2026-11-28）と、実際に行った D1〜D6 �
 
 既存の部品を使い、新しいのは 1 つのモジュールと 1 つの CLI だけ。各 PR は小さく、独立レビューと全 CI を通す。
 
-### PR 1: 形と検査（純粋、ファイルを書かない）
+**状態（2026-11-30）:** PR 1 は実装済み（branch `feature/research-base-pr1-schema`、head `eff66f15`。オーナーの指示で保持）。**PR 2（CLI）と PR 3（描画と並べた比較）は延期**（オーナーの停止の指示、2026-11-30）。再開するときも、比較の道具は §4.3 のとおり `compare/metrics` + `compare/contact-sheet` + q1-check で組み、`impl-lane/compare` は読み込まない。PR 4（遡った記録）は①の判断待ち。
 
-- `lib/design-agent/commercial-research/schema.ts`（zod だけ）: `sr_design_experiment_v1`・`sr_design_reference_site_v1`・系列・原理の候補。`Sha`・`Slug` は `research-log/schema.ts` から、`QUOTE_KINDS` は `intelligence/ledger.ts` から読み込む（写さない）。
+### PR 1: 形と検査（純粋、ファイルを書かない）— 実装済み
+
+- `lib/design-agent/commercial-research/schema.ts`（zod だけ）: `sr_design_experiment_v1`・`sr_design_reference_site_v1`・条件の語彙。`Sha` は `research-log/schema.ts` から読み込む。`QUOTE_KINDS` は、選定台帳（DEV-113）のモジュールを読み込めるのがその CLI だけ（その隔離テスト）なので写しを置き、単体テストで台帳の値と一致することを固定した（違えばテストが落ちる）。系列と原理の候補の形は未実装。
+- 実装で足したもの: オーナーの評価が要約だけ（`words_verbatim` が空、`interpretation` が必須）のときは C0（`OWNER_WORDS_NOT_VERBATIM`）。実案件の記録は①の判断まで `REAL_CASE_NOT_CONFIRMED` で拒否。
 - `lib/design-agent/commercial-research/check.ts`（純粋）: 形の検査に加え、§5.2 の段階の上限の計算（`gradeCap(record) → { grade, reasons[] }`）、`AI_AS_OWNER`・`DIFF_EXCEEDS_DECLARED`・`UNINTENDED_CHANGE` の拒否、失敗の符号が principles-v1 の `failure_codes` にあるか（無ければ `new:` の接頭辞）、`boundaries` が常に true、店名・電話・住所らしい値が公開の記録に無いこと（実案件の記録の `subject.kind` のとき、既存の Identity Lock・facts の検査を流用できる範囲で）。
 - テスト（架空のデータだけ）: 段階の上限の各規則（画像の差だけでは上がらない、評価なしは C0、差分未確認は C1、意図しない変化は C2、など）、AI の評価でオーナーの欄を埋めると拒否、使った ID の意味を変えると拒否（既存の記録との照合）。
 - 架空の店の記録 1 件（例 `CQF01-01`、そらいろでのロゴの大きさの対照）を見本として入れる。
 
-### PR 2: CLI（記録の作成・検査・差分・照合）
+### PR 2: CLI（記録の作成・検査・差分・照合）— 延期
 
 `scripts/design-research/commercial.ts`（研究ループの `research.ts` とは分ける。研究ループは IMAGE_FIRST の生成 run 用で、架空の店に限る規則を持つため）:
 
 - `new <research_id> --kind … --series … [--parent …]` — 記録の雛形を書く（既にあれば拒否）。
 - `check [<file>…]` — すべての記録を検査し、段階の上限を出す。CI で `design-library/research/commercial-quality/` を検査する。
 - `owner <research_id> --words … --quote-kind … --source …` — オーナーの評価を書く（追記のみ、前の評価は `superseded` で残す）。
-- `verify-originals --root ~/second-root-research` — §2.1 の照合と非公開の索引（success-originals の ZIP 読みと展開の関数を export して共有）。
+- `verify-originals --root ~/second-root-research` — §2.1 の照合と非公開の索引（success-originals の `readZip`・`checkSha256Sums`・`readRegularFile`・`checkPrivateRoot` は既に export されているので、そのまま共有する）。
 - `tree <variant dir>` / `diff <a> <b>` — §4.1 の木の SHA と差分（読むだけ）。`--record` を付けると `comparison.diff` を `verified` にして記録の新しい版を書く。
 - 書く先: 記録は `design-library/research/commercial-quality/` の下だけ。非公開の索引は `~/second-root-research/_index/` だけ（0600、リポジトリの中なら拒否）。
 
-### PR 3: 描画と並べた比較
+### PR 3: 描画と並べた比較 — 延期
 
-- `scripts/design-research/commercial-render.ts`: 版のフォルダを `serveAndMeasure`（q1-check）で PC 1440 / SP 390（と任意の幅）に描き、PNG を非公開の置き場へ、SHA と検出の符号を `render.json` に書く。phase2f は読み込まない。
-- `--sheet`: `writeContactSheet` で版ごとの PC/SP の一覧画像と、等間隔のスクロール抜粋を作り、`compareViewport`・`pixelDifference` の数値を添えたレビュー画面（HTML）を scratchpad に書く（研究ログの `review-page` の出力先の検査を共有）。オーナーには非公開の artifact で見せる。
+- `scripts/design-research/commercial-render.ts`: 版のフォルダを `serveAndMeasure`（q1-check）で PC 1440 / SP 390（と任意の幅）に描き、PNG を非公開の置き場へ、SHA と検出の符号を `render.json` に書く。phase2f も `impl-lane/compare` も読み込まない（どちらも読み込める場所がテストで固定されている）。
+- `--sheet`: `writeContactSheet` で版ごとの PC/SP の一覧画像と、等間隔のスクロール抜粋を作り、`pixelDifference` の数値を添えたレビュー画面（HTML）を scratchpad に書く（研究ログの `review-page` の出力先の検査を共有）。オーナーには非公開の artifact で見せる。
 - テスト: 架空の版 2 つ（CSS の 1 宣言だけが違う）で、差分が 1 宣言だけと出ること、描画が外部要求を拒否して数えること、出力先がリポジトリの中なら拒否すること。
 
 ### PR 4（任意、オーナーの判断の後）: 遡った記録
@@ -403,3 +406,38 @@ Issue #403 の本文の計画（2026-11-28）と、実際に行った D1〜D6 �
 ## 10. 関係
 
 Issue #403（本研究）・#380（実案件）・#336（成功例の原本の照合）・#364（写真入りの第 2 審査、研究の成果は審査改善の候補）・#193（品質優先パイプライン、原本・失敗例 DB）・#235（North Star、汎用基盤を先に作らない）・#263 / DEV-263h（実店舗のデータを repo に入れない）・#302 P5（研究ログ）・DEV-106（参照サイトの実画面の記録）。
+
+## 11. ほかの研究の記録（情報設計・集客と問い合わせの導線・業務の改善）
+
+オーナーの指示（2026-11-30）: 商用品質の研究ベース（本書と PR 1）は保持する。そのうえで、デザイン以外の研究も記録として積み上げる。**それらを `sr_design_experiment_v1` に押し込まない。** この節は文書だけで、形の実装・記録の追加はしない。
+
+### 11.1 なぜ分けるか
+
+- `sr_design_experiment_v1` の欄（版の木の SHA、PC/SP の描画、条件の語彙 `type.*`・`photo.*`・`layout.*`、§5.2 の上限の規則）は、**同じページの版どうしを並べて見る**実験のためのもの。
+- 情報設計・導線・業務の研究は、比べる単位（ページ構成、問い合わせまでの経路、作業の手順）も、結果の測り方（オーナーの評価だけでなく、到達・問い合わせの件数、作業時間）も違う。同じ形に入れると、空欄と的外れな上限の理由が増え、因果の段階が誤って読まれる。
+
+### 11.2 共通の部品だけを共有する
+
+| 共通の部品 | 中身 | 今の置き場 |
+|---|---|---|
+| 研究 ID | `<接頭辞><系列>-<番号>`、一度使った ID の意味を変えない。接頭辞は研究の種類ごと（例 `CQ` デザイン、`IS` 情報設計、`AF` 集客と導線、`OP` 業務） | 本書 §3.2（`RESEARCH_ID_RE` は `CQ` 専用。ほかは各形で定義） |
+| 出自と SHA | `originals[]`（`label`・`sha256`・`location`・`provenance`・`verification`）、非公開の置き場と索引の型（§2.1） | `commercial-research/schema.ts` の `Original` |
+| オーナーと AI の評価の分離 | オーナーの言葉そのまま＋発言の種類（DEV-113 の `QUOTE_KINDS`）＋出典、`decided_by: owner`・`recorded_by: claude`、要約だけなら最高でも C0、AI の評価は `advisory_only` の別の欄 | `commercial-research/schema.ts` の `OwnerEvaluation` と `check.ts` の `AI_AS_OWNER` |
+| 公開と非公開の分け方 | 公開の記録は文章・数値・SHA だけ。第三者の素材、実店舗の事実・数値、顧客の非公開情報は非公開の置き場（§2） | 本書 §2 |
+| 因果の段階（使える場合だけ） | C0〜C4 の考え方（比較・差分の確認・単一の変更・オーナーの評価・再現）。**結果の測り方が形ごとに違うので、上限の規則は各形で定義する**。観察だけの研究は「段階なし」（`causal: null`）でもよい | 本書 §5 |
+| 境界 | `internal_only`・`not_an_approval` を常に true | `commercial-research/schema.ts` |
+
+実装するときは、共通の部品を `commercial-research/schema.ts` から小さな共通モジュールへ移すか、そこから読み込む（写しを作らない）。どちらにするかは、2 つ目の形を実装するときに決める。PR 1 のコードは今は変えない。
+
+### 11.3 形の提案（名前と中心の欄だけ）
+
+| 形 | 何を記録するか | 中心の欄（共通の部品に加えて） | 因果の段階 |
+|---|---|---|---|
+| `sr_info_structure_study_v1`（情報設計） | 業種ごとのページ構成・情報の順序・下層の分け方の観察と比較（参照サイトの構成の分析を含む） | 対象の業種、観察したサイトとページの範囲、ページ・区画の一覧と役割、情報の順序、ナビの構造、比較した構成の案、オーナーの評価 | 構成の案どうしを比べたときだけ。観察は段階なし |
+| `sr_acquisition_funnel_study_v1`（集客と問い合わせの導線） | 検索・SNS・地図から問い合わせまでの経路、問い合わせの入口（ボタン・フォーム・電話・LINE）の置き方と項目 | 経路の段（入口→ページ→問い合わせ）、測った値（件数・割合）とその出所と期間、変えた導線の要素、比較の対象、測り方の限界 | 測った値があり、変えた要素が 1 つで期間・条件が揃うとき。件数が少ない・期間が違うときは上限を下げる。個人の連絡先・問い合わせの本文は公開の記録に入れない |
+| `sr_business_ops_study_v1`（業務の改善） | 制作・営業・納品・CMS 更新などの作業手順の改善（作業時間、手戻り、オーナーの手間） | 対象の作業、前と後の手順、測った値（時間・回数）、変えた手順の要素、オーナーの負担の評価 | 前後の比較で手順の変更が 1 つのときだけ。業務の記録は承認・送信・デプロイの規則を変えない |
+
+- **情報設計の研究は別の線で進んでいる**: `docs/design/info-structure-research/`（branch `feature/info-structure-research`、作業中）が `sr_info_structure_study_v1` を**文書の水準で**定義する。本書の上の表はその名前に合わせた位置づけだけで、欄の正本はその文書とする。両者が食い違ったら、その文書を優先し、本書を直す。
+- 集客と業務の形は提案だけ。作るときは、本書と同じく既存の部品の棚卸しから始める（営業の記録 `lib/sales/*`、送信と問い合わせの記録、CMS の更新の記録など、すでにある記録と重ねて作らない）。
+- どの形も、実店舗の事実・顧客の数値を公開の記録に入れない（DEV-263h）。実案件の記録を公開リポジトリに置くかは、§9 ①と同じくオーナーの判断を待つ。
+- デザインの研究（`sr_design_experiment_v1`）の記録は、情報設計・導線の研究の記録を `parent_ids` のような欄で参照できるようにする（例: 情報設計の研究で決めた構成を固定して、デザインの対照実験をする）。参照は ID だけで、互いの欄を写さない。
