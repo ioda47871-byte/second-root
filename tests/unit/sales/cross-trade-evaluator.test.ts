@@ -154,6 +154,57 @@ describe("evaluateCandidate — exclusions and holds", () => {
     );
     expect(once.byCriterion.web_gap).toBe(0);
     expect(once.toVerify).toContain("website_independent_checks");
+    expect(once.verdict).toBe("hold");
+    expect(once.holdReasons).toEqual(["website_not_rechecked"]);
+    expect(unknown.holdReasons).toEqual(["website_unknown"]);
+  });
+
+  it("a refusal or closure heard from an introducer or seen by the owner holds, unscored", () => {
+    for (const kind of ["sales_contact_refused", "business_closed"] as const) {
+      for (const provenance of [{ kind: "introducer" }, { kind: "owner_direct" }] as const) {
+        const e = evaluateCandidate(base({ facts: [...established, ...small, ...noSite, fact({ kind, value: true, provenance })] }));
+        expect(e.verdict, `${kind}/${provenance.kind}`).toBe("hold");
+        expect(e.holdReasons).toEqual(["non_public_exclusion_signal"]);
+        expect(e.exclusions).toEqual([]);
+        expect(e.score).toBe(80);
+      }
+    }
+  });
+
+  it("an evaluation that is not held has no hold reasons", () => {
+    expect(evaluateCandidate(base()).holdReasons).toEqual([]);
+  });
+});
+
+describe("evaluateCandidate — verdict boundaries", () => {
+  const present = fact({ kind: "website_status", value: "present" });
+  const p1 = fact({ kind: "site_problem", value: "no_https" });
+  const p2 = fact({ kind: "site_problem", value: "stale_information" });
+  const referral = fact({ kind: "referral_or_partner_stated", value: true });
+  const portfolio = fact({ kind: "portfolio_on_social_only", value: true });
+  const since2015 = fact({ kind: "operating_since_year", value: 2015 });
+  const since2024 = fact({ kind: "operating_since_year", value: 2024 });
+  const addr = fact({ kind: "fixed_address", value: true });
+  const hours = fact({ kind: "regular_hours_published", value: true });
+  const single = fact({ kind: "single_location", value: true });
+  const cases: Array<[number, string, Fact[]]> = [
+    [60, "priority", [...established, ...noSite]],
+    [59, "consider", [...established, present, p1, p2, referral]],
+    [35, "consider", [since2015, addr, present, referral, portfolio]],
+    [34, "low", [since2024, addr, hours, single, present, referral]],
+  ];
+  for (const [score, verdict, facts] of cases) {
+    it(`score ${score} → ${verdict}`, () => {
+      const e = evaluateCandidate(base({ facts }));
+      expect(e.score).toBe(score);
+      expect(e.verdict).toBe(verdict);
+    });
+  }
+
+  it("the +5 multi-problem line cites the problem facts", () => {
+    const e = evaluateCandidate(base({ facts: [...established, present, p1, p2] }));
+    const bonus = e.lines.find((l) => l.points === 5 && l.criterion === "web_gap");
+    expect(bonus?.factIds).toEqual([p1.id, p2.id]);
   });
 });
 
@@ -165,7 +216,29 @@ describe("evaluateCandidate — hypotheses", () => {
   });
 
   it("refuses any inference about income, money, motivation or busyness", () => {
-    const texts = ["売上が落ちていそう", "年収は高くない", "サイトを作る意欲がない", "本業が忙しいはず", "経営難かもしれない", "Webが苦手そう"];
+    const texts = [
+      "売上が落ちていそう",
+      "年収は高くない",
+      "サイトを作る意欲がない",
+      "本業が忙しいはず",
+      "経営難かもしれない",
+      "Webが苦手そう",
+      "お金をかけたくないはず",
+      "あまり稼いでいない",
+      "Webに関心がない",
+      "平日は暇そう",
+      "更新まで手が回らない",
+      "時間がないはず",
+      "ネットに疎い",
+      "SNS運用に不慣れ",
+      "ITに弱い店主",
+      "客が少ない",
+      "probably little money",
+      "sales look low",
+      "does not earn much",
+      "not interested in the web",
+      "bad at computers",
+    ];
     const e = evaluateCandidate(base({ hypotheses: texts.map((text, i) => ({ id: `h${i}`, topic: "other" as const, text })) }));
     expect(e.hypotheses).toEqual([]);
     expect(e.warnings.filter((w) => w.code === "FORBIDDEN_INFERENCE")).toHaveLength(texts.length);
@@ -224,5 +297,28 @@ describe("assignComparisonArm", () => {
     const withDemo = arms.filter((a) => a === "with_demo").length;
     expect(withDemo).toBeGreaterThan(70);
     expect(withDemo).toBeLessThan(130);
+  });
+
+  it("a different salt re-draws the arms independently", () => {
+    const keys = Array.from({ length: 200 }, (_, i) => `c${i}`);
+    const agree = keys.filter((k) => assignComparisonArm(k, "study-1") === assignComparisonArm(k, "study-2")).length;
+    expect(agree).toBeGreaterThanOrEqual(80);
+    expect(agree).toBeLessThanOrEqual(120);
+  });
+
+  it("anagram keys do not all share an arm", () => {
+    const pairs: Array<[string, string]> = [];
+    for (let i = 1; i <= 9; i++) for (let j = i + 1; j <= 9; j++) pairs.push([`c${i}${j}`, `c${j}${i}`]);
+    const same = pairs.filter(([a, b]) => assignComparisonArm(a, "study-1") === assignComparisonArm(b, "study-1")).length;
+    expect(same).toBeLessThan(pairs.length);
+    expect(same).toBeGreaterThan(0);
+  });
+
+  it("depends only on (key, salt), not on the evaluation", () => {
+    expect(assignComparisonArm.length).toBe(2);
+    const high = evaluateCandidate(base({ key: "c77" }));
+    const low = evaluateCandidate(base({ key: "c77", facts: [fact({ kind: "website_status", value: "present" })] }));
+    expect(high.score).not.toBe(low.score);
+    expect(assignComparisonArm(high.key, "study-1")).toBe(assignComparisonArm(low.key, "study-1"));
   });
 });

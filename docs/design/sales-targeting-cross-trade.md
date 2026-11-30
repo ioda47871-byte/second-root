@@ -32,7 +32,7 @@ main（本番）は develop より古い（migration は 2026-09-28 までの 16
 | L6 デザイン連携 | `lib/sales/design-bridge-schema.ts`（`category: z.enum([...3])`）、`lib/design-agent/defaults.ts`（業種ごとの既定 profile）、`prompts.ts`（「category から判断」） | AI デザイン job の入力 | job の検証で拒否 |
 | L7 管理画面・計測 | `TodayCard.tsx`（「名古屋市◯区・<業種>」）、`history/page.tsx`・`FactsPanel.tsx`・`lib/sales/evidence.ts`（「対象（名古屋市・3業種）」）・`lib/sales/metrics.ts`（業種ラベル）、view `sales_metrics`（category でグループ化。こちらは列の値に依らない） | 表示と集計 | ラベル欠落（型で止まる） |
 | L8 prompt | `ops/sales-agent/RUN_PROMPT.md` §1・§3（3 業種・名古屋・「公式サイトがなく Instagram で発信」・業種の決め方）、`tests/unit/sales/run-prompt.test.ts`（文言を `toContain` で固定） | 探す対象 | prompt を変えるとテストが落ちる。変えても L2〜L4 が拒む |
-| L9 送信文 | `lib/sales/messages.ts` 署名「名古屋の小さなお店のホームページ制作」、`draft.ts` 件名「ホームページのご提案」、`DEMO_DISCLAIMER`「貴店の公式サイトではありません」 | 文言 | 業種を問わず使えるが、「既存サイトの改善」提案には合わない文面（「ホームページのご提案」だけ） |
+| L9 送信文・デモの枠 | `lib/sales/messages.ts` 署名「名古屋の小さなお店のホームページ制作」、`draft.ts` 件名「ホームページのご提案」、`lib/admin/followup.ts:8`（フォローの既定件名、同じ文言）、`DEMO_DISCLAIMER`「貴店の公式サイトではありません」、公開デモの枠 `components/demo/DemoFrame.tsx:37`・`components/demo/VersionShareFrame.tsx:31`（「名古屋の小さなお店のホームページ制作」） | 文言 | 業種を問わず使えるが、「既存サイトの改善」提案には合わない文面（「ホームページのご提案」だけ） |
 | L10 seed・検証用 | `lib/demo-version-package/seed-s0.ts`（`S0_FACTS_CATEGORY_UNSUPPORTED`）、`seed-rin.ts`・`seed-sendable.ts`（架空の別業種も `bakery`/`bakery_v1` を名乗る） | ローカル検証 | 研究で作った他業種の架空店が、台帳上はパン屋になっている |
 
 ### 1.2 「既存サイトが弱い店」が落ちる場所（業種と別の結合）
@@ -70,9 +70,11 @@ main（本番）は develop より古い（migration は 2026-09-28 までの 16
 
 既存サイトの課題（店のサイトそのもので観察できるもの）: HTTPS でない／スマホで読みにくい（viewport なし・横スクロール）／情報が古い（お知らせ・営業時間・価格の更新停止）／基本情報の欠落／問い合わせ導線がない／リンク切れ・エラー頁／無料ビルダーの広告・仮文言／SNS と食い違う。**既存サイトがあることは減点にしない**。課題が確認できなければ C は 0 点で、「既存サイトに確認できた課題なし」として扱う。
 
-除外（公開頁に書かれている場合だけ）: 営業お断りの記載、チェーン・フランチャイズ、閉店・長期休業。保留: 公式サイトの有無が未確認（unknown、または検索 1 回）、本業の継続を示す公開事実が一つもない。判定: 除外 → 保留 → 60 点以上「優先」、35 点以上「検討」、それ未満「低」。
+除外（公開頁に書かれている場合だけ）: 営業お断りの記載、チェーン・フランチャイズ、閉店・長期休業。保留（理由は `holdReasons` に出す）: 公式サイトの有無が未確認（unknown、`website_unknown`）、`not_found` だが独立した検索が 2 回未満（`website_not_rechecked`）、本業の継続を示す公開事実が一つもない（`no_public_business_evidence`）、紹介者の話・オーナーの直接確認で「営業お断り」「閉店」が出ている（`non_public_exclusion_signal`。採点には入れないが、公開頁で確かめるまで連絡しない）。判定: 除外 → 保留 → 60 点以上「優先」、35 点以上「検討」、それ未満「低」。
 
-業種の扱い: 基準そのものは業種に依らない。業種（`bakery`・`cafe`・`restaurant`・`salon`・`builder`・`automotive`・`other`）は、比較に使う同業サイトの選び方と、CMS の trade profile・デモの構成の選び方にだけ使う。
+営業年数は「評価日の年 − 開業年」の暦年の差で数える（開業年の記載に月が無いことが多いため）。例: 2023 年 12 月開業でも 2026 年 1 月 1 日の評価では 3 年。
+
+業種の扱い: 基準そのものは業種に依らない。業種（`bakery`・`baked_goods`・`cafe`・`restaurant`・`salon`・`builder`・`automotive`・`other`）は、比較に使う同業サイトの選び方と、CMS の trade profile・デモの構成の選び方にだけ使う。
 
 ## 3. 事実と仮説の分離
 
@@ -81,16 +83,19 @@ main（本番）は develop より古い（migration は 2026-09-28 までの 16
 | 公開事実 | 公式プロフィールの「2015 年開業」、地図頁の所在地 | する | `sales_sources`（出典 URL・種類・確認日時） |
 | 紹介者の話・オーナーが直接見たこと | 「紹介者いわく 20 年続いている」 | しない（表示だけ） | 非公開の台帳（公開 Issue には書かない）。公開頁で確かめたら公開事実に移す |
 | 仮説（許す） | 「施工事例を種類別にまとめると比べやすい可能性」「頁構成を同業の型に合わせると問い合わせ導線が短くなる可能性」 | しない | `sales_prospect_insights` の `improvement_hypothesis`（300 字、連絡先・URL 不可） |
-| 推測（禁止） | 収入・売上・利益・資金・経営状況、意欲・やる気・関心の有無、忙しさ、Web が苦手 | — | **記録しない**。営業文にも出さない |
+| 推測（禁止） | 収入・売上・利益・お金・資金・経営状況・客の多少、意欲・やる気・関心の有無、忙しさ・暇・時間や手が回らない、Web・IT が苦手・疎い・不慣れ | — | **記録しない**。営業文にも出さない |
+
+助言モジュールは禁止の推測をキーワードで弾くが、これは**ベストエフォート**であり、言い換えをすべて捕まえることはできない。仮説はすべて、使う前に人が読んで確かめる（モジュールを通ったことは「推測でない」ことの保証にならない）。
 
 「本業が忙しい・制作の手間を避けたい事業者」（SR-SALES-006）は**訴求の仮説**であって、個々の店の事実ではない。個々の店について「忙しそう」「やる気がない」とは書かず、店側から聞いた言葉だけを商談の記録に残す。
 
 ## 4. 紹介・手動で見つけた候補
 
 - 発見の経路を `origin`（`discovery`／`manual`／`referral`）として記録する。経路で点を変えない（紹介だから高く採点する、をしない）。
-- 紹介: 連絡は紹介者を通す。コールドの DM・メールの規則（1 日 5 件・第一者メール・Instagram 条件）とは別の経路として扱い、DNC・除外リスト・重複排除は同じものを使う。紹介者の話は採点せず、公開頁で確かめた事実だけを採点に入れる。
+- 紹介: 紹介者の話は採点せず、公開頁で確かめた事実だけを採点に入れる。**今のチャネル規則（MVP_SPEC §3.2、1 日 5 件・第一者メール・Instagram 条件）の外で連絡すること——紹介者を通した連絡も含む——は MVP 重大変更であり、オーナーの個別承認が要る**（段階 4-5）。承認があるまでは、紹介の候補も今の規則で扱える場合だけ連絡し、それ以外は評価と記録に留める。DNC・除外リスト・重複排除は同じものを使う。
 - 手動: オーナーが見つけた店も、公開頁で事実を確かめてから同じ評価にかける。
 - 台帳: 今は入口がないので、当面（段階 1）は非公開の台帳に、架空化しない実データとして記録する（公開リポジトリには入れない）。段階 3 で台帳（`sales_prospects`）に手動登録の入口を足す（承認が要る）。
+- 段階 1 の間は候補がシステムの外にあるので、サーバーの DNC・除外リスト・重複排除が働かない。**連絡の前に、オーナーが管理画面の営業不要（DNC）と除外リスト、既存の prospect を手で照合する**（店名・住所・ドメイン・Instagram の handle・メール）。照合した日時を非公開の台帳に残す。
 
 ## 5. デモは 1 案＋同業の実在優良サイトとの比較（SR-SALES-001）
 
@@ -124,7 +129,7 @@ main（本番）は develop より古い（migration は 2026-09-28 までの 16
 
 ## 8. 変更の一覧（段階と承認）
 
-凡例: 承認「済」= 今回の事前承認の範囲（読むだけの調査・文書・架空データの実装・テスト・feature branch）。「要」= オーナーの個別承認が要る。
+凡例: 承認「済」= 今回の事前承認の範囲（読むだけの調査・文書・架空データの実装・テスト・feature branch）。「通常（レビュー＋CI）」= オーナーの個別承認は要らず、`docs/AI_WORKFLOW.md` のレビュー・CI・Protected Scope の通常の条件で develop へ入れられる（挙動を変えないもの）。「要」= オーナーの個別承認が要る。
 
 ### 段階 0（済。この branch）
 
@@ -145,10 +150,10 @@ main（本番）は develop より古い（migration は 2026-09-28 までの 16
 
 | # | 変更 | 承認 |
 |---|---|---|
-| 2-1 | 業種の定義を 1 か所にまとめる: `TRADE_REGISTRY`（key・表示名・英名・デモの描き方・CMS profile・design 既定）を作り、`CATEGORY_LABEL`・`metrics.ts`・`CATEGORY_EN`・`TodayCard`・`evidence.ts`・`design-agent/defaults.ts` をそこから引く。**有効な業種は今の 3 つのまま** | 要（MVP の表示・型に触れるため、レビューと CI の通常の条件。挙動は不変） |
-| 2-2 | 「名古屋市」の表示（`info.ts`・`TodayCard`・署名）を地域の設定から引く。値は名古屋のまま | 同上 |
+| 2-1 | 業種の定義を 1 か所にまとめる: `TRADE_REGISTRY`（key・表示名・英名・デモの描き方・CMS profile・design 既定）を作り、`CATEGORY_LABEL`・`metrics.ts`・`CATEGORY_EN`・`TodayCard`・`evidence.ts`・`design-agent/defaults.ts` をそこから引く。**有効な業種は今の 3 つのまま** | 通常（レビュー＋CI）。挙動は不変 |
+| 2-2 | 「名古屋市」の表示（`info.ts`・`TodayCard`・署名 `messages.ts`・公開デモの枠 `DemoFrame.tsx:37`・`VersionShareFrame.tsx:31`）と既定件名（`draft.ts`・`lib/admin/followup.ts:8`）を設定から引く。値は今のまま | 同上 |
 | 2-3 | デモの描き方を業種名と切り離す: 新しい業種は既存の「事実パック＋版のデモ」（DEV-196）だけで表示し、`bakery_v1` 等の React テンプレートは今の 3 業種に残す | 同上 |
-| 2-4 | `run-prompt.test.ts` を、業種の一覧を registry から読む形に直す（prompt の本文は変えない） | 同上 |
+| 2-4 | `run-prompt.test.ts` に、業種の一覧が registry と一致することの検査を**足す**（prompt の本文は変えない）。既存の文言固定の検査（`toContain`）は削らず弱めない（テストの無効化・品質基準の引き下げは Protected Scope、`docs/AI_WORKFLOW.md` §7） | 同上 |
 | 2-5 | ingest の任意項目 `insights` に、評価の要約（点数・課題の種類）を足すか検討（既存の 300 字の仮説欄で足りるなら足さない） | 要 |
 
 ### 段階 3（DB migration。ローカル→Staging→Production の順にそれぞれ承認）
@@ -167,7 +172,8 @@ main（本番）は develop より古い（migration は 2026-09-28 までの 16
 | 4-1 | 既存サイトあり・メールなしの店への営業（`site_without_email` を変える、Instagram 条件・送信時の再検査・却下の記憶の見直し） | **要（MVP_SPEC §3.2 の変更＝MVP 重大変更）** |
 | 4-2 | prompt（RUN_PROMPT §1・§3）に新業種・「既存サイトの課題」の確認手順を足す。段階 3 の DB が先に本番にないと、提出は全部拒否される | **要（本番 prompt の切替）** |
 | 4-3 | 参照表で新業種を有効にする（Production） | **要（Production の切替）** |
-| 4-4 | 送信文の分岐（新規サイトの提案／既存サイトの改善提案）。署名の「名古屋の小さなお店」を業種横断の言い方にするかは、SR-SALES-006 の位置づけの検証結果しだい | **要（送信文の変更、MVP_SPEC §4）** |
+| 4-4 | 送信文の分岐（新規サイトの提案／既存サイトの改善提案）。署名（`messages.ts`）・公開デモの枠（`DemoFrame.tsx:37`・`VersionShareFrame.tsx:31`）の「名古屋の小さなお店」と既定件名（`draft.ts`・`lib/admin/followup.ts:8`）を業種横断の言い方にするかは、SR-SALES-006 の位置づけの検証結果しだい | **要（送信文の変更、MVP_SPEC §4）** |
+| 4-5 | 今のチャネル規則の外での連絡（紹介者を通した連絡を含む）を認める経路と、その上限・DNC・記録の規則 | **要（MVP 重大変更）** |
 
 順番の理由: prompt（4-2）だけを先に変えると、L2〜L4 が全部拒否するので何も起きない（実害はないが成果もない）。DB（3-1）だけを先に当てても、無効フラグで入口は閉じたままにできる。だから「registry（2-1）→ 参照表を無効で（3-1）→ 手動入口（3-2）→ 規則と prompt と有効化（4-x）」の順にする。
 
@@ -180,4 +186,4 @@ main（本番）は develop より古い（migration は 2026-09-28 までの 16
 
 ## 10. 助言モジュールの使い方（段階 0-2）
 
-`evaluateCandidate(input)` は純粋関数で、入出力だけ。入力は候補の key・業種・経路・事実（出所付き）・仮説・評価日。出力は判定（除外／保留／優先／検討／低）・点数と基準ごとの内訳・根拠の事実 id・除外理由・確かめるべき事実・既存サイトの課題・採点しない文脈・仮説・進め方（§5）・**今の ingest が受けるか**（受けない理由: `unsupported_category`・`outside_nagoya`・`site_without_email`・`no_manual_entry_path` 等）。収入・意欲等の推測を含む仮説、連絡先や URL を含む仮説は捨てて警告にする。`assignComparisonArm(key, salt)` は §6 の群の割り付け。テスト: `tests/unit/sales/cross-trade-evaluator.test.ts`（架空店・example.com のみ）。
+`evaluateCandidate(input)` は純粋関数で、入出力だけ。入力は候補の key・業種・経路・事実（出所付き）・仮説・評価日。出力は判定（除外／保留／優先／検討／低）・点数と基準ごとの内訳・根拠の事実 id・除外理由・保留の理由（`holdReasons`）・確かめるべき事実・既存サイトの課題・採点しない文脈・仮説・進め方（§5）・**今の ingest が受けるか**（受けない理由: `unsupported_category`・`outside_nagoya`・`site_without_email`・`no_manual_entry_path` 等）。収入・意欲等の推測を含む仮説（キーワード照合のベストエフォート。人の確認を置き換えない）、連絡先や URL を含む仮説は捨てて警告にする。`assignComparisonArm(key, salt)` は §6 の群の割り付け（`salt:key` の SHA-256 から決める。引数は key と salt だけで、評価の結果には依らない）。テスト: `tests/unit/sales/cross-trade-evaluator.test.ts`（架空店・example.com のみ）。

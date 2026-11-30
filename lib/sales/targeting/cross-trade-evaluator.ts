@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { decideChannel, type ChannelDecision } from "../channel";
 import { checkTarget } from "../eligibility";
 import { checkInsight } from "../insights";
@@ -130,7 +131,8 @@ export const CRITERION_MAX: Record<Criterion, number> = { established: 30, small
 
 export type ScoreLine = { criterion: Criterion; points: number; reason: string; factIds: string[] };
 export type Exclusion = "chain_or_franchise" | "sales_contact_refused" | "business_closed";
-export type Verdict = "exclude" | "hold" | "priority" | "consider" | "low";
+export type HoldReason = "website_unknown" | "website_not_rechecked" | "no_public_business_evidence" | "non_public_exclusion_signal";
+export type Verdict ="exclude" | "hold" | "priority" | "consider" | "low";
 export type Warning =
   | { code: "INVALID_FACT"; id: string }
   | { code: "UNSCORED_NON_PUBLIC_FACT"; id: string }
@@ -151,6 +153,8 @@ export type Evaluation = {
   byCriterion: Record<Criterion, number>;
   lines: ScoreLine[];
   exclusions: Exclusion[];
+  /** Why the verdict is "hold" (empty otherwise). */
+  holdReasons: HoldReason[];
   /** Facts that, once confirmed on a public page, would change the result. */
   toVerify: FactKind[];
   siteProblems: SiteProblem[];
@@ -163,9 +167,11 @@ export type Evaluation = {
   warnings: Warning[];
 };
 
-// Income, sales, money, motivation, busyness, willingness: never inferred.
+// Income, sales, money, motivation, busyness, willingness, skill: never
+// inferred. Keyword matching is best-effort (it cannot catch every wording);
+// a person reviews every hypothesis before it is used anywhere.
 const FORBIDDEN_INFERENCE =
-  /(収入|年収|所得|売上|売り上げ|利益|儲|赤字|黒字|資金|経営難|経営状況|資産|借金|意欲|やる気|熱意|モチベーション|忙し|多忙|余裕が?な|面倒|苦手|興味が?な|income|revenue|profit|motivat|lazy|busy)/i;
+  /(収入|年収|所得|売上|売り上げ|利益|儲|稼|お金|赤字|黒字|資金|経営難|経営状況|資産|借金|客が少な|意欲|やる気|熱意|モチベーション|関心が?な|興味が?な|忙し|多忙|暇|余裕が?な|手が回らな|時間がな|面倒|苦手|疎い|不慣れ|ITに弱|income|revenue|profit|money|\bsales\b|\bearn|motivat|not interested|bad at|lazy|busy)/i;
 
 const ESTABLISHED_YEARS_STRONG = 3;
 const RECENT_ACTIVITY_DAYS = 60;
@@ -212,6 +218,7 @@ export function evaluateCandidate(input: CandidateInput): Evaluation {
   const warnings: Warning[] = [];
   const unscoredContext: string[] = [];
   const pub: Fact[] = [];
+  const nonPub: Fact[] = [];
   for (const f of input.facts) {
     if (!isValidFact(f)) {
       warnings.push({ code: "INVALID_FACT", id: typeof f?.id === "string" ? f.id : "?" });
@@ -219,6 +226,7 @@ export function evaluateCandidate(input: CandidateInput): Evaluation {
     }
     if (f.provenance.kind === "public_source") pub.push(f);
     else {
+      nonPub.push(f);
       warnings.push({ code: "UNSCORED_NON_PUBLIC_FACT", id: f.id });
       unscoredContext.push(`${f.provenance.kind === "introducer" ? "紹介者の話" : "オーナーの直接確認"}: ${describe(f)}`);
     }
@@ -244,6 +252,8 @@ export function evaluateCandidate(input: CandidateInput): Evaluation {
   // A. The business itself is running (SR-SALES-008 「本業が成立」, observed only).
   const since = first("operating_since_year");
   if (since && !Number.isNaN(asOf)) {
+    // Calendar-year difference (a stated opening year has no month): a shop
+    // that opened in December 2023 counts as 3 years on 2026-01-01.
     const years = new Date(asOf).getUTCFullYear() - since.value;
     if (years >= ESTABLISHED_YEARS_STRONG) add("established", 15, `公開情報で営業${years}年以上`, [since]);
     else if (years >= 1) add("established", 8, `公開情報で営業${years}年`, [since]);
@@ -283,7 +293,7 @@ export function evaluateCandidate(input: CandidateInput): Evaluation {
   }
   if (status?.value === "present" && problems.length >= 2) {
     // A weak site that the shop already pays for is a concrete, showable gap.
-    add("web_gap", 5, "既存サイトに複数の課題（比較資料にできる）", []);
+    add("web_gap", 5, "既存サイトに複数の課題（比較資料にできる）", all("site_problem"));
   }
 
   // D. Trust / referral use (SR-SALES-009), only from what the shop publishes.
@@ -317,11 +327,18 @@ export function evaluateCandidate(input: CandidateInput): Evaluation {
   }
 
   // Verdict.
-  const webUnknown = !status || status.value === "unknown";
-  const noEstablishedEvidence = byCriterion.established === 0;
+  const holdReasons: HoldReason[] = [];
+  if (!status || status.value === "unknown") holdReasons.push("website_unknown");
+  else if (status.value === "not_found" && (!checks || checks.value < 2)) holdReasons.push("website_not_rechecked");
+  if (byCriterion.established === 0) holdReasons.push("no_public_business_evidence");
+  // An exclusion heard from an introducer or seen by the owner is never
+  // scored, but contact waits until it is checked.
+  if (nonPub.some((f) => (f.kind === "sales_contact_refused" || f.kind === "business_closed") && f.value === true)) {
+    holdReasons.push("non_public_exclusion_signal");
+  }
   let verdict: Verdict;
   if (exclusions.length > 0) verdict = "exclude";
-  else if (webUnknown || noEstablishedEvidence) verdict = "hold";
+  else if (holdReasons.length > 0) verdict = "hold";
   else if (score >= PRIORITY_AT) verdict = "priority";
   else if (score >= CONSIDER_AT) verdict = "consider";
   else verdict = "low";
@@ -335,6 +352,7 @@ export function evaluateCandidate(input: CandidateInput): Evaluation {
     byCriterion,
     lines,
     exclusions,
+    holdReasons: exclusions.length > 0 ? [] : holdReasons,
     toVerify: FACT_KINDS.filter((k) => toVerify.has(k)),
     siteProblems: SITE_PROBLEMS.filter((p) => problems.includes(p)),
     unscoredContext,
@@ -391,13 +409,10 @@ function productionCompatibility(input: CandidateInput, pub: Fact[]): Production
  * Demo vs no-demo comparison arm (design doc §6). Decided from the candidate
  * key and a per-study salt only — never from the score — and fixed when the
  * candidate is registered, so the arm cannot be chosen after seeing the shop.
- * FNV-1a 32-bit; the parity picks the arm.
+ * SHA-256 over "salt:key"; the top bit of the first byte picks the arm, so a
+ * new salt re-draws every arm independently and anagram keys do not share one.
  */
 export function assignComparisonArm(key: string, salt: string): "with_demo" | "without_demo" {
-  let h = 0x811c9dc5;
-  for (const ch of `${salt}:${key}`) {
-    h ^= ch.codePointAt(0) as number;
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h % 2 === 0 ? "with_demo" : "without_demo";
+  const digest = createHash("sha256").update(`${salt}:${key}`, "utf8").digest();
+  return (digest[0] & 0x80) === 0 ? "with_demo" : "without_demo";
 }
