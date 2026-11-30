@@ -1,7 +1,7 @@
 # 業種ごとのサイトの情報構造の研究（方法・業種の選定・記録の形）
 
 - 位置づけ: Issue #422 の SR-SALES-005/007（同業サイトのページ構成・商品分類・問い合わせ導線・施工実績などの**情報構造**を研究し、顧客の事業に合う構成を制作者側から提案する）の第 1 回。owner の指示（2026-11-30）で、**見た目の研究（デザイン）とも CMS の研究とも分けた**、情報構造そのものの研究として行う。
-- 関連: #403（owner の方針「その業種の実在サイトを複数閲覧し、設計方法を学んで成長する」。本研究はその**情報設計の側**を担う）、#380（DEV-380）、`docs/design/seo-competitor-research.md`（調べ方 §1 を再利用）、`seo-keyword-and-inquiry-standard.md`、`seo-standard.md`、`cms-seo-trade-generalization.md`（feature/cms-trade-generalization、CMS・SEO の業種への一般化の設計。PR #419、未マージ）、`commercial-quality-research-base.md` §11.2・§11.3（feature/research-base-spec、研究の記録の共通の部品。PR #421、未マージ）。
+- 関連: #403（owner の方針「その業種の実在サイトを複数閲覧し、設計方法を学んで成長する」。本研究はその**情報設計の側**を担う）、#380（DEV-380）、`docs/design/seo-competitor-research.md`（調べ方 §1 を再利用）、`seo-keyword-and-inquiry-standard.md`、`seo-standard.md`、`cms-seo-trade-generalization.md`（CMS・SEO の業種への一般化の設計。PR #419 で develop に入った）、`commercial-quality-research-base.md` §11.2・§11.3（feature/research-base-spec、研究の記録の共通の部品。PR #421、未マージ）。
 - 種類: 調査と文書だけ。コード・設定・CMS・本番／試行のサイトは何も変えない。この文書の記録の形（§4）も**文書の上の仕様**で、まだコードにしない。
 - 参照日: すべて **2026-11-30**。公開されている頁を読んだだけ（フォーム送信・予約・見積もり道具の操作・サインイン・店への連絡なし）。
 
