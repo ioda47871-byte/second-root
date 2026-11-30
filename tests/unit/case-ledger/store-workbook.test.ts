@@ -316,6 +316,61 @@ describe("store (temporary private root)", () => {
     expect(message).not.toMatch(/paste the rows listed above/);
     expect(loadCase(root, id).expenses.map((x) => x.amount_jpy)).toEqual([50]);
   });
+  describe("possible edits are paired one-to-one; other new rows stay NOT_IMPORTED", () => {
+    const expense = (amount: number, extra: Record<string, unknown> = {}) => ({ date: "2026-12-04", amount_jpy: amount, category: "other", paid_by: "second_root", reimbursable: "FALSE", basis: "estimated", ...extra });
+    /** A case whose workbook already imported one expense of 50 yen; returns the still-open workbook and its file. */
+    function imported50(title: string, pseudonym: string) {
+      const root = tmpRoot();
+      fictional(root, title, pseudonym);
+      const id = "CASEF-202612-001";
+      const sheets = readXlsx(readFileSync(writeCaseWorkbook(root, id)));
+      typeRow(sheets, "経費", expense(50));
+      const file = join(root, "open.xlsx");
+      save(sheets, file);
+      importCaseWorkbook(root, id, file, { actor: "owner", now: NOW });
+      const refusal = () => {
+        save(sheets, file);
+        try {
+          importCaseWorkbook(root, id, file, { actor: "owner" });
+        } catch (e) {
+          return (e as Error).message;
+        }
+        return "";
+      };
+      return { root, id, sheets, refusal };
+    }
+    const amountCol = (sheets: SheetOut[]) => table(sheets, "経費").rows[0].findIndex((h) => String(h).endsWith("[amount_jpy]"));
+
+    it("(a) 50 → 51 plus a new 999 row: only 51 is a possible edit, 999 is NOT_IMPORTED, both steps printed", () => {
+      const { sheets, refusal } = imported50("架空の店 T", "F-t");
+      table(sheets, "経費").rows[1][amountCol(sheets)] = 51;
+      typeRow(sheets, "経費", expense(999, { date: "2026-12-05" }));
+      const m = refusal();
+      expect(m).toContain("NOT_IMPORTED_POSSIBLE_EDIT@経費:2(possible edit of E-0001)");
+      expect(m).toContain("NOT_IMPORTED@経費:3");
+      expect(m).not.toContain("NOT_IMPORTED_POSSIBLE_EDIT@経費:3");
+      expect(m).toMatch(/\(1\).*--accept-edits.*\(2\) paste the rows marked NOT_IMPORTED/);
+    });
+    it("(b) an edit in one sheet and a new row in another: both steps printed", () => {
+      const { sheets, refusal } = imported50("架空の店 U", "F-u");
+      table(sheets, "経費").rows[1][amountCol(sheets)] = 51;
+      typeRow(sheets, "改善メモ", { recorded_on: "2026-12-05", area: "sales", observation: "別のシートの新しい行", publishable: "FALSE" });
+      const m = refusal();
+      expect(m).toContain("NOT_IMPORTED_POSSIBLE_EDIT@経費:2(possible edit of E-0001)");
+      expect(m).toContain("NOT_IMPORTED@改善メモ:2");
+      expect(m).toMatch(/\(1\).*--accept-edits.*\(2\) paste the rows marked NOT_IMPORTED/);
+    });
+    it("(c) the 50 row deleted and an unrelated row added (999, travel, another date): NOT_IMPORTED, not a possible edit", () => {
+      const { sheets, refusal } = imported50("架空の店 V", "F-v");
+      table(sheets, "経費").rows.splice(1, 1);
+      typeRow(sheets, "経費", expense(999, { category: "travel", date: "2026-12-06" }));
+      const m = refusal();
+      expect(m).toContain("REIMPORTED_ROWS_MISSING@経費:0(E-0001)");
+      expect(m).toContain("NOT_IMPORTED@経費:2");
+      expect(m).not.toContain("POSSIBLE_EDIT");
+      expect(m).toMatch(/paste the rows listed above/);
+    });
+  });
   it("re-import matches by content: a row inserted above the imported ones, and a sort, are fine", () => {
     const root = tmpRoot();
     fictional(root, "架空の店 P", "F-p");

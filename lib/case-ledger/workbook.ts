@@ -175,9 +175,15 @@ export const IMPORT_NEXT_STEP = "nothing was imported; close Excel, run to-xlsx,
 /** When the refused rows look like in-place edits of rows this workbook already imported: edit, do not paste. */
 export const IMPORT_NEXT_STEP_EDIT =
   "nothing was imported; the rows marked NOT_IMPORTED_POSSIBLE_EDIT look like changes to rows already imported — close Excel, run to-xlsx, make the change on that row (it now has its row id) in the new case.xlsx and import it with --accept-edits (owner); do not paste it as a new row";
+export const IMPORT_NEXT_STEP_BOTH =
+  "nothing was imported; close Excel and run to-xlsx, then in the new case.xlsx: (1) for each row marked NOT_IMPORTED_POSSIBLE_EDIT, make the change on the row it names (it now has its row id) and import with --accept-edits (owner); (2) paste the rows marked NOT_IMPORTED as new rows and import again";
+/** A new row is paired with an unmatched imported row only if they differ in at most this many fields. */
+export const POSSIBLE_EDIT_MAX_DIFF = 2;
 export class WorkbookImportError extends Error {
   constructor(public problems: ImportProblem[]) {
-    const step = problems.some((p) => p.code === "NOT_IMPORTED_POSSIBLE_EDIT") ? IMPORT_NEXT_STEP_EDIT : IMPORT_NEXT_STEP;
+    const edit = problems.some((p) => p.code === "NOT_IMPORTED_POSSIBLE_EDIT");
+    const paste = problems.some((p) => p.code === "NOT_IMPORTED");
+    const step = edit && paste ? IMPORT_NEXT_STEP_BOTH : edit ? IMPORT_NEXT_STEP_EDIT : IMPORT_NEXT_STEP;
     super(`WORKBOOK_IMPORT_REFUSED ${problems.map((p) => `${p.code}@${p.sheet}:${p.row}${p.detail ? `(${p.detail})` : ""}`).join(" ")} — ${step}`);
   }
 }
@@ -222,6 +228,32 @@ export function nextRowId(table: TableName, rows: Row[]): string {
   return `${prefix}-${String(max + 1).padStart(4, "0")}`;
 }
 
+/** Fields (other than the id and the recorder columns) whose values differ. */
+function diffCount(a: Row, b: Row): number {
+  let n = 0;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (k !== "id" && !RECORDERS_SET.has(k) && (a[k] ?? null) !== (b[k] ?? null)) n += 1;
+  return n;
+}
+
+function pairPossibleEdits(unmatched: Row[], cands: ImportProblem[], rows: Map<ImportProblem, Row>) {
+  const pairs: Array<{ u: number; c: number; d: number }> = [];
+  unmatched.forEach((u, ui) =>
+    cands.forEach((c, ci) => {
+      const d = diffCount(u, rows.get(c)!);
+      if (d <= POSSIBLE_EDIT_MAX_DIFF) pairs.push({ u: ui, c: ci, d });
+    }),
+  );
+  pairs.sort((x, y) => x.d - y.d || x.c - y.c || x.u - y.u);
+  const usedU = new Set<number>();
+  const usedC = new Set<number>();
+  for (const p of pairs) {
+    if (usedU.has(p.u) || usedC.has(p.c)) continue;
+    usedU.add(p.u);
+    usedC.add(p.c);
+    Object.assign(cands[p.c], { code: "NOT_IMPORTED_POSSIBLE_EDIT", detail: `possible edit of ${String(unmatched[p.u].id)}` });
+  }
+}
+
 export type EditedRow = { id: string; recorder_was: "owner" | "claude" | null };
 export type MergeResult = {
   record: CaseRecord;
@@ -259,6 +291,7 @@ export function mergeWorkbook(record: CaseRecord, sheets: SheetOut[], opts: { ac
   const edited: MergeResult["edited"] = {};
   let skipped = 0;
   const candidates: ImportProblem[] = [];
+  const candidateRows = new Map<ImportProblem, Row>();
   for (const t of TABLE_NAMES) {
     const sheet = sheets.find((s) => s.name === SHEET_NAMES[t]);
     const maxCell = meta[`max:${t}`];
@@ -283,7 +316,9 @@ export function mergeWorkbook(record: CaseRecord, sheets: SheetOut[], opts: { ac
           skipped += 1;
           continue;
         }
-        candidates.push({ code: "NOT_IMPORTED", sheet: sheet.name, row: n });
+        const cand: ImportProblem = { code: "NOT_IMPORTED", sheet: sheet.name, row: n };
+        candidates.push(cand);
+        candidateRows.set(cand, row);
         for (const code of actorProblems) problems.push({ code, sheet: sheet.name, row: n });
         // a new row equal to a row added since this workbook was made (by the CLI or earlier in this import)
         const dup = canon.find((c) => rowNum(c.id) > maxCell && same(row, c, (key) => key === "id"));
@@ -313,11 +348,12 @@ export function mergeWorkbook(record: CaseRecord, sheets: SheetOut[], opts: { ac
         }
       }
     }
-    const unmatched = already.filter((_, i) => !matched.has(i)).map((r) => String(r.id));
-    if (unmatched.length) {
-      problems.push({ code: "REIMPORTED_ROWS_MISSING", sheet: sheet.name, row: 0, detail: unmatched.join(",") });
-      // a row taken before has no match and a new row appeared in the same sheet: most likely the owner edited it in place
-      for (const c of candidates) if (c.sheet === sheet.name) Object.assign(c, { code: "NOT_IMPORTED_POSSIBLE_EDIT", detail: `possible edit of ${unmatched.join(" or ")}` });
+    const unmatchedRows = already.filter((_, i) => !matched.has(i));
+    if (unmatchedRows.length) {
+      problems.push({ code: "REIMPORTED_ROWS_MISSING", sheet: sheet.name, row: 0, detail: unmatchedRows.map((r) => String(r.id)).join(",") });
+      // an imported row with no match and a new row in the same sheet that differs from it in only a few fields: most
+      // likely edited in place. Each side is paired at most once, closest pairs first; other new rows stay NOT_IMPORTED.
+      pairPossibleEdits(unmatchedRows, candidates.filter((c) => c.sheet === sheet.name), candidateRows);
     }
     // only rows that existed when the workbook was made can have been removed from it
     for (const c of record[t] as Row[]) if (rowNum(c.id) <= maxCell && !seen.has(String(c.id))) problems.push({ code: "ROW_REMOVED_IN_WORKBOOK", sheet: sheet.name, row: 0, detail: String(c.id) });
