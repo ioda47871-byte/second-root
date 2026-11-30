@@ -198,8 +198,11 @@ export function syncLedger(rootIn: string, id: string, opts: HearingWriteOpts): 
     const prevRow = prev ? ledgerRow.get(prev.row) : undefined;
     const prevOpen = prevRow && prevRow.superseded_by === null ? prevRow : undefined;
     const ownerRowBlocks = opts.actor === "claude" && prevOpen?.recorded_by === "owner";
-    const reopening = s.visible && prev?.seq === a.seq && prev.kind === "closed";
-    const needsMirror = s.visible && (!prev || prev.seq !== a.seq || prev.kind === "closed");
+    // reopening: the question came back after a closing row, or (hidden and shown again between two syncs) its
+    // current mirror still carries a status other than unconfirmed
+    const reopening =
+      s.visible && prev?.seq === a.seq && (prev.kind === "closed" || (s.revived && prev.kind === "mirror" && prevOpen !== undefined && prevOpen.status !== "unconfirmed"));
+    const needsMirror = s.visible && (!prev || prev.seq !== a.seq || reopening);
     if (needsMirror) {
       // a revived answer (its question came back) is mirrored as unconfirmed until it is answered again
       const status = reopening ? "unconfirmed" : a.status;

@@ -222,6 +222,7 @@ describe("sync-ledger (through the ledger's gated appendHearingRows)", () => {
     sheet.rows[1][col] = "書き換えた（架空）";
     const edited = join(root, "edited.xlsx");
     writeFileSync(edited, writeXlsx(sheets.map((s) => ({ name: s.name, rows: s.rows, hidden: s.hidden }))));
+    expect(codes(() => importCaseWorkbook(root, id, edited, { ...owner, acceptEdits: true, dryRun: true, now: NOW }))).toContain("DERIVED_ROW_EDIT");
     expect(codes(() => importCaseWorkbook(root, id, edited, { ...owner, acceptEdits: true, now: NOW }))).toContain("DERIVED_ROW_EDIT");
   });
 });
@@ -252,6 +253,29 @@ describe("re-review fixes", () => {
     const kinds = loadHearing(root, id).record.ledger_sync.filter((x) => x.seq === 2).map((x) => x.kind);
     expect(kinds).toEqual(["mirror", "closed", "reopened"]);
     expect(syncLedger(root, id, { ...claude, now: NOW }).added).toEqual([]);
+  });
+
+  it("hidden and shown again with no sync in between: the confirmed mirror is replaced by one open 未確認 row", () => {
+    const root = tmpRoot();
+    const id = autoCase(root);
+    start(root, id);
+    const confirmed = { status: "confirmed" as const, decided_by: "customer" as const, decided_on: "2026-12-03" };
+    recordAnswer(root, id, { question_id: "common.existing_site", value: "has", ...confirmed }, { ...owner, mode: "answer", now: NOW });
+    recordAnswer(root, id, { question_id: "common.keep_from_site", value: ["photos"], ...confirmed }, { ...owner, mode: "answer", now: NOW });
+    expect(syncLedger(root, id, { ...owner, now: NOW }).added).toEqual(["H-0001", "H-0002"]);
+    recordAnswer(root, id, { question_id: "common.existing_site", value: "none", reason: "hide（架空）" }, { ...owner, mode: "edit", now: NOW });
+    recordAnswer(root, id, { question_id: "common.existing_site", value: "has", reason: "show（架空）", ...confirmed }, { ...owner, mode: "edit", now: NOW });
+    const { gate, calls } = trustedGate();
+    expect(syncLedger(root, id, { actor: "owner", ownerGate: gate, now: NOW }).added).toEqual(["H-0003", "H-0004"]);
+    expect(calls[0].actions.some((a) => a.ref === "hearing:H-0002" && a.reasons.includes("customer_approval"))).toBe(true);
+    const ledger = loadCase(root, id);
+    expect(validateCase(ledger).ok).toBe(true);
+    const open = ledger.hearing.filter((r) => r.statement.startsWith("［ヒアリング common.keep_from_site］") && r.superseded_by === null);
+    expect(open.length).toBe(1);
+    expect(open[0].status).toBe("unconfirmed");
+    expect(open[0].statement).toContain("分岐で戻った回答");
+    expect(loadHearing(root, id).record.ledger_sync.filter((x) => x.seq === 2).map((x) => x.kind)).toEqual(["mirror", "reopened"]);
+    expect(syncLedger(root, id, { ...owner, now: NOW }).added).toEqual([]);
   });
 
   it("superseding a confirmed customer row asks for customer approval", () => {

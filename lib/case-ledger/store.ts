@@ -532,6 +532,8 @@ export function importCaseWorkbook(rootIn: string, id: string, file: string, opt
   const mergeWarnings: Finding[] = merged.warnings.map((w) => ({ code: w.code, path: `${w.sheet}:${w.row}`, message: w.detail }));
   const derivedAdded = (merged.added.hearing ?? []).filter((rid) => merged.record.hearing.some((h) => h.id === rid && isDerivedHearingRow(h)));
   if (derivedAdded.length) throw new LedgerError("DERIVED_ROW_VIA_IMPORT", derivedAdded.map((rid) => ({ code: "DERIVED_ROW_VIA_IMPORT", path: `hearing:${rid}`, message: "rows pointing at notes/hearing.json come from scripts/hearing sync-ledger" })));
+  const derivedEdits = (merged.edited.hearing ?? []).filter((e) => rec.hearing.some((h) => h.id === e.id && isDerivedHearingRow(h)));
+  if (derivedEdits.length) throw new LedgerError("DERIVED_ROW_EDIT", derivedEdits.map((e) => ({ code: "DERIVED_ROW_EDIT", path: `hearing:${e.id}`, message: "a mirror of notes/hearing.json; edit the hearing (scripts/hearing edit) and sync again" })));
   const unchanged = Object.keys(merged.added).length === 0 && Object.keys(merged.edited).length === 0;
   if (unchanged) return { ...merged, record: rec, warnings: mergeWarnings, unchanged, workbookError: null };
   const withImport = { ...merged.record, imports: [...merged.record.imports, importEntry(merged, opts.actor, opts.now)] };
@@ -540,8 +542,6 @@ export function importCaseWorkbook(rootIn: string, id: string, file: string, opt
     if (!res.ok) throw new LedgerError("CASE_INVALID", res.errors);
     return { ...merged, warnings: [...mergeWarnings, ...writeWarnings(res.warnings)], unchanged, workbookError: null };
   }
-  const derivedEdits = (merged.edited.hearing ?? []).filter((e) => rec.hearing.some((h) => h.id === e.id && isDerivedHearingRow(h)));
-  if (derivedEdits.length) throw new LedgerError("DERIVED_ROW_EDIT", derivedEdits.map((e) => ({ code: "DERIVED_ROW_EDIT", path: `hearing:${e.id}`, message: "a mirror of notes/hearing.json; edit the hearing (scripts/hearing edit) and sync again" })));
   precheck(root, rec, withImport, opts.actor);
   gate(opts, rec.case_id, importOwnerActions(merged, opts.acceptEdits === true, rec));
   const saved = saveCase(root, withImport, { expectRevision: rec.revision, now: opts.now, actor: opts.actor });
