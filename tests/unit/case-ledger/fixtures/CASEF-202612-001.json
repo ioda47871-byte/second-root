@@ -1,0 +1,63 @@
+{
+  "schema": "sr_case_ledger_v1",
+  "case_id": "CASEF-202612-001",
+  "fictional": true,
+  "title": "こむぎ堂 (架空)",
+  "pseudonym": "F-bakery-1",
+  "trade": "bakery",
+  "stage": "production",
+  "stage_history": [
+    { "stage": "lead", "on": "2026-12-01", "by": "owner", "note": null },
+    { "stage": "meeting", "on": "2026-12-05", "by": "owner", "note": null },
+    { "stage": "contracted", "on": "2026-12-06", "by": "owner", "note": "架空の契約" },
+    { "stage": "production", "on": "2026-12-06", "by": "owner", "note": null }
+  ],
+  "opened_on": "2026-12-01",
+  "links": { "sales_prospect_id": "00000000-0000-4000-8000-000000000001", "sales_outreach_id": null, "private_csv_ref": "fictional:row-1" },
+  "tax_treatment": "taxable",
+  "hearing": [
+    { "id": "H-0001", "recorded_on": "2026-12-05", "topic": "pages", "statement": "トップ・商品・アクセスの3ページ", "status": "confirmed", "source": "customer_words", "decided_by": "customer", "decided_on": "2026-12-05", "evidence_ref": null, "recorded_by": "owner", "superseded_by": null },
+    { "id": "H-0002", "recorded_on": "2026-12-05", "topic": "design_taste", "statement": "生成りの地に焼き色の茶を差し色にする案", "status": "producer_proposal", "source": "claude_draft", "decided_by": null, "decided_on": null, "evidence_ref": null, "recorded_by": "claude", "superseded_by": null },
+    { "id": "H-0003", "recorded_on": "2026-12-05", "topic": "hours_access", "statement": "定休日の表記は確認中", "status": "unconfirmed", "source": "customer_words", "decided_by": null, "decided_on": null, "evidence_ref": null, "recorded_by": "owner", "superseded_by": null },
+    { "id": "H-0004", "recorded_on": "2026-12-05", "topic": "budget", "statement": "公開中の料金表の範囲で依頼したい", "status": "confirmed", "source": "customer_words", "decided_by": "customer", "decided_on": "2026-12-05", "evidence_ref": "notes/hearing-2026-12-05.md", "recorded_by": "claude", "superseded_by": null }
+  ],
+  "materials": [
+    { "id": "M-0001", "kind": "photo", "description": "店頭の写真 3 枚", "status": "verified", "requested_on": "2026-12-05", "received_on": "2026-12-08", "verified_on": "2026-12-08", "verified_by": "owner", "rights_holder": "customer", "usage_consent": "written", "people_in_material": "no", "person_consent": "not_needed", "consent_ref": "mail/2026-12-08-photos.eml", "file_ref": "files/photos/front-1.jpg", "sha256": null, "note": null },
+    { "id": "M-0002", "kind": "logo", "description": "ロゴのデータ", "status": "received", "requested_on": "2026-12-05", "received_on": "2026-12-08", "verified_on": null, "verified_by": null, "rights_holder": "unknown", "usage_consent": "none", "people_in_material": "no", "person_consent": "not_needed", "consent_ref": null, "file_ref": "files/logo.png", "sha256": null, "note": "作者の確認待ち" },
+    { "id": "M-0003", "kind": "text", "description": "店主の挨拶文", "status": "requested", "requested_on": "2026-12-05", "received_on": null, "verified_on": null, "verified_by": null, "rights_holder": "customer", "usage_consent": "none", "people_in_material": "no", "person_consent": "not_needed", "consent_ref": null, "file_ref": null, "sha256": null, "note": null }
+  ],
+  "spec_changes": [
+    { "id": "X-0001", "requested_on": "2026-12-09", "requested_by": "customer", "summary": "見出しの色を少し濃くしたい", "scope": "in_scope", "counts_as_revision": true, "status": "done", "approved_by": "customer", "approved_on": "2026-12-09", "evidence_ref": null, "estimate_minutes": 20, "recorded_by": "owner" },
+    { "id": "X-0002", "requested_on": "2026-12-09", "requested_by": "producer", "summary": "アクセスの頁に地図の静止画を足す案", "scope": "unknown", "counts_as_revision": null, "status": "proposed", "approved_by": null, "approved_on": null, "evidence_ref": null, "estimate_minutes": null, "recorded_by": "claude" }
+  ],
+  "time_entries": [
+    { "id": "T-0001", "date": "2026-12-01", "minutes": 30, "kind": "owner_bound", "purpose": "sales", "stage": "S1", "actor": "owner", "basis": "measured", "started_at": "2026-12-01T10:00+09:00", "ended_at": "2026-12-01T10:30+09:00", "ai_pool": null, "ai_runs": null, "note": null },
+    { "id": "T-0002", "date": "2026-12-01", "minutes": 10, "kind": "owner_bound", "purpose": "sales", "stage": "S2", "actor": "owner", "basis": "estimated", "started_at": null, "ended_at": null, "ai_pool": null, "ai_runs": null, "note": "記録し忘れ、後から見積もり" },
+    { "id": "T-0003", "date": "2026-12-05", "minutes": 120, "kind": "owner_bound", "purpose": "case_production", "stage": "D1", "actor": "owner", "basis": "measured", "started_at": "2026-12-05T13:00+09:00", "ended_at": "2026-12-05T15:00+09:00", "ai_pool": null, "ai_runs": null, "note": null },
+    { "id": "T-0004", "date": "2026-12-06", "minutes": 7, "kind": "ai_processing", "purpose": "case_production", "stage": "D3", "actor": "codex", "basis": "measured", "started_at": "2026-12-06T10:00+09:00", "ended_at": "2026-12-06T10:07+09:00", "ai_pool": "chatgpt_subscription", "ai_runs": 1, "note": null },
+    { "id": "T-0005", "date": "2026-12-06", "minutes": 45, "kind": "owner_bound", "purpose": "case_production", "stage": "D3", "actor": "owner", "basis": "measured", "started_at": "2026-12-06T10:10+09:00", "ended_at": "2026-12-06T10:55+09:00", "ai_pool": null, "ai_runs": null, "note": "デザインの審査" },
+    { "id": "T-0006", "date": "2026-12-07", "minutes": 90, "kind": "owner_bound", "purpose": "first_time_rnd", "stage": "D7", "actor": "owner", "basis": "estimated", "started_at": null, "ended_at": null, "ai_pool": null, "ai_runs": null, "note": "初めての公開の手順" },
+    { "id": "T-0007", "date": "2026-12-08", "minutes": 60, "kind": "owner_bound", "purpose": "reusable_asset", "stage": "D10", "actor": "owner", "basis": "estimated", "started_at": null, "ended_at": null, "ai_pool": null, "ai_runs": null, "note": "請求書の雛形" },
+    { "id": "T-0008", "date": "2026-12-08", "minutes": 2880, "kind": "customer_wait", "purpose": "waiting", "stage": "D2", "actor": "customer", "basis": "estimated", "started_at": null, "ended_at": null, "ai_pool": null, "ai_runs": null, "note": "写真の受け取り待ち" },
+    { "id": "T-0009", "date": "2026-12-09", "minutes": 40, "kind": "ai_processing", "purpose": "case_production", "stage": "D4", "actor": "claude", "basis": "measured", "started_at": "2026-12-09T09:00+09:00", "ended_at": "2026-12-09T09:40+09:00", "ai_pool": "claude_subscription", "ai_runs": 3, "note": null }
+  ],
+  "expenses": [
+    { "id": "E-0001", "date": "2026-12-07", "amount_jpy": 440, "category": "transfer_fee", "paid_by": "second_root", "reimbursable": false, "basis": "measured", "receipt_ref": "files/receipts/fee.pdf", "entered_by": "owner", "note": null },
+    { "id": "E-0002", "date": "2026-12-08", "amount_jpy": 1650, "category": "domain", "paid_by": "customer", "reimbursable": false, "basis": "measured", "receipt_ref": null, "entered_by": "owner", "note": "お客様名義で直接払い" }
+  ],
+  "documents": [
+    { "id": "D-0001", "kind": "quote", "status": "sent", "label": null, "amount_jpy_tax_included": 50000, "entered_by": "owner", "issued_on": "2026-12-05", "due_on": null, "related_doc_id": null, "doc_ref": "docs/quote.pdf", "note": null },
+    { "id": "D-0002", "kind": "contract", "status": "signed", "label": null, "amount_jpy_tax_included": 50000, "entered_by": "owner", "issued_on": "2026-12-06", "due_on": null, "related_doc_id": "D-0001", "doc_ref": "docs/contract.pdf", "note": null },
+    { "id": "D-0003", "kind": "invoice", "status": "paid", "label": "着手金", "amount_jpy_tax_included": 25000, "entered_by": "owner", "issued_on": "2026-12-06", "due_on": "2026-12-13", "related_doc_id": "D-0002", "doc_ref": "docs/invoice-1.pdf", "note": null },
+    { "id": "D-0004", "kind": "invoice", "status": "drafted", "label": "残金", "amount_jpy_tax_included": 25000, "entered_by": "owner", "issued_on": null, "due_on": null, "related_doc_id": "D-0002", "doc_ref": null, "note": null }
+  ],
+  "payments": [
+    { "id": "P-0001", "invoice_id": "D-0003", "received_on": "2026-12-10", "amount_jpy": 25000, "method": "bank_transfer", "confirmed_by": "owner", "evidence_ref": null }
+  ],
+  "improvement_notes": [
+    { "id": "N-0001", "recorded_on": "2026-12-08", "area": "materials", "observation": "写真の受け取りに 2 日の待ちが出た", "proposal": "初回の打ち合わせで素材の一覧と期日を渡す", "private_detail": null, "public_summary": "素材の受け取りに 2 日の待ちが出た。初回の打ち合わせで素材の一覧と期日を渡すと、待ちが減る見込み。", "publishable": true, "recorded_by": "owner" },
+    { "id": "N-0002", "recorded_on": "2026-12-09", "area": "hearing", "observation": "定休日の表記が店頭と SNS で違った", "proposal": null, "private_detail": "こむぎ堂の店頭の貼り紙と SNS の表記の差", "public_summary": null, "publishable": false, "recorded_by": "owner" }
+  ],
+  "revision": 1,
+  "updated_at": "2026-12-10T12:00:00Z"
+}
