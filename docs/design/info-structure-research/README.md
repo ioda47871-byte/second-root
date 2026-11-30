@@ -110,7 +110,7 @@ comparison:                        # study_kind: comparison のときだけ。�
   compared_structures: []          # 比べた構成の案の ID（例: 業種ファイル §11 の構成案、顧客向けの案 A/B）
   same_facts: true | false         # 同じ店の事実・同じ素材で比べたか
 owner_evaluation:                  # 欄の名前は commercial-quality-research-base.md §5.3 と同じ。AI の評価と分ける
-  status: not_given | pending | given   # 今回の 29 件は not_given（§5.2 の上限の規則では none と同じ扱い）
+  status: none | pending | given   # 同書 §5.2 の語彙。今回の 29 件は none（オーナーの評価なし）
   words_verbatim: null             # オーナーの言葉そのまま。要約・言い換えは interpretation に分ける
   quote_kind: null                 # 選定台帳の QUOTE_KINDS（DEV-113）から。新しい語彙を作らない
   given_on: null                   # "YYYY-MM-DD"
@@ -158,7 +158,7 @@ originals:                         # 非公開の置き場の中でだけ解決�
 |---|---|
 | 研究 ID `<接頭辞><系列>-<番号>` | 接頭辞 `IS`、系列は業種の短い名（`auto`・`ext`・`beauty`・`food`・`proc`）、番号は 3 桁（例 `ISauto-001`）。今回の 29 件の記録は非公開の置き場で `ISauto-001`〜`ISauto-006`、`ISext-001`〜`006`、`ISbeauty-001`〜`006`、`ISfood-001`〜`006`、`ISproc-001`〜`005` に対応させる。公開の文書では個別の ID と店を結びつけない |
 | 出自と SHA `originals[]` | 非公開の記録だけを指す。`location` は `private` とだけ書き、パスと URL は非公開の側に置く |
-| オーナーと AI の評価の分離 | `owner_evaluation` の欄の名前は同書 §5.3 と同じ（`status`・`words_verbatim`・`quote_kind`・`given_on`・`source_ref`・`decided_by: owner`・`recorded_by: claude`、任意の `interpretation`）。AI の所見は `ai_evaluations[]`（常に `advisory_only: true`）に分ける。**今回の 29 件はオーナーの評価が無い**ので `owner_evaluation.status: not_given`、ほかの欄は null。業種ファイルの「良い型・避ける型」は `ai_evaluations` に当たる AI の観察であり、オーナーの判断ではない |
+| オーナーと AI の評価の分離 | `owner_evaluation` の欄の名前は同書 §5.3 と同じ（`status`・`words_verbatim`・`quote_kind`・`given_on`・`source_ref`・`decided_by: owner`・`recorded_by: claude`、任意の `interpretation`）。AI の所見は `ai_evaluations[]`（常に `advisory_only: true`）に分ける。**今回の 29 件はオーナーの評価が無い**ので `owner_evaluation.status: none`（同書 §5.2）、ほかの欄は null。業種ファイルの「良い型・避ける型」は `ai_evaluations` に当たる AI の観察であり、オーナーの判断ではない |
 | 公開と非公開の分け方 | §2 の最後の段落と同じ |
 | 因果の段階 | 今回はすべて観察（`study_kind: observation`）なので `causal: null`。§11.3 のとおり、構成の案どうしを比べたときだけ段階を付け、上限の規則はそのときにこの文書で定める |
 | 境界 | `boundaries`（同書 §3 と同じ複数形）の `internal_only`・`not_an_approval`・`not_a_success_case` を常に true にする。この研究は顧客への提案・公開・実装の承認ではなく、構成案の成功例への採用でもない |
