@@ -47,6 +47,7 @@ const CSS = `
 body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif;line-height:1.6;font-size:15px}
 a{color:var(--accent)}
 .proto{background:#fff4d6;border-bottom:1px solid #e8d49a;color:#5a4300;font-size:13px;padding:8px 16px}
+.proto .short{display:none}
 header.top{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 header.top .brand{font-weight:600}
 header.top nav{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
@@ -96,6 +97,7 @@ button[disabled]{min-height:40px;padding:6px 14px;border-radius:8px;border:1px s
 .phase-toggle label{padding:10px 16px;cursor:pointer;font-size:14px;min-height:44px;display:flex;align-items:center}
 #ph-first:checked ~ .phase-toggle label[for=ph-first],#ph-later:checked ~ .phase-toggle label[for=ph-later]{background:var(--accent);color:#fff}
 .phase-later{display:none}
+.phase-later:has(:target){display:block}
 #ph-later:checked ~ .phase-first{display:none}
 #ph-later:checked ~ .phase-later{display:block}
 .radio-src{position:absolute;opacity:0;pointer-events:none}
@@ -106,6 +108,9 @@ button[disabled]{min-height:40px;padding:6px 14px;border-radius:8px;border:1px s
 .boundary{border-left:4px solid var(--danger);background:var(--card);padding:10px 14px;margin:10px 0;font-size:14px}
 @media (max-width:720px){
   body{font-size:16px}
+  .proto{padding:4px 12px}
+  .proto .long{display:none}
+  .proto .short{display:inline}
   main{padding:12px}
   header.top nav{margin-left:0;width:100%;overflow-x:auto;flex-wrap:nowrap}
   header.top nav a{white-space:nowrap}
@@ -138,7 +143,7 @@ function page(title: string, nav: [string, string][], body: string): string {
     '<meta name="referrer" content="no-referrer">',
     `<title>${esc(title)}</title>`,
     `<style>${CSS}</style></head><body>`,
-    '<div class="proto" role="note">試作: 架空のデータだけで作った静的な画面です。読み取り専用で、書き込みの操作はすべて無効です（何も保存されません）。</div>',
+    '<div class="proto" role="note"><span class="long">試作: 架空のデータだけで作った静的な画面です。読み取り専用で、書き込みの操作はすべて無効です（何も保存されません）。</span><span class="short">試作: 架空のデータ・読み取り専用</span></div>',
     `<header class="top"><span class="brand">ヒアリング管理（試作）</span><nav aria-label="画面">${nav.map(([href, label]) => `<a href="${esc(href)}">${esc(label)}</a>`).join("")}</nav></header>`,
     `<main>${body}</main>`,
     "</body></html>",
@@ -159,7 +164,7 @@ export function renderCaseList(rows: CaseListRow[], phases: Phase[] = ["first_me
       const prog = r.phases.map((p) => `${esc(PHASE_LABEL[p.phase])} ${p.answered}/${p.visible}`).join("<br>");
       const next = r.next ? `<span class="chip">${esc(short(r.next.phase))} Q${r.next.number}</span> ${esc(r.next.prompt)}` : '<span class="muted">（なし）</span>';
       const flags = [r.inactive ? `分岐で対象外 ${r.inactive}` : "", r.revived ? `分岐で戻った ${r.revived}` : "", r.edits ? `修正 ${r.edits}` : ""].filter(Boolean).join("・");
-      return `<tr><td><a href="${esc(casePageName(r.case_id))}"><strong>${esc(r.case_id)}</strong></a>${r.fictional ? ' <span class="chip">架空</span>' : ""}<br><span class="muted small">${esc(r.trade_label)}・開始 ${esc(r.started_on)}</span></td><td>${prog}${flags ? `<br><span class="muted small">${esc(flags)}</span>` : ""}</td><td><div class="counts"><span>${badge("確定")}${r.hearing.確定}</span><span>${badge("提案")}${r.hearing.提案}</span><span>${badge("未確認")}${r.hearing.未確認}</span></div><span class="small">お客様に確認が要る: <strong>${r.to_confirm}</strong> 件</span></td><td>${next}</td><td class="small">${esc(r.updated_at.slice(0, 16).replace("T", " "))}<br><span class="muted">版 ${r.revision}・回答 ${r.answers}</span></td></tr>`;
+      return `<tr><td><a href="${esc(casePageName(r.case_id))}"><strong>${esc(r.case_id)}</strong></a>${r.fictional ? ' <span class="chip">架空</span>' : ""}<br><span class="muted small">${esc(r.trade_label)}・開始 ${esc(r.started_on)}</span></td><td>${prog}${flags ? `<br><span class="muted small">${esc(flags)}</span>` : ""}</td><td><div class="counts"><span>${badge("確定")}${r.hearing.確定}</span><span>${badge("提案")}${r.hearing.提案}</span><span>${badge("未確認")}${r.hearing.未確認 - r.unanswered}</span><span>${badge("未回答")}${r.unanswered}</span></div><span class="small">お客様に確認が要る: <strong>${r.to_confirm}</strong> 件</span></td><td>${next}</td><td class="small">${esc(r.updated_at.slice(0, 16).replace("T", " "))}<br><span class="muted">版 ${r.revision}・回答 ${r.answers}</span></td></tr>`;
     }),
     "</tbody></table>",
     "<h2>質問シート（印刷用・お客様のデータなし）</h2>",
@@ -226,7 +231,7 @@ function renderUnconfirmed(groups: UnconfirmedGroup[]): string {
     .map(
       (g) =>
         `<h3>${esc(g.reason)}（${g.items.length} 件）</h3><p class="small muted">閉じ方: ${esc(g.who_closes)}</p><table class="list"><tbody>${g.items
-          .map((i) => `<tr><td style="width:5.5em">${badge("未確認")}</td><td><span class="chip">${esc(short(i.phase))} Q${i.number}</span> <a href="#${esc(i.id)}">${esc(i.prompt)}</a><br><span class="small muted">${esc(i.area_label)}${i.ask ? `・依頼文の言い方: ${esc(i.ask)}` : ""}</span></td></tr>`)
+          .map((i) => `<tr><td style="width:5.5em">${badge("未確認")}</td><td><span class="chip">${esc(short(i.phase))} Q${i.number}</span> <a href="#${esc(i.id)}">${esc(i.prompt)}${i.phase === "later_collection" ? "（後日の回収）" : ""}</a><br><span class="small muted">${esc(i.area_label)}${i.ask ? `・依頼文の言い方: ${esc(i.ask)}` : ""}</span></td></tr>`)
           .join("")}</tbody></table>`,
     )
     .join("\n");
@@ -265,13 +270,13 @@ export function renderCasePage(bank: Bank, record: HearingRecord, now: string): 
   const later = sessionView(bank, record, "later_collection");
   const row = caseListRow(bank, record, spec);
   const inactive = first.inactive.length
-    ? `<h3>分岐で対象外になった回答（記録に残す・仕様には使わない）</h3>${first.inactive.map((i) => `<div class="card inactive small"><span class="chip">${esc(short(i.phase))}</span> ${esc(i.prompt)} → ${esc(i.answer)}</div>`).join("")}`
+    ? `<h3>分岐で対象外・退役した質問の回答（記録に残す・仕様には使わない）</h3>${first.inactive.map((i) => `<div class="card inactive small"><span class="chip">${esc(short(i.phase))}</span> <span class="chip">${i.retired ? "退役した質問" : "分岐で対象外"}</span> ${esc(i.prompt)} → ${esc(i.answer)}</div>`).join("")}`
     : "";
   const body = [
     `<h1>${esc(record.case_id)} <span class="chip">架空</span></h1>`,
     `<p class="muted small">${esc(bank.label)}・開始 ${esc(record.started_on)}（${esc(record.started_by === "owner" ? "オーナー" : "Claude")}）・版 ${record.revision}・回答 ${record.answers.length}（修正 ${row.edits}）・お客様に確認が要る ${row.to_confirm} 件</p>`,
-    '<div class="card small"><strong>保存のしかた</strong>: 1 問ずつ保存（途中で止めても続きから）。直すときは理由が必須で、前の回答は履歴に残る。確定にする・確定を直すのはオーナーだけで、案件IDの打ち直しが要る。'
-      + `<br>${disabledButton("続きから聞く（次の質問へ）", "試作では無効")}</div>`,
+    '<details class="card small"><summary><strong>保存のしかた</strong></summary>1 問ずつ保存（途中で止めても続きから）。直すときは理由が必須で、前の回答は履歴に残る。確定にする・確定を直すのはオーナーだけで、案件IDの打ち直しが要る。'
+      + `<br>${disabledButton("続きから聞く（次の質問へ）", "試作では無効")}</details>`,
     '<h2 id="session">ヒアリング</h2>',
     '<input type="radio" name="phase" id="ph-first" class="radio-src" checked><input type="radio" name="phase" id="ph-later" class="radio-src">',
     '<div class="phase-toggle" role="group" aria-label="初回と後日の回収"><label for="ph-first">初回の商談</label><label for="ph-later">後日の回収</label></div>',

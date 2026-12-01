@@ -64,15 +64,22 @@ export function describeCondition(c: Condition, bank: Bank, num: Map<string, num
 }
 
 /**
+ * The sheet's question numbers for a phase, in the printed order (grouped by area, bank order within an area; retired
+ * questions left out). The one implementation of the numbering: the admin screen uses it too, so paper and screen agree.
+ */
+export function sheetNumbers(bank: Bank, phase: Phase): Map<string, number> {
+  const inPhase = bank.questions.filter((q) => q.phase === phase && !q.retired);
+  const ordered = AREAS.flatMap((a) => inPhase.filter((q) => q.area === a));
+  return new Map(ordered.map((q, i) => [q.id, i + 1]));
+}
+
+/**
  * The question sheet as Markdown, for printing and writing on in the meeting. Branches are shown as "（Qn が…のとき）".
  * No customer data: the sheet is the same for every case of the trade.
  */
 export function renderQuestionSheet(bank: Bank, phase: Phase = "first_meeting"): string {
-  const inPhase = bank.questions.filter((q) => q.phase === phase && !q.retired);
-  // numbered in the printed order (grouped by area, bank order within an area)
-  const qs = AREAS.flatMap((a) => inPhase.filter((q) => q.area === a));
-  const num = new Map<string, number>();
-  qs.forEach((q, i) => num.set(q.id, i + 1));
+  const num = sheetNumbers(bank, phase);
+  const qs = bank.questions.filter((q) => num.has(q.id)).sort((a, b) => num.get(a.id)! - num.get(b.id)!);
   const out: string[] = [];
   out.push(`# ${PHASE_LABEL[phase]}ヒアリングの質問シート — ${bank.label}`);
   out.push("");

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { casePageName, esc, PROTOTYPE_CSP, renderCasePage, renderPrototype, renderSheet, sheetPageName } from "@/lib/hearing/admin/html";
@@ -26,6 +26,9 @@ describe("admin view: case list", () => {
     expect(r1.to_confirm).toBe(spec1.counts.to_confirm);
     expect(r1.edits).toBe(3);
     expect(r1.revived).toBeGreaterThanOrEqual(1);
+    // the list shows 未回答 apart from 未確認; together they are spec §1's 未確認
+    expect(r1.unanswered).toBe(r1.phases.reduce((n, p) => n + p.unanswered, 0));
+    expect(r1.unanswered).toBeLessThan(r1.hearing.未確認);
     const r2 = caseListRow(bank, c2);
     expect(r2.inactive).toBe(1);
     expect(r2.next).not.toBeNull();
@@ -91,6 +94,7 @@ describe("admin view: hearing session", () => {
   it("lists answers hidden by a branch apart (kept, not used)", () => {
     const v = sessionView(bank, c2, "first_meeting");
     expect(v.inactive.map((i) => i.id)).toEqual(["common.line_use"]);
+    expect(v.inactive[0].retired).toBe(false);
     expect(q(v, "common.line_use")).toBeUndefined();
   });
 });
@@ -101,6 +105,7 @@ describe("admin view: unconfirmed list and spec preview", () => {
     expect(groups.reduce((n, g) => n + g.items.length, 0)).toBe(spec1.unconfirmed.length);
     expect(groups.map((g) => g.reason)).toContain("分岐で戻った回答");
     for (const g of groups) expect(g.who_closes.length).toBeGreaterThan(0);
+    expect(groups.find((g) => g.reason === "分岐で戻った回答")!.who_closes).toContain("打ち直し");
   });
   it("keeps the generator's labels: nothing generated is 確定", () => {
     const p = specPreview(bank, spec1);
@@ -143,7 +148,12 @@ describe("admin prototype HTML", () => {
     const html = pages.get(casePageName("CASEF-202612-001"))!;
     for (const s of ['id="ph-first"', 'id="ph-later"', "初回の商談", "後日の回収", "b-confirmed", "b-proposal", "b-open", "b-none", "履歴（2 件）", "直す理由", "必須", "案件ID（CASEF-202612-001）を打ち直す", "未確認の一覧", "分岐で戻った回答", "仕様のプレビュー", "サイトマップの案", "AI が決めないもの"])
       expect(html).toContain(s);
-    expect(pages.get(casePageName("CASEF-202612-002"))!).toContain("分岐で対象外になった回答");
+    expect(pages.get(casePageName("CASEF-202612-002"))!).toContain("分岐で対象外・退役した質問の回答");
+    // a link from the unconfirmed list to a later-collection card says so, and the card shows when targeted
+    expect(html).toMatch(/<a href="#automotive\.[a-z_]+">[^<]*（後日の回収）<\/a>/);
+    expect(html).toContain(".phase-later:has(:target){display:block}");
+    // the index shows 未回答 apart
+    expect(pages.get("index.html")!).toContain("b-none");
   });
   it("escapes the customer's words (even markup the record's schema would refuse)", () => {
     expect(esc(`<a href="x">'&`)).toBe("&lt;a href=&quot;x&quot;&gt;&#39;&amp;");
@@ -167,6 +177,16 @@ describe("admin prototype HTML", () => {
   it("refuses anything but a fictional record", () => {
     expect(() => renderPrototype([{ bank, record: { ...c1, fictional: false } }], NOW)).toThrow("PROTOTYPE_FICTIONAL_ONLY");
     expect(() => renderCasePage(bank, { ...c1, case_id: "CASE-202612-001" }, NOW)).toThrow("PROTOTYPE_FICTIONAL_ONLY");
+    expect(() => renderCasePage(bank, { ...c1, case_id: "CASEF-anything" }, NOW)).toThrow("PROTOTYPE_FICTIONAL_ONLY");
+    expect(() => renderCasePage(bank, { ...c1, fictional: "true" as unknown as boolean }, NOW)).toThrow("PROTOTYPE_FICTIONAL_ONLY");
+  });
+  it("labels an answer to a retired question as such (not as hidden by a branch)", () => {
+    const retired = bank.questions.find((x) => x.retired)!;
+    const a = { seq: 1, question_id: retired.id, value: "古い回答（架空）", status: "unconfirmed" as const, source: "customer_words" as const, decided_by: null, decided_on: null, note: null, evidence_ref: null, recorded_by: "owner" as const, recorded_at: NOW, replaces: null, reason: null };
+    const r = { ...c3, answers: [a] };
+    const v = sessionView(bank, r, "first_meeting");
+    expect(v.inactive).toEqual([expect.objectContaining({ id: retired.id, retired: true })]);
+    expect(renderCasePage(bank, r, NOW)).toContain("退役した質問");
   });
 });
 
@@ -175,24 +195,63 @@ describe("admin prototype script: where it may write", () => {
   afterAll(() => {
     for (const d of tmp) rmSync(d, { recursive: true, force: true });
   });
-  const run = (out: string, env: Record<string, string> = {}) =>
-    spawnSync(process.execPath, [join(process.cwd(), "node_modules/tsx/dist/cli.mjs"), "scripts/hearing/admin-prototype.ts", "--out", out], { cwd: process.cwd(), env: { ...process.env, ...env }, encoding: "utf8" });
-  it("writes the pages into a scratch directory (0600)", () => {
-    const d = mkdtempSync(join(tmpdir(), "hearing-admin-ui-"));
+  const scratch = (prefix: string) => {
+    const d = mkdtempSync(join(tmpdir(), prefix));
     tmp.push(d);
+    return d;
+  };
+  // a temporary HOME: ~/sr-runs and ~/second-root-business resolve inside it, never the real ones
+  const home = scratch("hearing-admin-home-");
+  const run = (out: string, env: Record<string, string> = {}) => {
+    const base: NodeJS.ProcessEnv = { ...process.env, HOME: home };
+    delete base.SR_BUSINESS_ROOT;
+    return spawnSync(process.execPath, [join(process.cwd(), "node_modules/tsx/dist/cli.mjs"), "scripts/hearing/admin-prototype.ts", "--out", out], { cwd: process.cwd(), env: { ...base, ...env }, encoding: "utf8" });
+  };
+  it("writes the pages into a new scratch directory (0600)", () => {
+    const d = scratch("hearing-admin-ui-");
     const r = run(join(d, "out"));
     expect(r.status, r.stderr).toBe(0);
     expect(readdirSync(join(d, "out")).sort()).toContain("index.html");
+    // a second run into the same (now non-empty) directory is refused
+    expect(run(join(d, "out")).status).toBe(1);
   });
-  it("refuses the repo, ~/sr-runs and the private store, writing nothing", () => {
+  it("refuses the repo, ~/sr-runs, the default private store and SR_BUSINESS_ROOT, writing nothing", () => {
     const inRepo = join(process.cwd(), "tmp-admin-proto-should-not-exist");
     expect(run(inRepo).status).toBe(1);
     expect(existsSync(inRepo)).toBe(false);
-    expect(run(join(homedir(), "sr-runs", "admin-proto-should-not-exist")).status).toBe(1);
-    const store = mkdtempSync(join(tmpdir(), "hearing-admin-store-"));
-    tmp.push(store);
+    expect(run(join(home, "sr-runs", "x")).status).toBe(1);
+    expect(existsSync(join(home, "sr-runs"))).toBe(false);
+    expect(run(join(home, "second-root-business", "x")).status).toBe(1);
+    expect(existsSync(join(home, "second-root-business"))).toBe(false);
+    const store = scratch("hearing-admin-store-");
     expect(run(join(store, "out"), { SR_BUSINESS_ROOT: store }).status).toBe(1);
     expect(existsSync(join(store, "out"))).toBe(false);
     expect(run("").status).toBe(2);
+  });
+  it("compares the private store after resolving symlinks (either side)", () => {
+    const d = scratch("hearing-admin-link-");
+    const real = join(d, "real-store");
+    mkdirSync(real);
+    symlinkSync(real, join(d, "store-link"));
+    // SR_BUSINESS_ROOT is a symlink; --out names the real directory
+    expect(run(join(real, "out"), { SR_BUSINESS_ROOT: join(d, "store-link") }).status).toBe(1);
+    // SR_BUSINESS_ROOT is real; --out goes through the symlink
+    expect(run(join(d, "store-link", "out"), { SR_BUSINESS_ROOT: real }).status).toBe(1);
+    expect(existsSync(join(real, "out"))).toBe(false);
+  });
+  it("never follows a symlink planted in or as the out directory", () => {
+    const d = scratch("hearing-admin-plant-");
+    const victim = join(d, "victim.txt");
+    writeFileSync(victim, "keep");
+    const out = join(d, "out");
+    mkdirSync(out);
+    symlinkSync(victim, join(out, "index.html"));
+    expect(run(out).status).toBe(1);
+    expect(readFileSync(victim, "utf8")).toBe("keep");
+    const target = join(d, "target");
+    mkdirSync(target);
+    symlinkSync(target, join(d, "out-link"));
+    expect(run(join(d, "out-link")).status).toBe(1);
+    expect(readdirSync(target)).toEqual([]);
   });
 });

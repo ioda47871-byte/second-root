@@ -14,7 +14,7 @@
  * same confirmation the CLI's terminal gate asks for. Showing it is not performing it: the prototype writes nothing.
  */
 import { AREA_LABEL, AREAS, PHASE_LABEL, STATUS_LABEL, type Answer, type Area, type Bank, type HearingRecord, type Phase, type Question, type SpecLabel } from "../schema";
-import { describeCondition } from "../documents";
+import { describeCondition, sheetNumbers } from "../documents";
 import { history, nextQuestions, progress, questionStates, valueText, type Progress } from "../engine";
 import { generateSpec, type GenItem, type Spec } from "../spec";
 import { answerOwnerActions } from "../store";
@@ -26,16 +26,13 @@ export const SOURCE_LABEL: Record<Answer["source"], string> = { customer_words: 
 /** What a screen shows for a question: the spec label, or 未回答 (asked nothing yet). */
 export type ScreenLabel = SpecLabel | "未回答";
 
-/** The question numbers of the printed sheet (grouped by area, bank order within an area), so paper and screen agree. */
-export function sheetNumbers(bank: Bank, phase: Phase): Map<string, number> {
-  const inPhase = bank.questions.filter((q) => q.phase === phase && !q.retired);
-  const ordered = AREAS.flatMap((a) => inPhase.filter((q) => q.area === a));
-  return new Map(ordered.map((q, i) => [q.id, i + 1]));
-}
+/** The question numbers of the printed sheet (one implementation, in documents.ts), so paper and screen agree. */
+export { sheetNumbers };
 
-/** The prototype runs on fictional records only (CASEF-…, fictional: true). Anything else is refused. */
+const FICTIONAL_CASE_RE = /^CASEF-\d{6}-\d{3}$/;
+/** The prototype runs on fictional records only (fictional === true and a CASEF-YYYYMM-NNN id). Anything else is refused. */
 export function assertFictional(record: HearingRecord): void {
-  if (!record.fictional || !record.case_id.startsWith("CASEF-")) throw new Error(`PROTOTYPE_FICTIONAL_ONLY: ${record.case_id}`);
+  if (record.fictional !== true || typeof record.case_id !== "string" || !FICTIONAL_CASE_RE.test(record.case_id)) throw new Error(`PROTOTYPE_FICTIONAL_ONLY: ${String(record.case_id)}`);
 }
 
 // ---------- case list ----------
@@ -51,6 +48,8 @@ export type CaseListRow = {
   edits: number;
   phases: Progress[];
   hearing: Record<SpecLabel, number>;
+  /** Visible questions not answered yet. spec §1 counts them inside 未確認; the list shows them apart. */
+  unanswered: number;
   to_confirm: number;
   next: { id: string; number: number; phase: Phase; prompt: string } | null;
   inactive: number;
@@ -71,6 +70,7 @@ export function caseListRow(bank: Bank, record: HearingRecord, spec: Spec = gene
     edits: p.edits,
     phases: p.phases,
     hearing: spec.counts.hearing,
+    unanswered: p.phases.reduce((n, ph) => n + ph.unanswered, 0),
     to_confirm: spec.counts.to_confirm,
     next: n ? { id: n.id, number: sheetNumbers(bank, n.phase).get(n.id)!, phase: n.phase, prompt: n.prompt } : null,
     inactive: p.inactive.length,
@@ -132,7 +132,8 @@ export type SessionView = {
   phase_label: string;
   areas: { area: Area; label: string; questions: SessionQuestion[] }[];
   /** Answered, then hidden by a branch: kept in the record, not used by the spec. Shown apart, read-only. */
-  inactive: { id: string; prompt: string; answer: string; phase: Phase }[];
+  /** `retired`: the question itself was retired (not asked any more), as opposed to hidden by a branch. */
+  inactive: { id: string; prompt: string; answer: string; phase: Phase; retired: boolean }[];
   counts: Record<ScreenLabel, number>;
 };
 
@@ -201,7 +202,7 @@ export function sessionView(bank: Bank, record: HearingRecord, phase: Phase): Se
     phase,
     phase_label: PHASE_LABEL[phase],
     areas: AREAS.map((area) => ({ area, label: AREA_LABEL[area], questions: shown.filter((q) => q.area === area) })).filter((g) => g.questions.length),
-    inactive: states.filter((s) => s.inactive).map((s) => ({ id: s.question.id, prompt: s.question.prompt, answer: valueText(s.question, s.answer!.value), phase: s.question.phase })),
+    inactive: states.filter((s) => s.inactive).map((s) => ({ id: s.question.id, prompt: s.question.prompt, answer: valueText(s.question, s.answer!.value), phase: s.question.phase, retired: s.question.retired === true })),
     counts,
   };
 }
@@ -219,7 +220,7 @@ const WHO_CLOSES: Record<UnconfirmedGroup["reason"], string> = {
   未回答: "お客様に聞く（Claude も、お客様の言葉を未確認として書き写せる）",
   未定: "お客様が決めたら記録する。確定にするのはオーナー（お客様の決定は案件IDの打ち直し）",
   未確認の回答: "読み合わせでお客様に確かめ、オーナーが確定にする（案件IDの打ち直し）",
-  分岐で戻った回答: "もう一度聞いて直す（edit、理由が必須）",
+  分岐で戻った回答: "もう一度聞いて直す（edit、理由が必須）。元の回答が確定なら、直すのはオーナーだけで案件IDの打ち直しが要る",
 };
 
 export function unconfirmedView(bank: Bank, spec: Spec): UnconfirmedGroup[] {
