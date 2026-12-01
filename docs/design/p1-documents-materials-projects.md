@@ -60,7 +60,7 @@
 | 書類の状態・発行日・期日・名目・税込の総額 | 台帳の書類の表（D-） | 台帳の store（関所つき） | 支払いの一覧（P1-c） |
 | 素材の状態・権利・同意・ファイルの sha256 | 台帳の素材の表（M-） | 台帳の store（関所つき） | 素材の一覧、催促文 |
 | 仕様変更・範囲・修正に数えるか・承認した人 | 台帳の仕様変更の表（X-） | 台帳の store（関所つき） | 修正回数の残り、仕様の確認書の次の版 |
-| 制作のタスク・納品の点検の記録 | **`notes/production.json`（新、`sr_production_v1`）** | 新しい `lib/case-production/store.ts`（中立の部品 `lib/private-store/fs.ts` を使う） | タスクの一覧 |
+| 制作のタスク・納品の点検の記録・催促の設定と記録 | **`notes/production.json`（新、`sr_production_v1`）** | 新しい `lib/case-production/store.ts`（中立の部品 `lib/private-store/fs.ts` を使う） | タスクの一覧 |
 | 作業時間・経費・入金・改善メモ | 台帳 | 台帳の store | `aggregate`、ふりかえり |
 
 **二重入力をしない規則**
@@ -76,7 +76,7 @@
 - `case.json` を書くのは引き続き `lib/case-ledger/store.ts` だけ（`CASE_JSON_RESERVED`）。P1 の新しい部品が台帳に行を足す・行の状態を進めるときは、台帳の**関所つきの API**だけを使う（§5.1 の `appendMaterialRequests`・`advanceRow`・`updateDocFields`、と既存の `appendHearingRows`）。
 - `docs/contract-terms.json`・`docs/<D-id>/*`・`notes/production.json` は中立の部品 `lib/private-store/fs.ts`（0700/0600、一時ファイル → rename、ロック）で書く。
 - 実行者は台帳と同じ（`--by owner|claude` か `SR_LEDGER_ACTOR`。Claude Code のセッションでは claude に固定、PR #429）。オーナーの書き込みはすべて関所（`makeOwnerGate`）を通り、本物の端末が要る。
-- 版の固定: 書類の下書きと確定版には、元にした `hearing.json` の `revision` と質問の束の版（`bank_versions`）、`contract-terms.json` の `revision`、`case.json` の `revision` を記録する（`sr_document_v1` の見出し）。`spec.json` のファイルの sha256 は使わない（`generated_at` が入るので、同じ内容でも作り直すたびに変わる）。仕様の中身で照らしたいときは、`generated_at`・`generated_by` を除いた中身の hash（`spec_content_sha256`）を使う。どれかが後で変わると、下書きは古い（`DOC_STALE`）と出て、確定版にできない。
+- 版の固定: 書類の下書きと確定版には、元にした `hearing.json` の `revision` と質問の束の版（`bank_versions`）、`contract-terms.json` の `revision`、`settings/business.json` の `revision`（発行者の名称・登録番号・税の立場が本文に入るため）、雛形の ID と版（`template_id`・`template_version`）、`case.json` の `revision` を記録する（`sr_document_v1` の見出し。これが全部 `DOC_STALE` の判定の入力）。`spec.json` のファイルの sha256 は使わない（`generated_at` が入るので、同じ内容でも作り直すたびに変わる）。仕様の中身で照らしたいときは、`generated_at`・`generated_by` を除いた中身の hash（`spec_content_sha256`）を使う。どれかが後で変わると、下書きは古い（`DOC_STALE`）と出て、確定版にできない。
 - 台帳の `revision` は書類と関係の無い書き込み（作業時間など）でも上がるので、`DOC_STALE` の判定に使うのは、その書類が読む台帳の行（書類・入金・仕様変更・素材）の中身の hash にする（実装の時に決める）。
 
 ## 2. 書類の下書き（見積・仕様の確認書・契約・請求）
@@ -165,7 +165,7 @@
 
 ### 2.7 法の確認項目（法律の助言ではない。オーナーと、オーナーが選ぶなら専門家が確かめる）
 
-- **契約書の雛形は、使う前にオーナーが通して読み、オーナーが望むなら専門家（弁護士・行政書士・税理士など）に見てもらう**。雛形の版ごとに「誰が・いつ読んだか」を `lib/case-docs/templates/REVIEW.md`（公開の repo、人の名前は書かず「オーナー」「専門家」）に残し、**読んだ記録の無い版の雛形からは確定版を作れない**（`TEMPLATE_NOT_REVIEWED`）。
+- **契約書の雛形は、使う前にオーナーが通して読み、オーナーが望むなら専門家（弁護士・行政書士・税理士など）に見てもらう**。雛形の版ごとに「誰が・いつ読んだか」を `lib/case-docs/templates/REVIEW.md`（公開の repo、人の名前は書かず「オーナー」「専門家」）に残し、**読んだ記録の無い版の雛形からは確定版を作れない**（`TEMPLATE_NOT_REVIEWED`）。照らすのは、その下書きの見出しの `template_id`・`template_version`（下書きを作った時の雛形の版）で、`REVIEW.md` にその ID と版の行が無ければ拒否する。雛形の文面を変えたら版を上げ、新しい版はもう一度読む（古い版の読んだ記録は新しい版に引き継がない）。下書きの後に雛形の版が上がったときは、`DOC_STALE` で下書きを作り直す。P1-0 の手書きの雛形の読んだ記録は、非公開の `~/second-root-business/templates/docs/REVIEW.md`（雛形と同じ場所）に残す。
 - 以下は**確かめる項目**で、当てはまるか・どうするかは決めていない。Claude は法の判断をしない。
 
 | 区分 | 確かめる項目 |
@@ -181,7 +181,7 @@
 **事業の税の設定（1 か所）**
 
 - 税の立場（課税事業者・免税事業者）と適格請求書発行事業者の登録（登録番号）は、案件ごとではなく**事業の設定**なので、置き場に 1 つの `settings/business.json`（新、オーナーだけが書く。`tax_position`・`invoice_registration`・`registration_number`・発行者の名称）を正本にする。請求書の雛形の版（登録あり・なし）はここから決まる。
-- 台帳の案件の `tax_treatment`（集計で入金から消費税を除くための値）は、この設定から**派生**させる（新しい案件を開くときに写し、写した値と設定が食い違えば注意 `TAX_TREATMENT_DIFFERS_FROM_BUSINESS`）。少なくとも、食い違いの検査は P1-a2 で入れる。
+- 台帳の案件の `tax_treatment`（集計で入金から消費税を除くための値）は、新しい案件を**開くときにこの設定から写し**、その後に写した値と設定が食い違えば注意 `TAX_TREATMENT_DIFFERS_FROM_BUSINESS` を出す（自動では追従しない）。設定の中でも、免税事業者なのに `invoice_registration = true`（登録あり）は矛盾として拒否する（`BUSINESS_TAX_INCONSISTENT`）。少なくとも、食い違いの検査は P1-a2 で入れる。
 
 - **公開サイトの価格・規約の頁は変えない**（この設計でも P1 の実装でも）。食い違いを見つけたら、オーナーに材料として出すだけ（[`unit-economics-50k.md`](unit-economics-50k.md) §8.5）。
 
@@ -218,7 +218,7 @@
 ### 3.3 依頼文・催促文・一覧
 
 - **依頼文**は既存の `buildRequestMessage`（`lib/hearing/documents.ts`）をそのまま使う。宛名・署名は差し込みのまま、金額・約束・期限の語を検査で止める（`wording.ts`）。送るのはオーナー。
-- **催促文**（新 `buildReminderMessage`）: 台帳で `requested` のまま、依頼の日から**オーナーが決めた日数**を過ぎた項目だけを並べる。日数は契約の条件ではなく運用の設定なので、案件の `notes/production.json` の `settings.reminder_after_days`（オーナーだけが書く、既定なし。§8 の問い）に置く。同じ語の検査を通す（「期限」「までに」は書けない）。「お手元にあるものだけで構いません」「分からないことはそのままお知らせください」の調子は依頼文と同じ。送るのはオーナーで、送ったら Claude が `notes/production.json` の `reminders[]`（日付・素材の行ID）に足す（台帳の行は書き換えない）。
+- **催促文**（新 `buildReminderMessage`）: 台帳で `requested` のまま、依頼の日から**オーナーが決めた日数**を過ぎた項目だけを並べる。日数は契約の条件ではなく運用の設定なので、案件の `notes/production.json` の `settings.reminder_after_days`（既定なし。§8 の問い）に置く。`settings` を書くのはオーナーだけで、オーナーの関所（本物の端末）を通る（`SETTINGS_BY_CLAUDE_ACTOR`）。`notes/production.json` は P1-a1 で `settings` と `reminders[]` だけの最小の形で作り、P1-b でタスクと点検の欄を足す（同じファイル・同じ版の名前 `sr_production_v1` に任意の欄として足す）。同じ語の検査を通す（「期限」「までに」は書けない）。「お手元にあるものだけで構いません」「分からないことはそのままお知らせください」の調子は依頼文と同じ。送るのはオーナーで、送ったら Claude が `notes/production.json` の `reminders[]`（日付・素材の行ID）に足す（台帳の行は書き換えない）。
 - 催促は**お客様待ちの時間**の記録と結びつける: 依頼から受領までの暦の日数を `aggregate` が素材ごとに出し（台帳の値から計算。新しい記録は要らない）、納期の遅れが誰の時間によるかを見える形にする（公開サイトの「納期は素材の受領から」と対応）。
 - **一覧**（`materials status --case ID`、書き込みなし）: 計画の項目ごとに、状態・依頼からの日数・ファイルの有無と sha256 の一致・権利と同意の欠け（`MATERIAL_RIGHTS_INCOMPLETE` になる理由）・Claude の助言の有無。冒頭に「受領待ち N・確認待ち N・権利の欠け N」。台帳のブックの素材のシートでも同じ列を見られる（台帳は変えない）。
 
@@ -292,7 +292,7 @@
 | L1 | `DOC_KINDS` に `spec_confirmation` を足す。この種類は金額を持たない（`SPEC_CONFIRMATION_AMOUNT`） | 仕様の確認書の状態（送った・お客様が確認した）を他の書類と同じ所で追う | スキーマの形の変更（下の「互換」） |
 | L2 | 関所つきの `advanceRow(table, id, to, fields)`（状態の移り）と `updateDocFields(id, fields)`（状態を変えない書類の欄の更新。確定版の金額・名目・期日・`final_sha256`・`doc_ref`。**オーナーだけ**）。どちらも、書いた行を `stampOwnerEdit` で記録者をオーナーにし（オーナーが書いたとき）、**書いた後の行**に `ownerOnlyActions` をかけて端末の確認の一覧を作る。移りは表ごと・**書類は種類ごと**に決める（下の表） | 今は行の状態を進める道が `--accept-edits` しかない。状態の進みを記録の書き換えではなく、決まった移りとして扱う | 新しい API。行の形は変わらない |
 | L3 | 案件の記録に `transitions[]`（既定は空）: `at`・`by`・`table`・`id`・`from`・`to`・`fields` | 状態を進めると前の値が消える。誰がいつ進めたかを残す（修正の承認・素材の確認・送付の履歴） | スキーマの形の変更（下の「互換」） |
-| L4 | 新しい検査。**純粋な検査（`check.ts`）**: `DOC_SENT_BY_CLAUDE_ACTOR`・`SENT_WITHOUT_FINAL`（`doc_ref` が `docs/D-…/` の行だけ）・`CONSENT_WITHOUT_EVIDENCE`・`REJECTED_BY_CLAUDE_ACTOR`・`MATERIAL_ALREADY_REQUESTED`・`SPEC_CONFIRMATION_AMOUNT`。**ファイルを読む検査（書き込みの時の store / CLI と、新しい `verify` の手順。`check.ts` は純粋のまま）**: `DOC_AMOUNT_MISMATCH`（確定版のファイルと照合）・`MATERIAL_FILE_MISSING`・`MATERIAL_SHA_MISMATCH` | §2.6・§3.2 | 既存の案件で新しい誤りが出ないか、架空の案件と P0-C の手順で確かめる |
+| L4 | 新しい検査。**純粋な検査（`check.ts`）**: `DOC_SENT_BY_CLAUDE_ACTOR`・`SENT_WITHOUT_FINAL`（`doc_ref` が `docs/D-…/` の行だけ）・`CONSENT_WITHOUT_EVIDENCE`・`REJECTED_BY_CLAUDE_ACTOR`・`MATERIAL_ALREADY_REQUESTED`・`SPEC_CONFIRMATION_AMOUNT`・`INVOICE_NOT_FULLY_PAID`・`TRANSITION_NOT_ALLOWED`。（`BUSINESS_TAX_INCONSISTENT`・`SETTINGS_BY_CLAUDE_ACTOR` は台帳ではなく `lib/case-docs/business.ts`・`lib/case-production/store.ts` の検査）**ファイルを読む検査（書き込みの時の store / CLI と、新しい `verify` の手順。`check.ts` は純粋のまま）**: `DOC_AMOUNT_MISMATCH`（確定版のファイルと照合）・`MATERIAL_FILE_MISSING`・`MATERIAL_SHA_MISMATCH` | §2.6・§3.2 | 既存の案件で新しい誤りが出ないか、架空の案件と P0-C の手順で確かめる |
 | L5 | 関所つきの `appendMaterialRequests`（`［仕様 …］` で始まる行だけ、ヒアリングの写しと同じ形） | §3.1 | 新しい API。`store.ts` の `appendHearingRows` の説明（「他の部品が台帳に行を足す**唯一の**道」）は、L5 を入れるときに「関所つきの API（`appendHearingRows`・`appendMaterialRequests`・`advanceRow`・`updateDocFields`）だけ」に直す。台帳の仕様 §3 の同じ記述も |
 | L6 | 書類の行に `final_sha256`（null 可）を足す | 確定版の sha256 を持つ場所。書類の行は `strictObject` で、`doc_ref` は置き場の中のパスの形（`EvidenceRef`）なので hash を持てない | スキーマの形の変更（下の「互換」） |
 
@@ -300,16 +300,18 @@
 
 | 表・種類 | 許す移り | オーナーだけの移り |
 |---|---|---|
-| 素材 | requested → received → verified、requested / received → rejected | verified・rejected |
-| 仕様変更 | proposed → approved / rejected / withdrawn、approved → done | approved・rejected・done（承認の記録）。withdrawn はお客様の取り下げの記録で、根拠があれば Claude も可 |
-| 見積 `quote` | drafted → sent → accepted / rejected、どこからでも → void | 全て（送付・お客様の判断・取り消し） |
-| 仕様の確認書 `spec_confirmation` | drafted → sent → accepted / rejected、→ void | 全て |
-| 契約 `contract` | drafted → sent → signed / rejected、→ void | 全て（既存: 下書きより先はお客様の承認） |
-| 請求 `invoice` | drafted → sent → paid、→ void | 全て。paid は入金の行（P-）があるときだけ |
-| 領収書 `receipt` | drafted → sent、→ void | 全て |
+| 素材 | requested → received → verified、requested / received / verified → rejected | verified・rejected（確認の後に使わないと決めた verified → rejected も含む） |
+| 仕様変更 | proposed → approved / rejected、approved → done。**proposed → withdrawn**（お客様の取り下げ。根拠（`evidence_ref` のメール・LINE の写し）があるときだけ、Claude も可） | approved・rejected・done（承認の記録） |
+| 見積 `quote` | not_started → drafted → sent → accepted / rejected、どこからでも → void | not_started → drafted 以外の全て（送付・お客様の判断・取り消し） |
+| 仕様の確認書 `spec_confirmation` | not_started → drafted → sent → accepted / rejected、→ void | not_started → drafted 以外の全て |
+| 契約 `contract` | not_started → drafted → sent → signed / rejected、→ void | not_started → drafted 以外の全て（既存: 下書きより先はお客様の承認） |
+| 請求 `invoice` | not_started → drafted → sent → paid、→ void | not_started → drafted 以外の全て。paid は、その請求を指す入金の行（P-）の**合計が請求額と等しい**ときだけ（足りなければ `INVOICE_NOT_FULLY_PAID` で拒否し、一部入金は sent のまま支払いの一覧に残りとして出る。超えるときは既存の注意 `PAYMENT_EXCEEDS_INVOICE` のうえで paid にできる） |
+| 領収書 `receipt` | not_started → drafted → sent、→ void | not_started → drafted 以外の全て |
+
+- not_started → drafted は下書きを作ったという作業の記録なので、Claude もオーナーもできる。
 
 - 許さない移り（例 見積の accepted → drafted、契約の signed → sent）は `TRANSITION_NOT_ALLOWED`。直したいときは新しい D の行（§2.1 の版の決まり）。
-- **ブックからの状態の書き換え**: `--accept-edits` で状態の列が変わる行は、`advanceRow` と同じ移りの表と検査を通し、`transitions[]` に `by`（オーナー）と `via: workbook` を付けて残す。移りの表に無い書き換えは拒否（`TRANSITION_NOT_ALLOWED`）。これを入れるまでは、P1 の部品で作った行（`doc_ref` が `docs/D-…/`・`［仕様 …］` の素材）の状態の列をブックから書き換えることを拒否する。
+- **ブックからの状態の書き換え**: `--accept-edits` で状態の列が変わる行は、`advanceRow` と同じ移りの表と検査を通し、`transitions[]` に `by`（オーナー）と `via: workbook` を付けて残す。移りの表に無い書き換えは拒否（`TRANSITION_NOT_ALLOWED`）。これを入れるまでは、P1 の部品で作った行（`doc_ref` が `docs/D-…/`・`［仕様 …］` の素材）の状態の列をブックから書き換えることを拒否する。**この拒否は `advanceRow` と同じ段（P1-a1）で、一緒に出す**。P1-0 で `addRow` で足した `［仕様 …］` の素材の行は、P1-a1 の後はブックからは進められなくなるが、`advanceRow`（`materials receive` と、オーナーの確認・却下）で進められるので、行き止まりにはならない。拒否だけを先に出すことはしない。
 
 **互換（L1・L3・L6）**: 台帳のスキーマはどの層も `strictObject` なので、新しい種類の書類の行・`transitions`・`final_sha256` を含む `case.json` は、**古いコードでは案件全体が読み込めない**（1 行だけ飛ばす、にはならない）。オーナーの台帳専用の checkout（[`case-ledger-real-case.md`](../operations/case-ledger-real-case.md) §1.3）や実案件 A の専用プロジェクトが古い版のままだと、その案件に触れなくなる。だから次のどちらかにする（実装の前にオーナーとリードで決める）: (a) 読む側（台帳専用の checkout・専用プロジェクト・テストの雛形）を**全部新しいコードにしてから** L1・L3・L6 をマージし、古い checkout で新しい案件を開かない、(b) スキーマの版を `sr_case_ledger_v2` に上げ、古いコードは版の違いをはっきりした誤りで止め、新しいコードは v1 を読んで v2 に上げる。推奨は (b)（黙った読み込みの失敗より、版の誤りのほうが原因が分かる）。
 
@@ -334,19 +336,19 @@
   1. **手書きの雛形**: 見積・仕様の確認書・契約・請求の Markdown の雛形を、§2.2 の差し込み `{{term:…}}`・`{{amount:…}}` の形で書く。金額と条件は全て差し込みで、オーナーが手で埋める。置き場は非公開の `~/second-root-business/templates/docs/`（repo に入れるのは、金額の無い雛形の文面だけにするかをオーナーが決める）。後の P1-a2 のデータの雛形の元になる。
   2. **§2.7 の確認表**（法の確認項目と公開サイトとの整合）を、オーナーが雛形を読むときの点検表として使う。
   3. **素材の依頼の行**: オーナーが依頼文を送った後、仕様の写真・資料の項目を、既存の `addRow`（CLI `add material`）で `status = requested` の行として足す。`description` は §3.1 の `［仕様 …］` で始める（後の P1-a1 の二重の防止と同じ形にしておく）。受領・確認は今の道（オーナーがブックで直して `--accept-edits`）。
-- 受け入れの条件: 雛形に単位の付いた数が無い（目で確かめる。P1-a2 でテストにする）／契約の雛形をオーナーが読んだ記録がある／実案件 A の素材の依頼の行が台帳にあり、`validate` が通る。
+- 受け入れの条件: 雛形に単位の付いた数が無い（目で確かめる。P1-a2 でテストにする）／契約の雛形をオーナーが読んだ記録が、非公開の `~/second-root-business/templates/docs/REVIEW.md` にある／実案件 A の素材の依頼の行が台帳にあり、`validate` が通る。
 - 要るテスト: なし（コードが無い）。既存の台帳の `validate` だけ。
 - オーナーの承認: 雛形の文面（特に契約書、専門家に見せるか）／手で作った書類を実案件 A に使うこと／送付・金額・お客様の判断の記録（今の道のまま、オーナーの端末）。
 
 ### P1-a1: 素材の回収
 
-- 中身: 台帳の L2（`advanceRow`。素材の移りだけでも可）・L3・L5、ファイルを読む検査（`verify`、`MATERIAL_FILE_MISSING`・`MATERIAL_SHA_MISMATCH`）、`materials plan / request / receive / status`、催促文、束の `material_kind`。
+- 中身: 台帳の L2（`advanceRow`。素材の移りだけでも可）・L3・L5、ファイルを読む検査（`verify`、`MATERIAL_FILE_MISSING`・`MATERIAL_SHA_MISMATCH`）、`materials plan / request / receive / status`、催促文、束の `material_kind`、最小の `notes/production.json`（`settings.reminder_after_days` と `reminders[]` だけ。`settings` はオーナーだけ、関所つき）、ブックからの状態の書き換えの拒否（`advanceRow` と同時に出す、§5.1）。
 - **受け入れの条件**
   1. 架空の案件で、ヒアリング → 仕様 → 素材の計画 → 依頼の記録 → 受領 → オーナーの確認、が通しで動く。仕様の写真・資料の全項目が台帳の行になり、同じ項目は二度足されない（P1-0 で `addRow` で足した `［仕様 …］` の行も、足し済みとして数える）。
   2. 受領はファイルが実在し sha256 が合うときだけ。確認・却下・根拠のない同意は Claude の実行者で拒否され、何も書かれない。
   3. 全ての移りが `transitions[]` に残り、ブックからの状態の書き換えも同じ移りの表を通る（または拒否される）。
   4. 催促文に金額・約束・期限の語が無い。
-- **要るテスト**: 素材の移り（許す・拒否・オーナーだけ）／`transitions[]` と古いファイルの読み込み（§5.1 の互換の方式で）／ブックからの状態の書き換え／計画と二重の防止（P1-0 の行を含む）／受領のファイルと sha256（書き込みの時と `verify`）／`check.ts` が純粋のまま（ファイルを読まない）／催促文の語の検査／束の `material_kind` の読み込みの検査／repo の中の案件が全て架空であること。
+- **要るテスト**: 素材の移り（許す・拒否・オーナーだけ）／`transitions[]` と古いファイルの読み込み（§5.1 の互換の方式で）／ブックからの状態の書き換え／計画と二重の防止（P1-0 の行を含む）／受領のファイルと sha256（書き込みの時と `verify`）／`check.ts` が純粋のまま（ファイルを読まない）／催促文の語の検査／催促の設定（オーナーだけ、Claude で拒否）と催促の記録（`reminders[]`）／P1-0 の行が P1-a1 の後に `advanceRow` で進められること／束の `material_kind` の読み込みの検査／repo の中の案件が全て架空であること。
 - **オーナーの承認**: L2・L3・L5 と互換の方式（§5.1）／催促の日数／実案件 A で使い始めること。
 
 ### P1-a2: 書類の下書き
@@ -364,7 +366,7 @@
 
 ### P1-b: タスク・仕様変更・納品
 
-- 中身: `notes/production.json`、標準のタスクと仕様のタスクの工程の割り当て、派生のタスク、仕様変更の受け付け・判断・承認と数える画面、仕様の確認書の次の版、納品の点検（基本・CMS・LINE）。
+- 中身: `notes/production.json` にタスクと点検の欄を足す（P1-a1 の最小の形の上に）、標準のタスクと仕様のタスクの工程の割り当て、派生のタスク、仕様変更の受け付け・判断・承認と数える画面、仕様の確認書の次の版、納品の点検（基本・CMS・LINE）。
 - **受け入れの条件**
   1. 架空の案件で、仕様のタスクが全部 D1〜D10 のどれかに入り、束のタスクに工程の無いものがあれば束の読み込みで止まる。
   2. 派生のタスクの状態が台帳の事実と常に一致し、手で打てない。
@@ -407,11 +409,16 @@
 1. **実案件 A の時期**: 実案件 A の見積・契約・素材の依頼は、いつ要るか。P1-a1・P1-a2 の実装より先なら、P1-0（手書きの雛形・確認表・`addRow` の依頼の行）で始める（§6）。これで P1 の段の順と急ぎ具合が決まる。
 2. **書類の形式**: Markdown と印刷用 HTML（PDF はブラウザの印刷）で足りるか。Word（.docx）や、署名のサービスが要るか。
 3. **条件表の入れ方**: 端末の対話式（推奨。金額をコマンドの行に出さない）か、専用の Excel のブックか。
-4. **台帳の変更**（§5.1 L1〜L6）と互換の方式（読む側を全部直してから入れるか、スキーマの版を v2 に上げるか。推奨は v2）を承認するか。特に、書類の `sent` をオーナーだけにすること（今は Claude が**新しい**見積・請求・領収書の行を `sent` で足せる。契約の `sent` の行はもう拒否され、既存の行を `sent` に進められるのはオーナーの `--accept-edits` だけ）。
-5. **`SENT_WITHOUT_FINAL` の除外**: 手で作った書類（`doc_ref` が `docs/D-…/` でない行）を、確定版の sha256 なしで `sent` と記録できるままにしてよいか（推奨: してよい。P1-0 と実案件 A の最初の書類のため）。
+4. **台帳の変更**（§5.1）。分けて答えられるように:
+   - 4a. P1-a1 の分（L2 `advanceRow`、L3 `transitions[]`、L5 `appendMaterialRequests`、ブックからの状態の書き換えの扱い）を承認するか。
+   - 4b. P1-a2 の分（L1 `spec_confirmation`、L4 の書類の検査、L6 `final_sha256`、`updateDocFields`）を承認するか。
+   - 4c. 互換の方式: 読む側を全部直してから入れるか、スキーマの版を `sr_case_ledger_v2` に上げるか（推奨は v2）。
+   - 4d. 書類の `sent` をオーナーだけにするか（今は Claude が**新しい**見積・請求・領収書の行を `sent` で足せる。契約の `sent` の行はもう拒否され、既存の行を `sent` に進められるのはオーナーの `--accept-edits` だけ）。
+   - 4e. `SENT_WITHOUT_FINAL` の除外: 手で作った書類（`doc_ref` が `docs/D-…/` でない行）を、確定版の sha256 なしで `sent` と記録できるままにしてよいか（推奨: してよい。P1-0 と実案件 A の最初の書類のため）。
+5. **請求の paid の条件**: 入金の合計が請求額と等しいときだけ paid にする（一部入金は sent のまま）、でよいか（§5.1 の移りの表）。
 6. **書類の版の決まり**: 送る前の直しは同じ D の行の v2・v3、送った後の直しは新しい D の行（前の行は void）、でよいか（§2.1）。
 7. **税の立場と、その置き場**: 課税事業者か免税事業者か、適格請求書発行事業者の登録をしているか。値は事業の設定 `settings/business.json` の 1 か所に置き、案件の `tax_treatment` はそこから写す、でよいか（§2.7）。
-8. **契約書の雛形の確かめ方**: オーナーが読むだけか、専門家に見せるか。契約の性質（請負か準委任か）、電子か紙か（印紙の確認に関わる）。
+8. **契約書の雛形の確かめ方と置き場**: オーナーが読むだけか、専門家に見せるか。契約の性質（請負か準委任か）、電子か紙か（印紙の確認に関わる）。P1-0 の手書きの雛形（金額の無い文面）を公開の repo に入れるか、非公開の `~/second-root-business/templates/docs/` だけに置くか（P1-a2 でデータの雛形にするときは repo に入る。読んだ記録 `REVIEW.md` も同じ）。
 9. **特定商取引法**: 今の営業の形と相手の属性で、確かめる必要があるか。公開サイトに表記の頁を足すか（足すとしても別の作業・別の承認。今は変えない）。
 10. **修正の回数の数え方**: 公開サイトの FAQ の文（一式で 1 回、当方の不具合は数えない、方向性の大きな変更は別の見積もりになりうる）をそのまま契約に使うか。誰が判断するか（オーナーだけでよいか）。
 11. **価格の出し方**: 見積の行を「基本の範囲」と「オプション」に分ける形でよいか（金額はオーナーが毎回入れる。unit-economics §8）。
