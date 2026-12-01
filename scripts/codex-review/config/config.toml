@@ -1,0 +1,19 @@
+# Codex reviewer prototype (Crosswalk task #ht9cb3): the only Codex config the reviewer's CODEX_HOME shows.
+# Root-owned, pinned in MANIFEST.sha256, bound read-only over $CODEX_HOME/config.toml inside the sandbox.
+# Codex sees no Crosswalk key: its only MCP server is relay.py on descriptor 63, which the guardian connected to
+# the gateway (a different user that holds the keys). Effective enforcement on Codex 0.159.0 is NOT verified yet
+# (T2, separate approval); requirements.toml repeats the limits that must not be overridable.
+model_provider = "openai"
+sandbox_mode = "read-only"
+approval_policy = "never"
+cli_auth_credentials_store = "file"
+
+[shell_environment_policy]
+inherit = "none"
+ignore_default_excludes = false
+
+[mcp_servers.crosswalk-gw]
+command = "/usr/bin/python3"
+args = ["-I", "/usr/local/lib/sr-codex-review/release/relay.py", "--fd", "63"]
+startup_timeout_sec = 30
+tool_timeout_sec = 60
