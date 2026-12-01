@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { resolveActor } from "@/lib/case-ledger/actor";
+import { resolveActor, type OwnerGate } from "@/lib/case-ledger/actor";
 import { summarizeCase } from "@/lib/case-ledger/aggregate";
 import { validateCase } from "@/lib/case-ledger/check";
 import { SHEET_NAMES } from "@/lib/case-ledger/columns";
@@ -31,6 +31,8 @@ import { caseToSheets, mergeWorkbook, WorkbookImportError } from "@/lib/case-led
 import { readXlsx, writeXlsx, type Cell, type SheetOut } from "@/lib/case-ledger/xlsx";
 
 const NOW = "2026-12-10T00:00:00Z";
+/** Tests are trusted code: an explicit gate that accepts every owner write (the CLI's gate needs a terminal). */
+const trusted: OwnerGate = () => {};
 const fixture = () => JSON.parse(readFileSync(join(__dirname, "fixtures", "CASEF-202612-001.json"), "utf8"));
 const parsed = () => CaseRecord.parse(fixture());
 
@@ -62,7 +64,7 @@ const problemCodes = (fn: () => unknown): string[] => {
   }
   return [];
 };
-const fictional = (root: string, title: string, pseudonym: string) => createCase(root, { title, pseudonym, trade: "bakery", opened_on: "2026-12-02", fictional: true, actor: "owner", now: NOW });
+const fictional = (root: string, title: string, pseudonym: string) => createCase(root, { title, pseudonym, trade: "bakery", opened_on: "2026-12-02", fictional: true, actor: "owner", ownerGate: trusted, now: NOW });
 
 describe("actor", () => {
   it("is required, never defaulted, and --by must agree with SR_LEDGER_ACTOR", () => {
@@ -80,7 +82,7 @@ describe("actor", () => {
     expect(() => addRow(root, "CASEF-202612-001", "improvement_notes", { ...note, recorded_by: "owner" }, { actor: "claude" })).toThrow(/RECORDER_FIELD_IS_SET_BY_ACTOR/);
     const r = addRow(root, "CASEF-202612-001", "improvement_notes", note, { actor: "claude" });
     expect(r.record.improvement_notes[0].recorded_by).toBe("claude");
-    expect(addRow(root, "CASEF-202612-001", "improvement_notes", note, { actor: "owner" }).record.improvement_notes[1].recorded_by).toBe("owner");
+    expect(addRow(root, "CASEF-202612-001", "improvement_notes", note, { actor: "owner", ownerGate: trusted }).record.improvement_notes[1].recorded_by).toBe("owner");
   });
   it("actor=claude: no confirmed item, no approval, no amount, no payment, no verification", () => {
     const root = tmpRoot();
@@ -196,7 +198,7 @@ describe("store (temporary private root)", () => {
   it("create → add → stage → aggregate, private modes, sequential ids", () => {
     const root = tmpRoot();
     const a = fictional(root, "架空の店 E", "F-e");
-    const b = createCase(root, { title: "架空の店 F", pseudonym: "F-f", trade: "cafe", opened_on: "2026-12-20", fictional: true, actor: "owner", now: NOW });
+    const b = createCase(root, { title: "架空の店 F", pseudonym: "F-f", trade: "cafe", opened_on: "2026-12-20", fictional: true, actor: "owner", ownerGate: trusted, now: NOW });
     expect([a.record.case_id, b.record.case_id]).toEqual(["CASEF-202612-001", "CASEF-202612-002"]);
     expect(statSync(root).mode & 0o777).toBe(0o700);
     expect(statSync(casePath(root, "CASEF-202612-001")).mode & 0o777).toBe(0o600);
@@ -204,24 +206,24 @@ describe("store (temporary private root)", () => {
     expect(t.rowId).toBe("T-0001");
     expect(t.record.revision).toBe(2);
     expect(() => setStage(root, "CASEF-202612-001", "contracted", "2026-12-03", "claude", null)).toThrow("STAGE_BY_CLAUDE_ACTOR");
-    setStage(root, "CASEF-202612-001", "meeting", "2026-12-03", "owner", null, { now: NOW });
+    setStage(root, "CASEF-202612-001", "meeting", "2026-12-03", "owner", null, { now: NOW, ownerGate: trusted });
     expect(loadCase(root, "CASEF-202612-001").stage_history.at(-1)).toMatchObject({ stage: "meeting", by: "owner" });
     expect(summarizeCase(loadCase(root, "CASEF-202612-001")).ai.runs).toBe(2);
   });
   it("the month's sales pool is created once and takes sales time", () => {
     const root = tmpRoot();
-    const p = ensurePool(root, "2026-12", { fictional: true, actor: "owner", now: NOW });
+    const p = ensurePool(root, "2026-12", { fictional: true, actor: "owner", ownerGate: trusted, now: NOW });
     expect(p.case_id).toBe("CASEF-POOL-202612");
-    expect(ensurePool(root, "2026-12", { fictional: true, actor: "owner", now: NOW }).revision).toBe(1);
-    addRow(root, p.case_id, "time_entries", { date: "2026-12-02", minutes: "20", kind: "owner_bound", purpose: "sales", stage: "S1", actor: "owner", basis: "estimated" }, { actor: "owner", now: NOW });
-    expect(() => addRow(root, p.case_id, "time_entries", { date: "2026-12-02", minutes: "20", kind: "owner_bound", purpose: "case_production", stage: "D1", actor: "owner", basis: "estimated" }, { actor: "owner" })).toThrow(/POOL_PURPOSE_NOT_SALES/);
+    expect(ensurePool(root, "2026-12", { fictional: true, actor: "owner", ownerGate: trusted, now: NOW }).revision).toBe(1);
+    addRow(root, p.case_id, "time_entries", { date: "2026-12-02", minutes: "20", kind: "owner_bound", purpose: "sales", stage: "S1", actor: "owner", basis: "estimated" }, { actor: "owner", ownerGate: trusted, now: NOW });
+    expect(() => addRow(root, p.case_id, "time_entries", { date: "2026-12-02", minutes: "20", kind: "owner_bound", purpose: "case_production", stage: "D1", actor: "owner", basis: "estimated" }, { actor: "owner", ownerGate: trusted })).toThrow(/POOL_PURPOSE_NOT_SALES/);
     expect(fictional(root, "架空の店 G", "F-g").record.case_id).toBe("CASEF-202612-001");
   });
   it("an invalid row writes nothing; a write based on an old revision is refused", () => {
     const root = tmpRoot();
     const c = fictional(root, "架空の店 H", "F-h");
-    expect(() => addRow(root, "CASEF-202612-001", "time_entries", { date: "2026-12-02", minutes: "30", kind: "ai_processing", purpose: "sales", stage: "S1", actor: "claude", basis: "estimated", ai_pool: "claude_subscription" }, { actor: "owner" })).toThrow(/AI_RUNS_MISSING/);
-    expect(() => addRow(root, "CASEF-202612-001", "time_entries", { bogus: "1" }, { actor: "owner" })).toThrow(/FIELD_UNKNOWN/);
+    expect(() => addRow(root, "CASEF-202612-001", "time_entries", { date: "2026-12-02", minutes: "30", kind: "ai_processing", purpose: "sales", stage: "S1", actor: "claude", basis: "estimated", ai_pool: "claude_subscription" }, { actor: "owner", ownerGate: trusted })).toThrow(/AI_RUNS_MISSING/);
+    expect(() => addRow(root, "CASEF-202612-001", "time_entries", { bogus: "1" }, { actor: "owner", ownerGate: trusted })).toThrow(/FIELD_UNKNOWN/);
     expect(loadCase(root, "CASEF-202612-001").revision).toBe(1);
     saveCase(root, c.record, { expectRevision: 1, now: NOW });
     expect(() => saveCase(root, c.record, { expectRevision: 1, now: NOW })).toThrow("REVISION_CONFLICT");
@@ -231,9 +233,9 @@ describe("store (temporary private root)", () => {
     fictional(root, "架空の店 I", "F-i");
     const lock = `${casePath(root, "CASEF-202612-001")}.lock`;
     writeFileSync(lock, "pid=999999 at=2026-12-10T00:00:00Z\n");
-    expect(() => setStage(root, "CASEF-202612-001", "meeting", "2026-12-03", "owner", null)).toThrow(/CASE_LOCKED.*\.lock.*pid=999999/);
+    expect(() => setStage(root, "CASEF-202612-001", "meeting", "2026-12-03", "owner", null, { ownerGate: trusted })).toThrow(/CASE_LOCKED.*\.lock.*pid=999999/);
     unlinkSync(lock);
-    expect(setStage(root, "CASEF-202612-001", "meeting", "2026-12-03", "owner", null).record.stage).toBe("meeting");
+    expect(setStage(root, "CASEF-202612-001", "meeting", "2026-12-03", "owner", null, { ownerGate: trusted }).record.stage).toBe("meeting");
   });
   it("to-xlsx → CLI add → owner adds a row in the (now stale) workbook → import keeps both", () => {
     const root = tmpRoot();
@@ -246,10 +248,10 @@ describe("store (temporary private root)", () => {
     typeRow(sheets, "素材", { kind: "photo", description: "外観", status: "requested", requested_on: "2026-12-03", rights_holder: "customer", usage_consent: "none", people_in_material: "unknown", person_consent: "none" });
     const edited = join(root, "edited.xlsx");
     save(sheets, edited);
-    const dry = importCaseWorkbook(root, id, edited, { actor: "owner", dryRun: true });
+    const dry = importCaseWorkbook(root, id, edited, { actor: "owner", ownerGate: trusted, dryRun: true });
     expect(dry.added).toEqual({ time_entries: ["T-0002"], materials: ["M-0001"] });
     expect(loadCase(root, id).materials).toHaveLength(0);
-    const res = importCaseWorkbook(root, id, edited, { actor: "owner", now: NOW });
+    const res = importCaseWorkbook(root, id, edited, { actor: "owner", ownerGate: trusted, now: NOW });
     expect(res.stale).toBe(true);
     expect(res.workbookError).toBeNull();
     const after = loadCase(root, id);
@@ -261,7 +263,7 @@ describe("store (temporary private root)", () => {
     const regenerated = readXlsx(readFileSync(workbookPath(root, id)));
     expect(regenerated.find((s) => s.name === "_meta")!.rows.find((r) => r[0] === "revision")![1]).toBe(after.revision);
     // the same workbook a second time takes nothing twice
-    const again = importCaseWorkbook(root, id, edited, { actor: "owner" });
+    const again = importCaseWorkbook(root, id, edited, { actor: "owner", ownerGate: trusted });
     expect(again).toMatchObject({ unchanged: true, skipped: 2 });
     expect(loadCase(root, id).revision).toBe(after.revision);
   });
@@ -274,10 +276,10 @@ describe("store (temporary private root)", () => {
     typeRow(sheets, "改善メモ", note("一つ目"));
     const file = join(root, "open-in-excel.xlsx");
     save(sheets, file);
-    expect(importCaseWorkbook(root, id, file, { actor: "owner", now: NOW }).added).toEqual({ improvement_notes: ["N-0001"] });
+    expect(importCaseWorkbook(root, id, file, { actor: "owner", ownerGate: trusted, now: NOW }).added).toEqual({ improvement_notes: ["N-0001"] });
     typeRow(sheets, "改善メモ", note("二つ目"));
     save(sheets, file);
-    const second = importCaseWorkbook(root, id, file, { actor: "owner", now: NOW });
+    const second = importCaseWorkbook(root, id, file, { actor: "owner", ownerGate: trusted, now: NOW });
     expect(second).toMatchObject({ added: { improvement_notes: ["N-0002"] }, skipped: 1 });
     expect(loadCase(root, id).improvement_notes.map((n) => n.observation)).toEqual(["一つ目", "二つ目"]);
     expect(loadCase(root, id).imports.map((i) => i.added)).toEqual([["N-0001"], ["N-0002"]]);
@@ -286,7 +288,7 @@ describe("store (temporary private root)", () => {
     save(sheets, file);
     let message = "";
     try {
-      importCaseWorkbook(root, id, file, { actor: "owner" });
+      importCaseWorkbook(root, id, file, { actor: "owner", ownerGate: trusted });
     } catch (e) {
       message = (e as Error).message;
     }
@@ -300,13 +302,13 @@ describe("store (temporary private root)", () => {
     typeRow(sheets, "経費", { date: "2026-12-04", amount_jpy: 50, category: "other", paid_by: "second_root", reimbursable: "FALSE", basis: "estimated" });
     const file = join(root, "open.xlsx");
     save(sheets, file);
-    expect(importCaseWorkbook(root, id, file, { actor: "owner", now: NOW }).added).toEqual({ expenses: ["E-0001"] });
+    expect(importCaseWorkbook(root, id, file, { actor: "owner", ownerGate: trusted, now: NOW }).added).toEqual({ expenses: ["E-0001"] });
     const e = table(sheets, "経費");
     e.rows[1][e.rows[0].findIndex((h) => String(h).endsWith("[amount_jpy]"))] = 51;
     save(sheets, file);
     let message = "";
     try {
-      importCaseWorkbook(root, id, file, { actor: "owner" });
+      importCaseWorkbook(root, id, file, { actor: "owner", ownerGate: trusted });
     } catch (err) {
       message = (err as Error).message;
     }
@@ -327,11 +329,11 @@ describe("store (temporary private root)", () => {
       typeRow(sheets, "経費", expense(50));
       const file = join(root, "open.xlsx");
       save(sheets, file);
-      importCaseWorkbook(root, id, file, { actor: "owner", now: NOW });
+      importCaseWorkbook(root, id, file, { actor: "owner", ownerGate: trusted, now: NOW });
       const refusal = () => {
         save(sheets, file);
         try {
-          importCaseWorkbook(root, id, file, { actor: "owner" });
+          importCaseWorkbook(root, id, file, { actor: "owner", ownerGate: trusted });
         } catch (e) {
           return (e as Error).message;
         }
@@ -381,22 +383,22 @@ describe("store (temporary private root)", () => {
     typeRow(sheets, "改善メモ", note("い"));
     const file = join(root, "open.xlsx");
     save(sheets, file);
-    importCaseWorkbook(root, id, file, { actor: "owner", now: NOW });
+    importCaseWorkbook(root, id, file, { actor: "owner", ownerGate: trusted, now: NOW });
     // insert a new row ABOVE the two imported ones
     const n = table(sheets, "改善メモ");
     typeRow(sheets, "改善メモ", note("う"));
     n.rows.splice(1, 0, n.rows.pop()!);
     save(sheets, file);
-    expect(importCaseWorkbook(root, id, file, { actor: "owner", now: NOW })).toMatchObject({ added: { improvement_notes: ["N-0003"] }, skipped: 2 });
+    expect(importCaseWorkbook(root, id, file, { actor: "owner", ownerGate: trusted, now: NOW })).toMatchObject({ added: { improvement_notes: ["N-0003"] }, skipped: 2 });
     // sort the rows (reverse): nothing new, nothing refused
     n.rows.splice(1, n.rows.length - 1, ...n.rows.slice(1).reverse());
     save(sheets, file);
-    expect(importCaseWorkbook(root, id, file, { actor: "owner", now: NOW })).toMatchObject({ unchanged: true, skipped: 3 });
+    expect(importCaseWorkbook(root, id, file, { actor: "owner", ownerGate: trusted, now: NOW })).toMatchObject({ unchanged: true, skipped: 3 });
     expect(loadCase(root, id).improvement_notes.map((x) => x.observation)).toEqual(["あ", "い", "う"]);
   });
   it("private terms: a real case needs one at creation; only the owner edits them; the probe is caught once set", () => {
     const root = tmpRoot();
-    const real = { title: "架空の実案件扱い", pseudonym: "P2612-a", trade: "bakery", opened_on: "2026-12-02", actor: "owner" as const, now: NOW };
+    const real = { title: "架空の実案件扱い", pseudonym: "P2612-a", trade: "bakery", opened_on: "2026-12-02", actor: "owner" as const, ownerGate: trusted, now: NOW };
     expect(() => createCase(root, real)).toThrow(/PRIVATE_TERMS_EMPTY/);
     const c = fictional(root, "架空の店 Q", "F-q");
     // fictional: shown by validate only, not after every write
@@ -404,14 +406,14 @@ describe("store (temporary private root)", () => {
     expect(validateCase(loadCase(root, c.record.case_id)).warnings.map((w) => w.code)).toContain("PRIVATE_TERMS_EMPTY");
     const id = c.record.case_id;
     const learning = { recorded_on: "2026-12-04", area: "materials", observation: "待ち", public_summary: "こむぎ堂では待ちが出た", publishable: "true" };
-    expect(addRow(root, id, "improvement_notes", learning, { actor: "owner", now: NOW }).rowId).toBe("N-0001");
+    expect(addRow(root, id, "improvement_notes", learning, { actor: "owner", ownerGate: trusted, now: NOW }).rowId).toBe("N-0001");
     expect(() => setPrivateTerms(root, id, { add: ["こむぎ堂"] }, "claude")).toThrow("TERMS_BY_CLAUDE_ACTOR");
     // the term cannot be added while a publishable learning already contains it: the owner fixes the learning first
-    expect(() => setPrivateTerms(root, id, { add: ["こむぎ堂"] }, "owner")).toThrow(/LEARNING_NOT_ANONYMOUS/);
+    expect(() => setPrivateTerms(root, id, { add: ["こむぎ堂"] }, "owner", { ownerGate: trusted })).toThrow(/LEARNING_NOT_ANONYMOUS/);
     const other = fictional(root, "架空の店 R", "F-r");
-    expect(setPrivateTerms(root, other.record.case_id, { add: ["こむぎ堂"] }, "owner", { now: NOW }).record.private_terms).toEqual(["こむぎ堂"]);
-    expect(() => addRow(root, other.record.case_id, "improvement_notes", learning, { actor: "owner" })).toThrow(/LEARNING_NOT_ANONYMOUS/);
-    expect(() => setPrivateTerms(root, other.record.case_id, { remove: ["無い語"] }, "owner")).toThrow("TERM_NOT_FOUND");
+    expect(setPrivateTerms(root, other.record.case_id, { add: ["こむぎ堂"] }, "owner", { now: NOW, ownerGate: trusted }).record.private_terms).toEqual(["こむぎ堂"]);
+    expect(() => addRow(root, other.record.case_id, "improvement_notes", learning, { actor: "owner", ownerGate: trusted })).toThrow(/LEARNING_NOT_ANONYMOUS/);
+    expect(() => setPrivateTerms(root, other.record.case_id, { remove: ["無い語"] }, "owner", { ownerGate: trusted })).toThrow("TERM_NOT_FOUND");
     expect(createCase(root, { ...real, private_terms: ["こむぎ堂"] }).record.case_id).toBe("CASE-202612-001");
   });
   it("a new row equal to one added since the workbook was made is flagged POSSIBLE_DUPLICATE_ROW", () => {
@@ -420,11 +422,11 @@ describe("store (temporary private root)", () => {
     const id = "CASEF-202612-001";
     const sheets = readXlsx(readFileSync(writeCaseWorkbook(root, id)));
     const t = { date: "2026-12-03", minutes: "15", kind: "owner_bound", purpose: "sales", stage: "S2", actor: "owner", basis: "estimated" };
-    addRow(root, id, "time_entries", t, { actor: "owner", now: NOW });
+    addRow(root, id, "time_entries", t, { actor: "owner", ownerGate: trusted, now: NOW });
     typeRow(sheets, "作業時間", { ...t, minutes: 15 });
     const file = join(root, "dup.xlsx");
     save(sheets, file);
-    const r = importCaseWorkbook(root, id, file, { actor: "owner", now: NOW });
+    const r = importCaseWorkbook(root, id, file, { actor: "owner", ownerGate: trusted, now: NOW });
     expect(r.warnings.map((w) => [w.code, w.message])).toContainEqual(["POSSIBLE_DUPLICATE_ROW", "T-0001"]);
   });
   it("an owner's accepted edit keeps the original recorder in the import record", () => {
@@ -437,7 +439,7 @@ describe("store (temporary private root)", () => {
     n.rows[1][n.rows[0].findIndex((h) => String(h).endsWith("[observation]"))] = "直した文";
     const file = join(root, "edit.xlsx");
     save(sheets, file);
-    importCaseWorkbook(root, id, file, { actor: "owner", acceptEdits: true, now: NOW });
+    importCaseWorkbook(root, id, file, { actor: "owner", ownerGate: trusted, acceptEdits: true, now: NOW });
     const rec = loadCase(root, id);
     expect(rec.improvement_notes[0]).toMatchObject({ observation: "直した文", recorded_by: "owner" });
     expect(rec.imports[0].edited).toEqual([{ id: "N-0001", recorder_was: "claude" }]);
@@ -447,7 +449,7 @@ describe("store (temporary private root)", () => {
     fictional(root, "架空の店 K", "F-k");
     const id = "CASEF-202612-001";
     const path = writeCaseWorkbook(root, id);
-    const res = importCaseWorkbook(root, id, path, { actor: "owner" });
+    const res = importCaseWorkbook(root, id, path, { actor: "owner", ownerGate: trusted });
     expect(res.unchanged).toBe(true);
     expect(loadCase(root, id).revision).toBe(1);
     const sheets = readXlsx(readFileSync(path));
@@ -456,7 +458,7 @@ describe("store (temporary private root)", () => {
     save(sheets, edited);
     unlinkSync(path);
     mkdirSync(path); // case.xlsx is now a directory: regeneration fails after the save
-    const r2 = importCaseWorkbook(root, id, edited, { actor: "owner", now: NOW });
+    const r2 = importCaseWorkbook(root, id, edited, { actor: "owner", ownerGate: trusted, now: NOW });
     expect(r2.workbookError).not.toBeNull();
     expect(loadCase(root, id).improvement_notes).toHaveLength(1);
   });
@@ -478,12 +480,12 @@ describe("store (temporary private root)", () => {
     typeRow(sheets, "改善メモ", { recorded_on: "2026-12-04", area: "sales", observation: "初回の連絡で返信が早かった", publishable: "FALSE" });
     const filled = join(root, "filled.xlsx");
     save(sheets, filled);
-    const r = importNewCase(root, filled, { actor: "owner", now: NOW });
+    const r = importNewCase(root, filled, { actor: "owner", ownerGate: trusted, now: NOW });
     expect(r.record.case_id).toBe("CASEF-202612-001");
     expect(r.record.private_terms).toEqual(["架空の店 L", "山田"]);
     expect(r.record.links.source_sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(r.record.improvement_notes[0]).toMatchObject({ id: "N-0001", recorded_by: "owner" });
-    expect(() => importNewCase(root, filled, { actor: "owner", now: NOW })).toThrow(/IMPORT_NEW_REPEATED/);
+    expect(() => importNewCase(root, filled, { actor: "owner", ownerGate: trusted, now: NOW })).toThrow(/IMPORT_NEW_REPEATED/);
   });
   it("CSV export: BOM, quoting, formula injection guarded", () => {
     expect(csvCell('a,"b"')).toBe('"a,""b"""');

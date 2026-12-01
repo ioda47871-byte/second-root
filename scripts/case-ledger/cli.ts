@@ -6,6 +6,12 @@
  * Every command that writes the record (new, terms, pool, add, stage, from-xlsx, import-new) needs the actor: --by owner|claude
  * or SR_LEDGER_ACTOR in the environment (no default; both given and different → refused). The recorder columns are set
  * from it and cannot be typed. A guard against honest mistakes, not against a false --by (spec §4.4).
+ * In a Claude Code session (CLAUDECODE or CLAUDE_CODE_ENTRYPOINT set) the actor is claude without --by, and
+ * --by owner / SR_LEDGER_ACTOR=owner are refused (OWNER_CLAIM_FROM_CLAUDE_SESSION). Every write by the owner needs a
+ * real terminal (stdin and stdout TTY; else OWNER_CONFIRMATION_NEEDS_TTY); ordinary rows ask nothing more. Owner-only
+ * actions (amounts, payments, contracts, customer approvals, --accept-edits, terms, stage
+ * contracted/paid/closed/lost/cancelled) ask the owner to retype the case id and each amount. Raises the bar; not
+ * authentication (spec §4.5).
  *
  *   init                                    create the store (0700) and its folders
  *   template                                write the blank workbook to <root>/templates/
@@ -33,7 +39,7 @@
 import { summarizeAll, summarizeCase } from "../../lib/case-ledger/aggregate";
 import { validateCase } from "../../lib/case-ledger/check";
 import { publicLearnings } from "../../lib/case-ledger/learnings";
-import { resolveActor, type Actor } from "../../lib/case-ledger/actor";
+import { isClaudeSession, makeOwnerGate, resolveActor, type Actor } from "../../lib/case-ledger/actor";
 import { STAGES, TABLE_NAMES, type Stage, type TableName } from "../../lib/case-ledger/schema";
 import {
   addRow,
@@ -55,7 +61,7 @@ import {
   writeTemplate,
 } from "../../lib/case-ledger/store";
 import { WorkbookImportError } from "../../lib/case-ledger/workbook";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { withResearchSales } from "../../lib/sales-research/ledger-bridge";
 import { loadResearch, RECORD_FILE } from "../../lib/sales-research/store";
@@ -85,6 +91,37 @@ function parse(argv: string[]) {
   return { flags, pos, kv };
 }
 class UsageError extends Error {}
+class RefusedError extends Error {}
+
+/** One line from the terminal on stdin (synchronous; retries while a non-blocking TTY has nothing yet). */
+function readLineSync(): string | null {
+  const buf = Buffer.alloc(1);
+  const bytes: number[] = [];
+  for (;;) {
+    let n = 0;
+    try {
+      n = readSync(0, buf, 0, 1, null);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EAGAIN") {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+        continue;
+      }
+      throw e;
+    }
+    if (n === 0) return bytes.length ? Buffer.from(bytes).toString("utf8") : null;
+    if (buf[0] === 0x0a) return Buffer.from(bytes).toString("utf8").replace(/\r$/, "");
+    bytes.push(buf[0]);
+  }
+}
+const ownerGate = makeOwnerGate({
+  stdinIsTTY: process.stdin.isTTY === true,
+  stdoutIsTTY: process.stdout.isTTY === true,
+  ask: (prompt) => {
+    process.stdout.write(prompt);
+    return readLineSync();
+  },
+  say: (line) => process.stdout.write(`${line}\n`),
+});
 
 const out = (s: string) => process.stdout.write(`${s}\n`);
 const str = (v: string | true | undefined) => (typeof v === "string" ? v : undefined);
@@ -106,9 +143,11 @@ function main(argv: string[]): number {
   if (modeWarning) process.stderr.write(`warn ${modeWarning}\n`);
   const actor = (): Actor => {
     try {
-      return resolveActor(str(flags.by), process.env.SR_LEDGER_ACTOR);
+      return resolveActor(str(flags.by), process.env.SR_LEDGER_ACTOR, { claudeSession: isClaudeSession(process.env) });
     } catch (e) {
-      throw new UsageError(`${(e as Error).message}: give --by owner|claude (or SR_LEDGER_ACTOR)`);
+      const code = (e as Error).message;
+      if (code === "OWNER_CLAIM_FROM_CLAUDE_SESSION") throw new RefusedError(`${code}: this is a Claude Code session; owner actions are run by the owner in their own terminal`);
+      throw new UsageError(`${code}: give --by owner|claude (or SR_LEDGER_ACTOR)`);
     }
   };
   const savedButNoWorkbook = (err: string | null) => {
@@ -137,6 +176,7 @@ function main(argv: string[]): number {
         private_csv_ref: str(flags["csv-ref"]) ?? null,
         private_terms: (str(flags["private-terms"]) ?? "").split(/[;；]/).map((t) => t.trim()).filter(Boolean),
         actor: actor(),
+        ownerGate,
       });
       out(`ok new ${r.record.case_id} ${casePath(root, r.record.case_id)}`);
       return 0;
@@ -146,19 +186,19 @@ function main(argv: string[]): number {
       const add = split(str(flags.add));
       const remove = split(str(flags.remove));
       if (!add.length && !remove.length) throw new UsageError("terms needs --add or --remove");
-      const r = setPrivateTerms(root, need(flags, "case"), { add, remove }, actor());
+      const r = setPrivateTerms(root, need(flags, "case"), { add, remove }, actor(), { ownerGate });
       out(`ok terms ${r.record.case_id} count=${r.record.private_terms.length}`);
       return 0;
     }
     case "pool": {
-      const r = ensurePool(root, need(flags, "month"), { fictional: flags.fictional === true, actor: actor() });
+      const r = ensurePool(root, need(flags, "month"), { fictional: flags.fictional === true, actor: actor(), ownerGate });
       out(`ok pool ${r.case_id}`);
       return 0;
     }
     case "add": {
       const t = (ALIASES[pos[0]] ?? pos[0]) as TableName;
       if (!TABLE_NAMES.includes(t)) throw new UsageError(`unknown table ${pos[0]}`);
-      const r = addRow(root, need(flags, "case"), t, kv, { actor: actor() });
+      const r = addRow(root, need(flags, "case"), t, kv, { actor: actor(), ownerGate });
       out(`ok add ${r.record.case_id} ${r.rowId} revision=${r.record.revision}`);
       for (const w of r.warnings) out(`warn ${w.code} ${w.path}`);
       return 0;
@@ -166,7 +206,7 @@ function main(argv: string[]): number {
     case "stage": {
       const to = need(flags, "to") as Stage;
       if (!STAGES.includes(to)) throw new UsageError(`unknown stage ${to}`);
-      const r = setStage(root, need(flags, "case"), to, need(flags, "on"), actor(), str(flags.note) ?? null);
+      const r = setStage(root, need(flags, "case"), to, need(flags, "on"), actor(), str(flags.note) ?? null, { ownerGate });
       out(`ok stage ${r.record.case_id} ${to}`);
       return 0;
     }
@@ -208,7 +248,7 @@ function main(argv: string[]): number {
       out(`ok to-xlsx ${writeCaseWorkbook(root, need(flags, "case"), str(flags.out))}`);
       return 0;
     case "from-xlsx": {
-      const r = importCaseWorkbook(root, need(flags, "case"), need(flags, "in"), { actor: actor(), acceptEdits: flags["accept-edits"] === true, dryRun: flags["dry-run"] === true });
+      const r = importCaseWorkbook(root, need(flags, "case"), need(flags, "in"), { actor: actor(), acceptEdits: flags["accept-edits"] === true, dryRun: flags["dry-run"] === true, ownerGate });
       for (const w of r.warnings) if (r.unchanged) out(`warn ${w.code} ${w.path}`);
       if (r.unchanged) {
         out(`ok from-xlsx ${r.record.case_id} no changes (nothing written)${r.skipped ? `; ${r.skipped} row(s) already imported from this workbook` : ""}`);
@@ -221,7 +261,7 @@ function main(argv: string[]): number {
       return savedButNoWorkbook(r.workbookError);
     }
     case "import-new": {
-      const r = importNewCase(root, need(flags, "in"), { actor: actor() });
+      const r = importNewCase(root, need(flags, "in"), { actor: actor(), ownerGate });
       out(`ok import-new ${r.record.case_id} ${Object.entries(r.added).map(([t, ids]) => `${t}+${ids!.length}`).join(" ")}`);
       return savedButNoWorkbook(r.workbookError);
     }
@@ -244,7 +284,7 @@ try {
   if (e instanceof UsageError) {
     process.stderr.write(`usage: ${e.message} (run with --help)\n`);
     process.exitCode = 2;
-  } else if (e instanceof LedgerError || e instanceof WorkbookImportError) {
+  } else if (e instanceof LedgerError || e instanceof WorkbookImportError || e instanceof RefusedError) {
     process.stderr.write(`refused: ${e.message}\n`);
     process.exitCode = 1;
   } else {
