@@ -12,8 +12,8 @@
 1. **正本は JSON 1 ファイル**（`~/second-root-business/sales-research/sales-research.json`、0700 / 0600）。Excel は JSON から作る「見る用＋新しい行を足す用」、CSV は一方向の書き出し。案件台帳と同じ型。
 2. 記録するのは、オーナーが挙げた 12 項目（§2）と、比較の群（`assignComparisonArm`）・評価器の判定と点と保留の理由のスナップショット・**連絡の前に手で行った DNC／除外リスト／重複の照合の日付**。
 3. **事実と仮説を分ける**: 根拠（`evidence`）は「公開頁で確かめた事実（URL・確認日つき、採点する）」と「紹介者の話・オーナーの直接確認（採点しない文脈）」だけ。仮説は別の表。収入・利益・支払い能力・IT の得意不得意・意欲・忙しさの推測は、評価器の拒否の検査（`isForbiddenInference`、今回 export し、支払い能力と IT リテラシーの語を足した）で書き込みの前に拒否する。
-4. **接触の結果はオーナーだけ**が入れる（`recorded_by` がスキーマで `"owner"` 固定＋実行者が claude なら `CONTACT_BY_CLAUDE_ACTOR`）。DNC の照合・案件との紐づけ・判断（群の変更・除外）も同じ。
-5. **営業の時間は二重に打たない**: 案件になる前の営業の時間と費用の正本は**この記録**。案件台帳の側は、集計のときにメモリの上で導出する（候補が案件に紐づいていればその案件、なければその月の営業プール `CASE-POOL-YYYYMM`）。case.json には何も写さない。紐づけた後の時間は案件台帳が正本で、この記録は受け付けない（`EFFORT_AFTER_CASE_LINK`）。
+4. **接触の結果はオーナーだけ**が入れる（`recorded_by` がスキーマで `"owner"` 固定＋実行者が claude なら `CONTACT_BY_CLAUDE_ACTOR`）。DNC の照合・案件との紐づけ・判断（群の変更・除外）・商談での仮説の解決も同じ。案件台帳の PR #429 と同じ層を重ねる: Claude Code のセッションでは実行者は claude に固定され、owner を名乗ると拒否（`OWNER_CLAIM_FROM_CLAUDE_SESSION`）。**オーナーの書き込みは毎回オーナーのゲートを通る**（store の `ownerGate`、ActorOpts と同じ型。CLI は端末での確認 `makeOwnerGate`: 端末が無ければ `OWNER_CONFIRMATION_NEEDS_TTY`、オーナーだけの行は一覧にして `sales-research` を打ち直させる）。ゲートは検査の後・書き込みの前に呼ばれ、ゲートの無いオーナーの書き込みは `OWNER_GATE_REQUIRED`。単体テストだけが信頼したゲートを注入する。
+5. **営業の時間は二重に打たない**: 案件になる前の営業の時間と費用の正本は**この記録**。案件台帳の側は、集計のときにメモリの上で導出する（候補が案件に紐づいていればその案件、なければその月の営業プール `CASE-POOL-YYYYMM`）。case.json には何も写さない。**境目は min(紐づけた日, 案件の開始日)** で、その日を含めて以後の時間は案件台帳が正本、この記録は受け付けない（`EFFORT_AFTER_CASE_LINK`）。案件の開始日より後の日付での紐づけは拒否（`LINK_AFTER_CASE_OPENED`）。
 
 ## 1. 正本と置き場
 
@@ -25,7 +25,7 @@
   exports/research-*.csv                   0600  生成（UTF-8 BOM・CRLF・数式に見える文字は ' を付ける）
 ```
 
-置き場が案件台帳の置き場（`~/second-root-business/`）の中にあるのは、案件台帳の集計が `<台帳の置き場>/sales-research/` を自動で読むため（§5）。
+置き場が案件台帳の置き場（`~/second-root-business/`）の中にあるのは、案件台帳の集計が `<台帳の置き場>/sales-research/` を自動で読むため（§5）。既定の置き場は両方の CLI で同じ規則（`defaultResearchRoot`）: `SR_SALES_RESEARCH_ROOT`、なければ `<台帳の置き場（--root、なければ SR_BUSINESS_ROOT、なければ ~/second-root-business）>/sales-research`。
 
 ## 2. 記録する項目（オーナーの一覧との対応）
 
@@ -46,16 +46,16 @@
 | 比較の群 | `candidates.comparison_arm`（store が `assignComparisonArm(候補ID, 研究の salt)` で付ける。手で書くと `ARM_IS_ASSIGNED`）。変更はオーナーの `decisions.kind=arm_override` と理由 |
 | 評価器の判定のスナップショット | `evaluations`（判定・点・基準ごとの点・保留の理由・除外の理由・確かめる事実・今の本番の入口が受けるか・入力の SHA-256。CLI `evaluate` だけが書く） |
 | 連絡の前の手の照合 | `dnc_checks`（照合日・営業不要／除外リスト／既存の候補の 3 つを見たか・照合した鍵・結果 clear / hit。オーナーだけ） |
-| 案件への紐づけ | `case_links`（候補 → `CASE-YYYYMM-NNN`、1 対 1、オーナーだけ） |
+| 案件への紐づけ | `case_links`（候補 → `CASE-YYYYMM-NNN`、1 対 1、案件の開始日 `case_opened_on` つき、オーナーだけ） |
 
 ## 3. 守ること（`check.ts`・`actor.ts`）
 
 | 規則 | コード |
 |---|---|
-| 推測の拒否（自由記述: 見つけ方・提案の理由・根拠のメモと値・時間と費用のメモ・照合のメモ・判断の理由、仮説の本文） | `TEXT_FORBIDDEN_INFERENCE`・`HYPOTHESIS_FORBIDDEN_INFERENCE`。仮説は連絡先・URL も拒否（`HYPOTHESIS_REFUSED`、既存の `checkInsight`） |
+| 推測の拒否: 推測そのものの欄（仮説の本文・提案の理由・判断の理由）は**拒否**。観察の欄（見つけ方・細かい業種・根拠のメモと値・時間と費用と照合のメモ）は同じ語があっても正直な観察のことがある（求人の文面・メニュー）ので**注意**に留め、人が読む | `HYPOTHESIS_FORBIDDEN_INFERENCE`・`TEXT_FORBIDDEN_INFERENCE`（拒否）、`TEXT_POSSIBLE_INFERENCE`（注意）。仮説は連絡先・URL も拒否（`HYPOTHESIS_REFUSED`、既存の `checkInsight`）。語の照合は普通の語を避けるように絞った（稼働・面倒見・affordable・苦手な方・お忙しい方・予算あり・カードで払える・パソコン教室 は通る） |
 | 断られた理由は店側の言葉だけ | `REASON_KIND_MISMATCH`（理由があれば `reason_kind=shop_words`）。オーナーが聞いた言葉なので、推測の検査はかけない |
 | 公開の事実には URL と出典の種類、文脈には付けない | `PUBLIC_FACT_WITHOUT_SOURCE`・`NON_PUBLIC_WITH_SOURCE`・`EVIDENCE_VALUE_INVALID` |
-| 最初の送信の前に、3 つを照合した clear の行 | `CONTACT_BEFORE_DNC_CHECK`・`CONTACT_AFTER_DNC_HIT`・`DNC_CHECK_INCOMPLETE`、30 日より古ければ注意 `DNC_CHECK_OLD` |
+| 送信の前に、3 つを照合した clear の行（送信の日から 30 日以内） | `CONTACT_BEFORE_DNC_CHECK`・`CONTACT_AFTER_DNC_HIT`・`DNC_CHECK_INCOMPLETE`・30 日より古ければ `DNC_CHECK_OLD`（いずれも拒否）。最後の照合の日に hit と clear が両方あれば hit（行の順に依らない） |
 | 除外・配信停止の後は送らない | `CONTACT_TO_EXCLUDED`（オーナーの除外の判断か、評価が exclude）・`CONTACT_AFTER_OPT_OUT`、配信停止には「管理画面の DNC に手で入れる」注意 `OPT_OUT_ADD_TO_DNC` |
 | 送信の後の結果だけ | `CONTACT_WITHOUT_SENT`・`METHOD_MISSING`・`REPLY_KIND_MISMATCH` |
 | 紹介・手動の候補への送信 | 注意 `CONTACT_OUTSIDE_CURRENT_CHANNEL_RULES`（設計 §4: 今のチャネル規則の外での連絡はオーナーの個別承認が要る。記録は止めないが毎回示す） |
@@ -77,12 +77,13 @@
 
 | 時期 | 正本 | 案件台帳の側 |
 |---|---|---|
-| 候補の間（案件に紐づく前） | **この記録**の `effort`・`costs` | 集計のとき、`lib/sales-research/ledger-bridge.ts` の `withResearchSales` がメモリの上で足す。紐づいた候補 → その案件の `purpose=sales` の時間・経費。紐づいていない候補 → その日の月の `CASE-POOL-YYYYMM`（台帳に無ければメモリの上で作る）。**case.json には書かない** |
-| 紐づけた後 | 案件台帳 | この記録はその候補の新しい時間・費用を拒否（`EFFORT_AFTER_CASE_LINK`・`COST_AFTER_CASE_LINK`） |
+| 候補の間（min(紐づけた日, 案件の開始日) より前） | **この記録**の `effort`・`costs` | 集計のとき、`lib/sales-research/ledger-bridge.ts` の `withResearchSales` がメモリの上で足す。紐づいた候補 → その案件の `purpose=sales` の時間・経費。紐づいていない候補 → その日の月の `CASE-POOL-YYYYMM`（台帳に無ければメモリの上で作る）。**case.json には書かない** |
+| その日以後（その日を含む） | 案件台帳 | この記録はその候補の時間・費用を拒否（`EFFORT_AFTER_CASE_LINK`・`COST_AFTER_CASE_LINK`） |
 
-- 案件台帳の CLI `aggregate` は、`<台帳の置き場>/sales-research/sales-research.json`（または `SR_SALES_RESEARCH_ROOT`）があれば自動で含め、出力の `sales_research` に導出した行数と作ったプールを出す。`--no-research` で台帳のファイルだけの集計。
+- 案件台帳の CLI `aggregate` は、`<台帳の置き場>/sales-research/sales-research.json`（または `SR_SALES_RESEARCH_ROOT`）があれば自動で含め、出力の `sales_research` に導出した行数と作ったプールを出す。`--no-research` で台帳のファイルだけの集計。含めなかったときは毎回 stderr に note を出す。
+- 紐づけた案件のファイルが台帳に無いとき（まだ作っていない・別の置き場）は、その時間を月の営業プールに数え、`LINKED_CASE_NOT_IN_LEDGER` を出す（落とさない）。
 - 何も写さないので、紐づけの後から「プールの時間を案件に移す」作業も要らない（紐づけた時点で、それまでの時間は導出の先が案件に変わる）。
-- 台帳の営業プールに手で入れる行は、**登録した候補に結びつかない営業の作業**（全般の調べものなど）に限る。研究の時間を写したように見える行（導出の印のメモ）は `LEDGER_ROW_COPIES_RESEARCH`、紐づいた案件に同じ日・同じ分の営業の行があれば `LEDGER_PRE_LINK_SALES_TIME` で示す。
+- 台帳の営業プールに手で入れる行は、**登録した候補に結びつかない営業の作業**（全般の調べものなど）だけ。二重入力の疑いは示すだけで合算はしない: 導出の印のメモがある台帳の行（`LEDGER_ROW_COPIES_RESEARCH`）、紐づいた案件で境目の日以前の日付の営業の行（`LEDGER_SALES_ROW_BEFORE_LINK`）、紐づいていない候補の研究の時間と同じ日・同じ分のプールの行（`LEDGER_POOL_ROW_MATCHES_RESEARCH`）、紐づけの記録と台帳の案件の開始日の食い違い（`LINK_CASE_OPENED_MISMATCH`）。
 - 架空の記録は架空の台帳の ID にだけ、実データは実データの ID にだけ流れる。
 - 案件を作るときは、台帳の `new --csv-ref sr-research:C-0001` で逆向きの印を付けておく（`link` が食い違いを注意する）。
 
@@ -96,11 +97,11 @@ npx tsx scripts/sales-research/cli.ts add dnc --by owner candidate_id=C-0001 che
 npx tsx scripts/sales-research/cli.ts evaluate --on 2026-12-03 --by claude [--candidate C-0001]
 npx tsx scripts/sales-research/cli.ts add time --by owner candidate_id=C-0001 date=2026-12-03 minutes=25 kind=owner_bound activity=research stage=S1 actor=owner basis=measured
 npx tsx scripts/sales-research/cli.ts add contact --by owner candidate_id=C-0001 date=2026-12-04 event=sent method=email
-npx tsx scripts/sales-research/cli.ts link --by owner --candidate C-0001 --case CASE-202612-001 --on 2026-12-12
+npx tsx scripts/sales-research/cli.ts link --by owner --candidate C-0001 --case CASE-202612-001 --on 2026-12-12   # 案件の開始日をこの記録に写す。--on は開始日以前
 npx tsx scripts/sales-research/cli.ts validate | summary [--public] [--json] | to-xlsx | from-xlsx --in FILE [--dry-run] | export-csv
 ```
 
-終了コード: 0 成功・1 拒否（何も書いていない）・2 使い方の誤り・3 保存済みだがブックを作り直していない。
+終了コード: 0 成功・1 拒否（何も書いていない。オーナーの確認の失敗を含む）・2 使い方の誤り（実行者が無い・Claude のセッションで owner を名乗った）・3 保存済みだがブックを作り直していない。オーナーの書き込みはオーナー自身の端末で実行する（Claude のセッションからはできない）。
 
 ## 7. 集計（`summary.ts`）
 

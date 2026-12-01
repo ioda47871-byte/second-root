@@ -7,11 +7,15 @@
  *   - a candidate linked to a case (case_links) → its rows are added to that case as purpose=sales time / expenses;
  *   - every other candidate → its rows go to the month's sales pool CASE-POOL-YYYYMM (created in memory if the ledger
  *     has no pool file for that month).
- * After the link, the research record refuses new effort / costs for that candidate (EFFORT_AFTER_CASE_LINK): from
- * then on the case ledger is canonical. Re-linking or relabelling needs no data move, because nothing was copied.
+ * From min(linked_on, case opened_on) on, the research record refuses effort / costs for that candidate
+ * (EFFORT_AFTER_CASE_LINK): from then on the case ledger is canonical. Re-linking or relabelling needs no data move, because nothing was copied.
  *
- * Manual sales-purpose rows in the ledger stay what they are (sales work not attributable to one registered
- * candidate). A ledger row that looks like a copy of research time is reported (LEDGER_ROW_COPIES_RESEARCH).
+ * Manual sales-purpose rows in the ledger stay what they are: pool rows are ONLY for sales work not tied to a
+ * registered candidate. Possible double entries are reported, never merged: a ledger row carrying the derived note
+ * (LEDGER_ROW_COPIES_RESEARCH), a linked case's sales row dated on or before min(linked_on, case opened_on)
+ * (LEDGER_SALES_ROW_BEFORE_LINK), a pool row with the same day and minutes as an unlinked candidate's research time
+ * (LEDGER_POOL_ROW_MATCHES_RESEARCH). A link to a case missing from the ledger counts the time in the month's pool
+ * (LINKED_CASE_NOT_IN_LEDGER).
  */
 import type { CaseRecord, Expense, TimeEntry } from "../case-ledger/schema";
 import { CASE_SCHEMA, parseCaseId } from "../case-ledger/schema";
@@ -83,16 +87,7 @@ export function withResearchSales(ledger: CaseRecord[], research: ResearchRecord
   let times = 0;
   let costs = 0;
 
-  const target = (candidateId: string, date: string): CaseRecord | null => {
-    const link = linkOf.get(candidateId);
-    if (link) {
-      const rec = byId.get(link.case_id);
-      if (!rec) {
-        warnings.push({ code: "LINKED_CASE_NOT_IN_LEDGER", path: `${candidateId}→${link.case_id}`, message: "time kept out of the ledger totals until the case exists" });
-        return null;
-      }
-      return rec;
-    }
+  const poolFor = (date: string): CaseRecord => {
     const month = date.slice(0, 7);
     const id = `CASE${F}-POOL-${month.replace("-", "")}`;
     let pool = byId.get(id);
@@ -103,23 +98,47 @@ export function withResearchSales(ledger: CaseRecord[], research: ResearchRecord
     }
     return pool;
   };
+  const missingWarned = new Set<string>();
+  const target = (candidateId: string, date: string): CaseRecord => {
+    const link = linkOf.get(candidateId);
+    if (link) {
+      const rec = byId.get(link.case_id);
+      if (rec) return rec;
+      // the case file is missing (not created yet, or another root): count the time in the month's pool, never drop it
+      if (!missingWarned.has(candidateId)) {
+        missingWarned.add(candidateId);
+        warnings.push({ code: "LINKED_CASE_NOT_IN_LEDGER", path: `${candidateId}→${link.case_id}`, message: "counted in the month's sales pool until the case exists" });
+      }
+    }
+    return poolFor(date);
+  };
 
-  // ledger rows that look like copies of research time (same day, minutes and candidate note)
+  // ledger rows that carry the derived note (someone copied research time into a case.json)
   for (const r of ledger) {
     r.time_entries.forEach((t, i) => {
       if (t.note?.startsWith(DERIVED_NOTE_PREFIX)) warnings.push({ code: "LEDGER_ROW_COPIES_RESEARCH", path: `${r.case_id}/time_entries[${i}]`, message: "research time is derived, do not copy it into the ledger" });
     });
   }
+  // linked cases: the research record holds the time before the cutoff; a ledger sales row on or before it may be
+  // the same work entered twice
   for (const l of research.case_links) {
     const rec = byId.get(l.case_id);
     if (!rec) continue;
-    const pre = rec.time_entries.filter((t) => t.purpose === "sales" && t.date <= l.linked_on && research.effort.some((e) => e.candidate_id === l.candidate_id && e.date === t.date && e.minutes === t.minutes));
-    if (pre.length) warnings.push({ code: "LEDGER_PRE_LINK_SALES_TIME", path: l.case_id, message: `${pre.length} ledger row(s) match research time of ${l.candidate_id} on the same day and minutes; possible double entry` });
+    if (rec.opened_on !== l.case_opened_on) warnings.push({ code: "LINK_CASE_OPENED_MISMATCH", path: l.case_id, message: `link says ${l.case_opened_on}, ledger says ${rec.opened_on}` });
+    const cutoff = [l.linked_on, l.case_opened_on, rec.opened_on].sort()[0];
+    const early = rec.time_entries.filter((t) => t.purpose === "sales" && t.date <= cutoff && !t.note?.startsWith(DERIVED_NOTE_PREFIX));
+    if (early.length) warnings.push({ code: "LEDGER_SALES_ROW_BEFORE_LINK", path: l.case_id, message: `${early.length} ledger sales row(s) dated on or before ${cutoff}; the research record holds ${l.candidate_id}'s time before then — possible double entry` });
+  }
+  // unlinked candidates: a manual pool row with the same day and minutes as research time may be a copy
+  // (pool rows are only for sales work not tied to a registered candidate)
+  for (const r of ledger) {
+    if (!parseCaseId(r.case_id)?.pool) continue;
+    const hits = r.time_entries.filter((t) => !t.note?.startsWith(DERIVED_NOTE_PREFIX) && research.effort.some((e) => !linkOf.has(e.candidate_id) && e.date === t.date && e.minutes === t.minutes));
+    if (hits.length) warnings.push({ code: "LEDGER_POOL_ROW_MATCHES_RESEARCH", path: r.case_id, message: `${hits.length} pool row(s) match research time on the same day and minutes; pool rows are for work not tied to a candidate` });
   }
 
   for (const e of research.effort) {
     const rec = target(e.candidate_id, e.date);
-    if (!rec) continue;
     if ((parseCaseId(rec.case_id)?.fictional ?? false) !== fictional) {
       warnings.push({ code: "FICTIONAL_MISMATCH", path: `${e.candidate_id}/${e.id}` });
       continue;
@@ -144,7 +163,6 @@ export function withResearchSales(ledger: CaseRecord[], research: ResearchRecord
   }
   for (const c of research.costs) {
     const rec = target(c.candidate_id, c.date);
-    if (!rec) continue;
     if ((parseCaseId(rec.case_id)?.fictional ?? false) !== fictional) {
       warnings.push({ code: "FICTIONAL_MISMATCH", path: `${c.candidate_id}/${c.id}` });
       continue;

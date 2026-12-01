@@ -12,7 +12,7 @@ import { ResearchRecord, R_TABLE_NAMES, type Candidate, type ComparisonArm, type
 export type { Finding };
 export type ResearchCheck = { ok: boolean; errors: Finding[]; warnings: Finding[]; record: ResearchRecord | null };
 
-/** A clear DNC / exclusion / duplicate check older than this before a contact is flagged (DNC_CHECK_OLD). */
+/** A clear DNC / exclusion / duplicate check older than this before a send is refused (DNC_CHECK_OLD): check again. */
 export const DNC_CHECK_FRESH_DAYS = 30;
 
 const EXAMPLE_HOST = /(^|\.)(example\.(com|net|org)|example|test|invalid|localhost)$/i;
@@ -32,18 +32,32 @@ export function isExcluded(rec: ResearchRecord, candidateId: string, asOf: strin
   return d?.kind === "exclude";
 }
 
-/** Free-text columns where an inference about money, ability to pay, motivation, busyness or IT skill is refused. */
-const CHECKED_TEXT: Array<[string, string]> = [
-  ["candidates", "found_how"],
+/**
+ * Free text where an inference about money, ability to pay, motivation, busyness or IT skill is refused outright:
+ * the fields that ARE inferences (the reason for proposing, a decision's reason; hypotheses are checked below).
+ */
+const INFERENCE_TEXT: Array<[string, string]> = [
   ["candidates", "proposal_reason"],
+  ["decisions", "reason"],
+];
+/**
+ * Observation fields: the same words may appear in an honest observation (a menu text, a job ad), so a match there is
+ * a warning for the reader (TEXT_POSSIBLE_INFERENCE), not a refusal.
+ */
+const OBSERVATION_TEXT: Array<[string, string]> = [
+  ["candidates", "found_how"],
   ["candidates", "sub_trade"],
   ["evidence", "note"],
   ["evidence", "value"],
   ["effort", "note"],
   ["costs", "note"],
   ["dnc_checks", "note"],
-  ["decisions", "reason"],
 ];
+
+/** The day from which the case ledger, not this record, holds the candidate's time: min(linked_on, case_opened_on). */
+export function linkCutoff(l: { linked_on: string; case_opened_on: string }): string {
+  return l.linked_on < l.case_opened_on ? l.linked_on : l.case_opened_on;
+}
 
 export function checkResearchRules(r: ResearchRecord): { errors: Finding[]; warnings: Finding[] } {
   const errors: Finding[] = [];
@@ -63,12 +77,17 @@ export function checkResearchRules(r: ResearchRecord): { errors: Finding[]; warn
     });
   }
 
-  // free text: no refused inference
-  for (const [t, k] of CHECKED_TEXT) {
-    (r[t as keyof ResearchRecord] as RRow[]).forEach((row, i) => {
-      const v = row[k];
-      if (typeof v === "string" && isForbiddenInference(v)) err("TEXT_FORBIDDEN_INFERENCE", `${t}[${i}].${k}`);
-    });
+  // free text: inferences refused in inference fields, flagged in observation fields
+  for (const [list, report] of [
+    [INFERENCE_TEXT, (p: string) => err("TEXT_FORBIDDEN_INFERENCE", p)],
+    [OBSERVATION_TEXT, (p: string) => warn("TEXT_POSSIBLE_INFERENCE", p, "read it: an observation may not guess money, motivation, busyness or skill")],
+  ] as const) {
+    for (const [t, k] of list) {
+      (r[t as keyof ResearchRecord] as RRow[]).forEach((row, i) => {
+        const v = row[k];
+        if (typeof v === "string" && isForbiddenInference(v)) report(`${t}[${i}].${k}`);
+      });
+    }
   }
 
   // candidates
@@ -124,7 +143,8 @@ export function checkResearchRules(r: ResearchRecord): { errors: Finding[]; warn
     if (linkOf.has(l.candidate_id)) err("CANDIDATE_ALREADY_LINKED", p);
     if (linkedCases.has(l.case_id)) err("CASE_ALREADY_LINKED", p);
     if (l.case_id.startsWith("CASEF-") !== r.fictional) err("FICTIONAL_MISMATCH", `${p}.case_id`);
-    linkOf.set(l.candidate_id, l.linked_on);
+    if (l.linked_on > l.case_opened_on) err("LINK_AFTER_CASE_OPENED", p, "link the candidate when the case is opened, not later");
+    linkOf.set(l.candidate_id, linkCutoff(l));
     linkedCases.add(l.case_id);
   });
 
@@ -138,13 +158,13 @@ export function checkResearchRules(r: ResearchRecord): { errors: Finding[]; warn
     if (!ai && (t.ai_pool !== null || t.ai_runs !== null)) err("AI_FIELDS_ON_OWNER_TIME", p);
     if ((t.activity === "demo") !== (t.stage === "S5")) err("EFFORT_STAGE_MISMATCH", p, "demo production is stage S5 and S5 is demo production");
     const linked = linkOf.get(t.candidate_id);
-    if (linked && t.date > linked) err("EFFORT_AFTER_CASE_LINK", p, "after the link, record the time in the case ledger");
+    if (linked && t.date >= linked) err("EFFORT_AFTER_CASE_LINK", p, "from the link / case opening day on, record the time in the case ledger");
   });
   r.costs.forEach((e, i) => {
     const p = `costs[${i}]`;
     if (e.entered_by === "claude" && !e.receipt_ref) err("COST_WITHOUT_RECEIPT", p);
     const linked = linkOf.get(e.candidate_id);
-    if (linked && e.date > linked) err("COST_AFTER_CASE_LINK", p, "after the link, record the cost in the case ledger");
+    if (linked && e.date >= linked) err("COST_AFTER_CASE_LINK", p, "from the link / case opening day on, record the cost in the case ledger");
   });
 
   // decisions
@@ -165,11 +185,13 @@ export function checkResearchRules(r: ResearchRecord): { errors: Finding[]; warn
     const mine = byCand.get(x.candidate_id) ?? [];
     const earlier = mine.filter((y) => y !== x && y.date <= x.date);
     if (x.event === "sent") {
-      const checks = r.dnc_checks.filter((k) => k.candidate_id === x.candidate_id && k.checked_on <= x.date).sort((a, b) => a.checked_on.localeCompare(b.checked_on));
-      const last = checks.at(-1);
-      if (!last) err("CONTACT_BEFORE_DNC_CHECK", p, "check DNC, the exclusion list and existing prospects by hand first");
-      else if (last.result === "hit") err("CONTACT_AFTER_DNC_HIT", p);
-      else if (days(last.checked_on, x.date) > DNC_CHECK_FRESH_DAYS) warn("DNC_CHECK_OLD", p, `${days(last.checked_on, x.date)} days`);
+      const checks = r.dnc_checks.filter((k) => k.candidate_id === x.candidate_id && k.checked_on <= x.date);
+      // the latest check day decides; on that day a hit wins over a clear (order-independent)
+      const lastDay = checks.reduce((m, k) => (k.checked_on > m ? k.checked_on : m), "");
+      const lastResult = !lastDay ? null : checks.some((k) => k.checked_on === lastDay && k.result === "hit") ? "hit" : "clear";
+      if (!lastResult) err("CONTACT_BEFORE_DNC_CHECK", p, "check DNC, the exclusion list and existing prospects by hand first");
+      else if (lastResult === "hit") err("CONTACT_AFTER_DNC_HIT", p);
+      else if (days(lastDay, x.date) > DNC_CHECK_FRESH_DAYS) err("DNC_CHECK_OLD", p, `${days(lastDay, x.date)} days; check again before sending`);
       if (earlier.some((y) => y.event === "opt_out" || y.reply_kind === "opt_out")) err("CONTACT_AFTER_OPT_OUT", p);
       if (isExcluded(r, x.candidate_id, x.date)) err("CONTACT_TO_EXCLUDED", p);
       const ev = r.evaluations.filter((v) => v.candidate_id === x.candidate_id && v.evaluated_on <= x.date).at(-1);

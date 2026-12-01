@@ -172,7 +172,9 @@ export type Evaluation = {
 // IT skill: never inferred. Keyword matching is best-effort (it cannot catch every wording);
 // a person reviews every hypothesis before it is used anywhere.
 const FORBIDDEN_INFERENCE =
-  /(収入|年収|所得|売上|売り上げ|利益|儲|稼|お金|赤字|黒字|資金|経営難|経営状況|資産|借金|客が少な|意欲|やる気|熱意|モチベーション|関心が?な|興味が?な|忙し|多忙|暇|余裕が?な|手が回らな|時間がな|面倒|苦手|疎い|不慣れ|ITに弱|支払い?能力|払える|払えな|予算が?(あ|な|少|多|乏)|リテラシー|デジタルに弱|パソコンが?(苦手|使え)|income|afford|ability to pay|literacy|tech-savvy|revenue|profit|money|\bsales\b|\bearn|motivat|not interested|bad at|lazy|busy)/i;
+  // Narrowed where an ordinary word shares the stem: 稼働, 面倒見, affordable, 苦手な方 (a menu for beginners),
+  // お忙しい方 (an invitation), カードで払える / 予算あり (facts about payment), パソコン教室 / 使えるようになる.
+  /(収入|年収|所得|売上|売り上げ|利益|儲|稼(?!働)|お金|赤字|黒字|資金|経営難|経営状況|資産|借金|客が少な|意欲|やる気|熱意|モチベーション|関心が?な|興味が?な|(?<!お)忙し|多忙|暇|余裕が?な|手が回らな|時間がな|面倒(?!見)|苦手(?!な方)|疎い|不慣れ|ITに弱|支払い?能力|(費用|代金|料金|お金)を?払え(る|な|そう)|払える(余裕|だけ)|払えなさ|予算が(な|少|乏|足り)|予算(が|は)?(なさ|少な|乏し)|予算(が|は)?あ(り|る)そう|リテラシー|デジタルに弱|パソコンが?(苦手|使えな|不得意)|income|afford(?!able)|ability to pay|literacy|tech-savvy|revenue|profit|money|\bsales\b|\bearn|motivat|not interested|bad at|lazy|busy)/i;
 
 /**
  * The refused-topic check on its own (income, sales, profit, money, motivation, busyness, skill), so other private

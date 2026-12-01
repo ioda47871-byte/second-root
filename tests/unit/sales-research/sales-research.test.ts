@@ -3,7 +3,9 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import type { OwnerAction, OwnerGate } from "@/lib/case-ledger/actor";
 import { summarizeAll } from "@/lib/case-ledger/aggregate";
+import { createCase, loadCase } from "@/lib/case-ledger/store";
 import { CaseRecord } from "@/lib/case-ledger/schema";
 import { readXlsx, writeXlsx, type Cell, type SheetOut } from "@/lib/case-ledger/xlsx";
 import { checkResearchRules, effectiveArm, validateResearch } from "@/lib/sales-research/check";
@@ -30,9 +32,15 @@ import { assignComparisonArm, evaluateCandidate } from "@/lib/sales/targeting/cr
 // Track B Stage 1: the private sales research record. Fictional businesses and example domains only.
 
 const NOW = "2026-12-12T09:00:00Z";
+/** A trusted owner gate, injected in unit tests only (the CLI uses the terminal gate; a Claude session never is the owner). */
+const trusted: OwnerGate = () => {};
+const OWNER = { actor: "owner" as const, ownerGate: trusted };
 const FIXTURES = join(__dirname, "fixtures");
 const fixture = (): ResearchRecord => ResearchRecord.parse(JSON.parse(readFileSync(join(FIXTURES, "fictional-research.json"), "utf8")));
 const ledgerFixture = () => CaseRecord.parse(JSON.parse(readFileSync(join(__dirname, "..", "case-ledger", "fixtures", "CASEF-202612-001.json"), "utf8")));
+/** The fictional case the fixture links C-0001 to: opened on the link day, no rows of its own yet. */
+const linkedCase = () =>
+  CaseRecord.parse({ ...ledgerFixture(), case_id: "CASEF-202612-002", opened_on: "2026-12-12", stage: "lead", stage_history: [{ stage: "lead", on: "2026-12-12", by: "owner", note: null }], time_entries: [], expenses: [] });
 
 const tmpDirs: string[] = [];
 function tmpRoot(): string {
@@ -47,9 +55,9 @@ afterAll(() => {
 /** A store holding the fixture (written through saveResearch, so every guard runs). */
 function fixtureStore(): string {
   const root = tmpRoot();
-  initResearch(root, { actor: "owner", startedOn: "2026-12-01", salt: "fixture-study-2612", fictional: true, now: NOW });
+  initResearch(root, { ...OWNER, startedOn: "2026-12-01", salt: "fixture-study-2612", fictional: true, now: NOW });
   const f = fixture();
-  saveResearch(root, { ...f, revision: 1 }, { expectRevision: 1, actor: "owner", now: NOW });
+  saveResearch(root, { ...f, revision: 1 }, { ...OWNER, expectRevision: 1, now: NOW });
   return root;
 }
 const codesOf = (fn: () => unknown): string[] => {
@@ -195,7 +203,7 @@ describe("facts vs context, effort, links", () => {
   });
   it("a fictional record refuses real-looking URLs", () => {
     const r = fixture();
-    r.evidence[0].url = "https://real-shop.jp/about";
+    r.evidence[0].url = "https://placeholder-shop.zz/about";
     expect(errorCodes(r)).toContain("FICTIONAL_URL_NOT_EXAMPLE");
   });
   it("after the case link, sales time and costs belong to the case ledger", () => {
@@ -233,6 +241,51 @@ describe("facts vs context, effort, links", () => {
   });
 });
 
+describe("review fixes: cutoff, DNC freshness, inference fields", () => {
+  it("from min(linked_on, case opened_on) on — the day itself included — time belongs to the ledger", () => {
+    const r = fixture();
+    r.effort.push({ ...r.effort[0], id: "T-0099", date: "2026-12-12" });
+    expect(errorCodes(r)).toContain("EFFORT_AFTER_CASE_LINK");
+    const ok = fixture();
+    ok.effort.push({ ...ok.effort[0], id: "T-0099", date: "2026-12-11" });
+    expect(errorCodes(ok)).toEqual([]);
+  });
+  it("refuses a link dated after the case was opened", () => {
+    const r = fixture();
+    r.case_links[0].linked_on = "2026-12-13";
+    expect(errorCodes(r)).toContain("LINK_AFTER_CASE_OPENED");
+  });
+  it("a clear check older than 30 days before a send is an error; on one day a hit wins over a clear", () => {
+    const old = fixture();
+    old.dnc_checks.find((k) => k.candidate_id === "C-0001")!.checked_on = "2026-11-01";
+    expect(errorCodes(old)).toContain("DNC_CHECK_OLD");
+    for (const order of ["hit-first", "clear-first"]) {
+      const r = fixture();
+      const clear = r.dnc_checks.find((k) => k.candidate_id === "C-0001")!;
+      const hit = { ...clear, id: "K-0050", result: "hit" as const };
+      r.dnc_checks = order === "hit-first" ? [hit, ...r.dnc_checks] : [...r.dnc_checks, hit];
+      expect(errorCodes(r), order).toContain("CONTACT_AFTER_DNC_HIT");
+    }
+  });
+  it("an inference word in an observation field is a warning to read, not a refusal", () => {
+    const r = fixture();
+    r.candidates[0].found_how = "求人の頁に「忙しい時期の応援」とあった";
+    r.evidence[0].note = "メニューに稼働日の記載";
+    expect(errorCodes(r)).toEqual([]);
+    expect(warningCodes(r)).toContain("TEXT_POSSIBLE_INFERENCE");
+    const d = fixture();
+    d.decisions[0].reason = "売上が少なそうなので除外";
+    expect(errorCodes(d)).toContain("TEXT_FORBIDDEN_INFERENCE");
+  });
+  it("ordinary words are not refused in the reason for proposing", () => {
+    for (const text of ["支払いは現金のみ", "パソコン教室を併設", "お忙しい方にも当日仕上げと公開", "予算ありの相談を受け付けると公開", "カードで払える", "面倒見のよさを掲げている", "設備の稼働状況を掲載"]) {
+      const r = fixture();
+      r.candidates[0].proposal_reason = text;
+      expect(errorCodes(r), text).toEqual([]);
+    }
+  });
+});
+
 describe("store: private, atomic, actor rules", () => {
   it("refuses a root inside a git work tree or $HOME", () => {
     expect(codesOf(() => resolveResearchRoot(join(__dirname, "x")))).toEqual(["ROOT_FORBIDDEN_GIT_TREE"]);
@@ -244,7 +297,7 @@ describe("store: private, atomic, actor rules", () => {
     expect(statSync(recordPath(root)).mode & 0o777).toBe(0o600);
     expect(readdirSync(root).filter((n) => n.includes(".tmp-") || n.endsWith(".lock"))).toEqual([]);
     const rec = loadResearch(root);
-    expect(codesOf(() => saveResearch(root, rec, { expectRevision: rec.revision - 1, actor: "owner" }))).toEqual(["REVISION_CONFLICT"]);
+    expect(codesOf(() => saveResearch(root, rec, { ...OWNER, expectRevision: rec.revision - 1 }))).toEqual(["REVISION_CONFLICT"]);
   });
   it("only the owner records contact results, DNC checks, links, decisions and meeting resolutions", () => {
     const root = fixtureStore();
@@ -253,12 +306,12 @@ describe("store: private, atomic, actor rules", () => {
     expect(codesOf(() => addResearchRow(root, "decisions", { candidate_id: "C-0002", date: "2026-12-19", kind: "hold", reason: "保留" }, { actor: "claude" }))).toContain("DECISION_BY_CLAUDE_ACTOR");
     expect(codesOf(() => addResearchRow(root, "case_links", { candidate_id: "C-0002", case_id: "CASEF-202612-002", linked_on: "2026-12-19" }, { actor: "claude" }))).toContain("CASE_LINK_BY_CLAUDE_ACTOR");
     expect(codesOf(() => addResearchRow(root, "hypotheses", { candidate_id: "C-0002", recorded_on: "2026-12-19", topic: "other", text: "反証", status: "refuted", resolves: "Y-0001" }, { actor: "claude" }))).toContain("RESOLUTION_BY_CLAUDE_ACTOR");
-    const ok = addResearchRow(root, "contacts", { candidate_id: "C-0002", date: "2026-12-19", event: "lost", reason: "他社に決めたと言われた", reason_kind: "shop_words" }, { actor: "owner" });
+    const ok = addResearchRow(root, "contacts", { candidate_id: "C-0002", date: "2026-12-19", event: "lost", reason: "他社に決めたと言われた", reason_kind: "shop_words" }, OWNER);
     expect(ok.record.contacts.at(-1)!.recorded_by).toBe("owner");
   });
   it("sets the recorder and the arm itself; typed values and typed evaluations are refused", () => {
     const root = fixtureStore();
-    expect(codesOf(() => addResearchRow(root, "effort", { candidate_id: "C-0002", date: "2026-12-05", minutes: 5, kind: "owner_bound", activity: "follow_up", stage: "S7", actor: "owner", basis: "measured", recorded_by: "owner" }, { actor: "owner" }))).toContain("RECORDER_FIELD_IS_SET_BY_ACTOR");
+    expect(codesOf(() => addResearchRow(root, "effort", { candidate_id: "C-0002", date: "2026-12-05", minutes: 5, kind: "owner_bound", activity: "follow_up", stage: "S7", actor: "owner", basis: "measured", recorded_by: "owner" }, OWNER))).toContain("RECORDER_FIELD_IS_SET_BY_ACTOR");
     const base = { registered_on: "2026-12-05", label: "架空の美容室 (架空)", pseudonym: "F-beauty-1", trade: "salon", origin: "discovery", found_how: "検索", proposal_reason: "予約がポータルだけで店の事実の置き場が無い" };
     expect(codesOf(() => addResearchRow(root, "candidates", { ...base, comparison_arm: "with_demo" }, { actor: "claude" }))).toContain("ARM_IS_ASSIGNED");
     expect(codesOf(() => addResearchRow(root, "evaluations", { candidate_id: "C-0001" }, { actor: "claude" }))).toContain("EVALUATION_IS_COMPUTED");
@@ -355,11 +408,11 @@ describe("workbook and CSV", () => {
     const edited = sheetsOf(root);
     edited.find((s) => s.name === R_SHEET_NAMES.effort)!.rows[1][3] = 999;
     save(edited, join(root, "e.xlsx"));
-    expect(codesOf(() => importResearchWorkbook(root, join(root, "e.xlsx"), { actor: "owner" }))).toContain("EDITED_EXISTING_ROW");
+    expect(codesOf(() => importResearchWorkbook(root, join(root, "e.xlsx"), OWNER))).toContain("EDITED_EXISTING_ROW");
     const removed = sheetsOf(root);
     removed.find((s) => s.name === R_SHEET_NAMES.costs)!.rows.splice(1, 1);
     save(removed, join(root, "r.xlsx"));
-    expect(codesOf(() => importResearchWorkbook(root, join(root, "r.xlsx"), { actor: "owner" }))).toContain("ROW_REMOVED_IN_WORKBOOK");
+    expect(codesOf(() => importResearchWorkbook(root, join(root, "r.xlsx"), OWNER))).toContain("ROW_REMOVED_IN_WORKBOOK");
     const contact = sheetsOf(root);
     typeRow(contact, R_SHEET_NAMES.contacts, { candidate_id: "C-0002", date: "2026-12-19", event: "lost" });
     save(contact, join(root, "c.xlsx"));
@@ -378,19 +431,21 @@ describe("workbook and CSV", () => {
 });
 
 describe("ledger bridge: one canonical place for pre-case sales time", () => {
+  const minutesOf = (research: ResearchRecord, cand: string) => research.effort.filter((e) => e.candidate_id === cand).reduce((a, e) => a + e.minutes, 0);
+
   it("derives unlinked time into the month's sales pool and linked time into the case, without copying", () => {
     const research = fixture();
-    const ledger = [ledgerFixture()];
+    const ledger = [ledgerFixture(), linkedCase()];
     const before = JSON.stringify(ledger);
     const b = withResearchSales(ledger, research);
     expect(JSON.stringify(ledger)).toBe(before); // inputs untouched
     expect(b.synthesized_pools).toEqual(["CASEF-POOL-202612"]);
+    expect(b.warnings).toEqual([]);
     const pool = b.records.find((r) => r.case_id === "CASEF-POOL-202612")!;
-    const linked = b.records.find((r) => r.case_id === "CASEF-202612-001")!;
-    const minutesOf = (cand: string) => research.effort.filter((e) => e.candidate_id === cand).reduce((a, e) => a + e.minutes, 0);
-    expect(pool.time_entries.reduce((a, t) => a + t.minutes, 0)).toBe(minutesOf("C-0002") + minutesOf("C-0003"));
+    const linked = b.records.find((r) => r.case_id === "CASEF-202612-002")!;
+    expect(pool.time_entries.reduce((a, t) => a + t.minutes, 0)).toBe(minutesOf(research, "C-0002") + minutesOf(research, "C-0003"));
     const derived = linked.time_entries.filter((t) => t.note?.startsWith(DERIVED_NOTE_PREFIX));
-    expect(derived.reduce((a, t) => a + t.minutes, 0)).toBe(minutesOf("C-0001"));
+    expect(derived.reduce((a, t) => a + t.minutes, 0)).toBe(minutesOf(research, "C-0001"));
     expect(derived.every((t) => t.purpose === "sales")).toBe(true);
     expect(linked.expenses.some((e) => e.note?.startsWith(DERIVED_NOTE_PREFIX) && e.amount_jpy === 1240)).toBe(true);
     expect(b.derived_time_entries).toBe(research.effort.length);
@@ -398,48 +453,119 @@ describe("ledger bridge: one canonical place for pre-case sales time", () => {
   it("feeds the ledger's all-in totals (pool hours) exactly once", () => {
     const research = fixture();
     const owner = (cands: string[]) => research.effort.filter((e) => cands.includes(e.candidate_id) && e.kind === "owner_bound").reduce((a, e) => a + e.minutes, 0) / 60;
-    const all = summarizeAll(withResearchSales([ledgerFixture()], research).records);
+    const all = summarizeAll(withResearchSales([linkedCase()], research).records);
     expect(all.pool_owner_hours).toBeCloseTo(owner(["C-0002", "C-0003"]), 2);
-    const again = summarizeAll(withResearchSales([ledgerFixture()], research).records);
-    expect(again.pool_owner_hours).toBe(all.pool_owner_hours);
+    expect(summarizeAll(withResearchSales([linkedCase()], research).records).pool_owner_hours).toBe(all.pool_owner_hours);
   });
-  it("reports a link to a case missing from the ledger, copied rows and a real/fictional mix", () => {
+  it("a link to a case missing from the ledger counts the time in the month's pool, with a warning", () => {
     const research = fixture();
-    expect(withResearchSales([], research).warnings.map((w) => w.code)).toContain("LINKED_CASE_NOT_IN_LEDGER");
-    const copied = ledgerFixture();
-    copied.time_entries.push({ ...copied.time_entries[0], id: "T-0999", note: `${DERIVED_NOTE_PREFIX} C-0001/T-0001 research` });
+    const b = withResearchSales([], research);
+    expect(b.warnings.map((w) => w.code)).toEqual(["LINKED_CASE_NOT_IN_LEDGER"]);
+    const pool = b.records.find((r) => r.case_id === "CASEF-POOL-202612")!;
+    expect(pool.time_entries.reduce((a, t) => a + t.minutes, 0)).toBe(research.effort.reduce((a, e) => a + e.minutes, 0));
+  });
+  it("reports possible double entries: copied rows, sales rows before the link, pool rows matching research time", () => {
+    const research = fixture();
+    const copied = linkedCase();
+    copied.time_entries.push({ ...ledgerFixture().time_entries[0], id: "T-0001", note: `${DERIVED_NOTE_PREFIX} C-0001/T-0001 research` });
     expect(withResearchSales([copied], research).warnings.map((w) => w.code)).toContain("LEDGER_ROW_COPIES_RESEARCH");
+    const early = linkedCase();
+    early.time_entries.push({ ...ledgerFixture().time_entries[0], id: "T-0001", date: "2026-12-12", purpose: "sales", note: null });
+    expect(withResearchSales([early], research).warnings.map((w) => w.code)).toContain("LEDGER_SALES_ROW_BEFORE_LINK");
+    const c2 = research.effort.find((e) => e.candidate_id === "C-0002")!;
+    const pool = { ...linkedCase(), case_id: "CASEF-POOL-202612", time_entries: [{ ...ledgerFixture().time_entries[0], id: "T-0001", date: c2.date, minutes: c2.minutes, purpose: "sales" as const, note: null }] };
+    const codes = withResearchSales([linkedCase(), pool], research).warnings.map((w) => w.code);
+    expect(codes).toContain("LEDGER_POOL_ROW_MATCHES_RESEARCH");
+  });
+});
+
+describe("owner gate (the case ledger's ActorOpts): every owner write passes it, Claude never does", () => {
+  it("an owner write without a gate is refused", () => {
+    const root = fixtureStore();
+    const before = readFileSync(recordPath(root), "utf8");
+    const noGate = { actor: "owner" } as unknown as typeof OWNER;
+    expect(codesOf(() => addResearchRow(root, "contacts", { candidate_id: "C-0002", date: "2026-12-19", event: "lost" }, noGate))).toEqual(["OWNER_GATE_REQUIRED: a write by the owner needs the owner's gate"]);
+    expect(readFileSync(recordPath(root), "utf8")).toBe(before);
+  });
+  it("the gate sees the owner-only rows, after validation, and a refusal writes nothing", () => {
+    const root = fixtureStore();
+    const seen: Array<[string, OwnerAction[]]> = [];
+    const recording: OwnerGate = (id, actions) => void seen.push([id, actions]);
+    addResearchRow(root, "contacts", { candidate_id: "C-0002", date: "2026-12-19", event: "lost" }, { actor: "owner", ownerGate: recording });
+    expect(seen).toEqual([["sales-research", [{ ref: expect.stringMatching(/^contacts:R-\d{4}$/), reasons: ["contact_result"], amount_jpy: null }]]]);
+    // an invalid owner write fails validation before the gate is asked
+    seen.length = 0;
+    expect(codesOf(() => addResearchRow(root, "contacts", { candidate_id: "C-0003", date: "2026-12-19", event: "meeting" }, { actor: "owner", ownerGate: recording }))).toContain("CONTACT_WITHOUT_SENT");
+    expect(seen).toEqual([]);
+    const refusing: OwnerGate = () => {
+      throw new Error("OWNER_CONFIRMATION_MISMATCH");
+    };
+    const before = readFileSync(recordPath(root), "utf8");
+    expect(codesOf(() => addResearchRow(root, "decisions", { candidate_id: "C-0002", date: "2026-12-19", kind: "hold", reason: "保留" }, { actor: "owner", ownerGate: refusing }))).toEqual(["OWNER_CONFIRMATION_MISMATCH"]);
+    expect(readFileSync(recordPath(root), "utf8")).toBe(before);
+  });
+  it("an ordinary owner row still passes the gate (with no owner-only items); Claude's writes never call it", () => {
+    const root = fixtureStore();
+    const seen: OwnerAction[][] = [];
+    const recording: OwnerGate = (_id, actions) => void seen.push(actions);
+    addResearchRow(root, "effort", { candidate_id: "C-0002", date: "2026-12-05", minutes: 5, kind: "owner_bound", activity: "follow_up", stage: "S7", actor: "owner", basis: "measured" }, { actor: "owner", ownerGate: recording });
+    expect(seen).toEqual([[]]);
+    addResearchRow(root, "hypotheses", { candidate_id: "C-0002", recorded_on: "2026-12-05", topic: "other", text: "事例を部位で分ける可能性" }, { actor: "claude", ownerGate: recording });
+    expect(seen).toHaveLength(1);
   });
 });
 
 describe("CLIs", () => {
-  const tsx = join(__dirname, "..", "..", "..", "node_modules", ".bin", "tsx");
-  const cli = (script: string, args: string[], env: Record<string, string> = {}) =>
-    spawnSync(tsx, [join(__dirname, "..", "..", "..", "scripts", script), ...args], { encoding: "utf8", env: { ...process.env, SR_LEDGER_ACTOR: "", SR_SALES_RESEARCH_ROOT: "", ...env } });
+  const REPO = join(__dirname, "..", "..", "..");
+  const tsx = join(REPO, "node_modules", ".bin", "tsx");
+  /** Piped stdio (no terminal); the child's environment is built per call, without the session's markers. */
+  const cli = (script: string, args: string[], opts: { session?: boolean; env?: Record<string, string> } = {}) => {
+    const env: NodeJS.ProcessEnv = { NODE_ENV: "test" };
+    for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|SR_LEDGER_ACTOR|SR_BUSINESS_ROOT|SR_SALES_RESEARCH_ROOT)$/.test(k)) env[k] = v;
+    if (opts.session) env.CLAUDECODE = "1";
+    Object.assign(env, opts.env ?? {});
+    return spawnSync(tsx, [join(REPO, "scripts", script), ...args], { encoding: "utf8", env, input: "", stdio: "pipe", timeout: 60_000 });
+  };
 
-  it("research CLI: refuses a contact result from Claude and writes nothing", () => {
+  it("research CLI in a Claude session: the actor is claude, an owner claim is refused, nothing is written", () => {
     const root = fixtureStore();
     const before = readFileSync(recordPath(root), "utf8");
-    const r = cli("sales-research/cli.ts", ["add", "contact", "--root", root, "--by", "claude", "candidate_id=F-ext-1", "date=2026-12-19", "event=lost"]);
+    const add = ["add", "contact", "--root", root, "candidate_id=F-ext-1", "date=2026-12-19", "event=lost"];
+    const r = cli("sales-research/cli.ts", add, { session: true });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("CONTACT_BY_CLAUDE_ACTOR");
+    const claim = cli("sales-research/cli.ts", [...add, "--by", "owner"], { session: true });
+    expect(claim.status).toBe(2);
+    expect(claim.stderr).toContain("OWNER_CLAIM_FROM_CLAUDE_SESSION");
     expect(readFileSync(recordPath(root), "utf8")).toBe(before);
-    expect(cli("sales-research/cli.ts", ["add", "contact", "--root", root, "candidate_id=C-0002"]).status).toBe(2); // no actor
   }, 60_000);
 
-  it("ledger CLI aggregate includes the derived research time from <root>/sales-research", () => {
+  it("research CLI outside a session: no actor is a usage error; an owner write without a terminal is refused", () => {
+    const root = fixtureStore();
+    const before = readFileSync(recordPath(root), "utf8");
+    expect(cli("sales-research/cli.ts", ["add", "contact", "--root", root, "candidate_id=C-0002"]).status).toBe(2);
+    const r = cli("sales-research/cli.ts", ["add", "contact", "--root", root, "--by", "owner", "candidate_id=F-ext-1", "date=2026-12-19", "event=lost"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("OWNER_CONFIRMATION_NEEDS_TTY");
+    expect(readFileSync(recordPath(root), "utf8")).toBe(before);
+  }, 60_000);
+
+  it("ledger CLI aggregate includes the derived research time from <root>/sales-research, and says when it does not", () => {
     const research = fixtureStore();
     const ledgerRoot = join(research, "..");
     mkdirSync(join(ledgerRoot, "cases", "CASEF-202612-001"), { recursive: true, mode: 0o700 });
     cpSync(join(__dirname, "..", "case-ledger", "fixtures", "CASEF-202612-001.json"), join(ledgerRoot, "cases", "CASEF-202612-001", "case.json"));
+    createCase(ledgerRoot, { case_id: "CASEF-202612-002", title: "架空の板金工房 案件 (架空)", pseudonym: "F-auto-1c", trade: "auto", opened_on: "2026-12-12", fictional: true, actor: "claude", now: NOW });
+    expect(loadCase(ledgerRoot, "CASEF-202612-002").opened_on).toBe("2026-12-12");
     const r = cli("case-ledger/cli.ts", ["aggregate", "--root", ledgerRoot, "--json"]);
     expect(r.status, r.stderr).toBe(0);
     const out = JSON.parse(r.stdout);
-    expect(out.sales_research).toMatchObject({ included: true, synthesized_pools: ["CASEF-POOL-202612"] });
+    expect(out.sales_research).toMatchObject({ included: true, synthesized_pools: ["CASEF-POOL-202612"], warnings: [] });
     expect(out.pool_owner_hours).toBeGreaterThan(0);
-    const without = JSON.parse(cli("case-ledger/cli.ts", ["aggregate", "--root", ledgerRoot, "--json", "--no-research"]).stdout);
-    expect(without.sales_research).toEqual({ included: false });
-    expect(without.pool_owner_hours).toBe(0);
+    const w = cli("case-ledger/cli.ts", ["aggregate", "--root", ledgerRoot, "--json", "--no-research"]);
+    expect(JSON.parse(w.stdout).sales_research).toEqual({ included: false });
+    expect(w.stderr).toContain("note: sales research not included");
+    expect(JSON.parse(w.stdout).pool_owner_hours).toBe(0);
     expect(existsSync(join(ledgerRoot, "cases", "CASEF-POOL-202612"))).toBe(false); // derived, never written
   }, 60_000);
 });

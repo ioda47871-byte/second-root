@@ -254,12 +254,27 @@ describe("evaluateCandidate — hypotheses", () => {
 
 describe("isForbiddenInference — the refused-topic check, exported for the sales research record", () => {
   it("refuses ability to pay and IT skill as well as income and motivation", () => {
-    for (const t of ["支払い能力がありそう", "支払能力は低い", "これなら払える", "予算がない店", "予算が少なそう", "ITリテラシーが低い", "デジタルに弱い", "パソコンが苦手", "パソコンが使えない", "can afford it", "low digital literacy", "not tech-savvy", "ability to pay is high"]) {
+    for (const t of ["支払い能力がありそう", "支払能力は低い", "費用を払えそう", "予算がない店", "予算が少なそう", "ITリテラシーが低い", "デジタルに弱い", "パソコンが苦手", "パソコンが使えない", "can afford it", "low digital literacy", "not tech-savvy", "ability to pay is high"]) {
       expect(isForbiddenInference(t), t).toBe(true);
     }
   });
   it("lets ordinary structure hypotheses through", () => {
-    for (const t of ["施工事例を部位ごとにまとめると比べやすい可能性", "予算帯のプランを並べる構成", "営業時間をサイトと地図で揃える", "図面なしの相談の受け方を頁にする"]) {
+    for (const t of [
+      "施工事例を部位ごとにまとめると比べやすい可能性",
+      "予算帯のプランを並べる構成",
+      "営業時間をサイトと地図で揃える",
+      "図面なしの相談の受け方を頁にする",
+      "支払いは現金のみと公開",
+      "パソコン教室を併設",
+      "パソコンが使えるようになる講座",
+      "設備の稼働時間を掲載",
+      "面倒見のよい整備を案内",
+      "お忙しい方にも当日仕上げ",
+      "予算ありの相談を受け付け",
+      "カードで払える",
+      "苦手な方向けのメニュー",
+      "affordable plans listed",
+    ]) {
       expect(isForbiddenInference(t), t).toBe(false);
     }
   });

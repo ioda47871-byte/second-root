@@ -650,8 +650,9 @@
     {
       "id": "L-0001",
       "candidate_id": "C-0001",
-      "case_id": "CASEF-202612-001",
+      "case_id": "CASEF-202612-002",
       "linked_on": "2026-12-12",
+      "case_opened_on": "2026-12-12",
       "recorded_by": "owner"
     }
   ],

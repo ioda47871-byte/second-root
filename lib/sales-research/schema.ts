@@ -246,6 +246,12 @@ export const CaseLink = z.strictObject({
   candidate_id: CandidateRef,
   case_id: z.string().regex(/^CASEF?-20\d{2}(0[1-9]|1[0-2])-\d{3}$/),
   linked_on: IsoDate,
+  /**
+   * The case's opened_on in the case ledger (copied by `link` from the ledger). The research record stops taking
+   * effort / costs from min(linked_on, case_opened_on) on (check.ts EFFORT_AFTER_CASE_LINK); linking after the case
+   * was opened is refused (LINK_AFTER_CASE_OPENED).
+   */
+  case_opened_on: IsoDate,
   recorded_by: z.literal("owner"),
 });
 export type CaseLink = z.infer<typeof CaseLink>;

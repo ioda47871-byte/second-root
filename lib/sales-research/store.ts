@@ -14,8 +14,8 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import type { Actor } from "../case-ledger/actor";
-import { assertRootAllowed, atomicWrite, csvCell, DEFAULT_ROOT, ensureDir, LedgerError, MAX_INPUT_BYTES, withLock } from "../case-ledger/store";
+import { OwnerConfirmationError, type Actor, type OwnerAction, type OwnerGate } from "../case-ledger/actor";
+import { assertRootAllowed, atomicWrite, csvCell, DEFAULT_ROOT, ensureDir, LedgerError, MAX_INPUT_BYTES, withLock, type ActorOpts } from "../case-ledger/store";
 import { readXlsx, writeXlsx } from "../case-ledger/xlsx";
 import { applyArm, applyResearchActor } from "./actor";
 import { validateResearch, type Finding } from "./check";
@@ -31,8 +31,42 @@ export const DEFAULT_RESEARCH_ROOT = join(DEFAULT_ROOT, "sales-research");
 export const RECORD_FILE = "sales-research.json";
 export const WORKBOOK_FILE = "sales-research.xlsx";
 
+/**
+ * The research root both CLIs use when none is given: SR_SALES_RESEARCH_ROOT, else <business root>/sales-research,
+ * where the business root is the ledger's (given, else SR_BUSINESS_ROOT, else ~/second-root-business).
+ */
+export function defaultResearchRoot(businessRoot?: string, env: Record<string, string | undefined> = process.env): string {
+  return env.SR_SALES_RESEARCH_ROOT || join(businessRoot ?? (env.SR_BUSINESS_ROOT || DEFAULT_ROOT), "sales-research");
+}
+
 export function resolveResearchRoot(flag?: string): string {
-  return assertRootAllowed(flag ?? (process.env.SR_SALES_RESEARCH_ROOT || DEFAULT_RESEARCH_ROOT));
+  return assertRootAllowed(flag ?? defaultResearchRoot());
+}
+
+/** The id the owner retypes at the gate for this record (the ledger's gate asks for a case id). */
+export const RESEARCH_GATE_ID = "sales-research";
+/** Who writes; an owner write needs the owner's gate (the case ledger's ActorOpts, spec §4.5). */
+export type ResearchWriteOpts = ActorOpts & { now?: string };
+
+const OWNER_REASON: Partial<Record<RTable, string>> = { contacts: "contact_result", dnc_checks: "dnc_check", case_links: "case_link", decisions: "decision" };
+/** The owner-only rows a write adds: contact results, DNC checks, case links, decisions, meeting resolutions. */
+export function researchOwnerActions(current: ResearchRecord | null, next: ResearchRecord): OwnerAction[] {
+  const out: OwnerAction[] = [];
+  for (const t of R_TABLE_NAMES) {
+    const before = new Set(((current?.[t] ?? []) as RRow[]).map((r) => String(r.id)));
+    for (const row of next[t] as RRow[]) {
+      if (before.has(String(row.id))) continue;
+      const reason = OWNER_REASON[t] ?? (t === "hypotheses" && row.status !== "open" ? "meeting_resolution" : null);
+      if (reason) out.push({ ref: `${t}:${row.id}`, reasons: [reason], amount_jpy: null });
+    }
+  }
+  return out;
+}
+
+function gate(opts: { actor: Actor; ownerGate?: OwnerGate }, actions: OwnerAction[]) {
+  if (opts.actor !== "owner") return;
+  if (typeof opts.ownerGate !== "function") throw new OwnerConfirmationError("OWNER_GATE_REQUIRED", "a write by the owner needs the owner's gate");
+  opts.ownerGate(RESEARCH_GATE_ID, actions);
 }
 export const recordPath = (root: string) => join(assertRootAllowed(root), RECORD_FILE);
 export const researchWorkbookPath = (root: string) => join(assertRootAllowed(root), WORKBOOK_FILE);
@@ -66,8 +100,11 @@ function missingEvidence(root: string, current: ResearchRecord | null, next: Res
   return out;
 }
 
-/** Validate, bump the revision, write atomically under the lock. */
-export function saveResearch(rootIn: string, next: ResearchRecord, opts: { expectRevision: number; actor: Actor; now?: string }): { record: ResearchRecord; warnings: Finding[] } {
+/**
+ * Validate, bump the revision, then — for actor=owner — pass the owner's gate (after validation, so the owner is never
+ * asked to confirm a write that fails), then write atomically under the lock.
+ */
+export function saveResearch(rootIn: string, next: ResearchRecord, opts: ResearchWriteOpts & { expectRevision: number }): { record: ResearchRecord; warnings: Finding[] } {
   const root = assertRootAllowed(rootIn);
   ensureDir(root);
   const p = join(root, RECORD_FILE);
@@ -79,13 +116,14 @@ export function saveResearch(rootIn: string, next: ResearchRecord, opts: { expec
     if (!res.ok || !res.record) throw new LedgerError("RESEARCH_INVALID", res.errors);
     const missing = missingEvidence(root, current, res.record, opts.actor);
     if (missing.length) throw new LedgerError("RESEARCH_INVALID", missing);
+    gate(opts, researchOwnerActions(current, res.record));
     atomicWrite(p, canonicalResearchJson(res.record));
     return { record: res.record, warnings: res.warnings };
   });
 }
 
 /** Creates the store and an empty record (a study). Refuses when a record already exists. */
-export function initResearch(rootIn: string, opts: { actor: Actor; startedOn: string; salt?: string; fictional?: boolean; now?: string }) {
+export function initResearch(rootIn: string, opts: ResearchWriteOpts & { startedOn: string; salt?: string; fictional?: boolean }) {
   const root = assertRootAllowed(rootIn);
   ensureDir(root);
   for (const d of ["files", "mail", "notes", "exports"]) ensureDir(join(root, d));
@@ -108,13 +146,16 @@ export function initResearch(rootIn: string, opts: { actor: Actor; startedOn: st
     revision: 0,
     updated_at: opts.now ?? new Date().toISOString(),
   } as unknown as ResearchRecord;
-  return saveResearch(root, empty, { expectRevision: 0, actor: opts.actor, now: opts.now });
+  return saveResearch(root, empty, { ...actorOf(opts), expectRevision: 0, now: opts.now });
 }
+
+/** Only the actor and its gate (never other option fields) go on to saveResearch. */
+const actorOf = (o: ActorOpts): ActorOpts => (o.actor === "owner" ? { actor: "owner", ownerGate: o.ownerGate } : { actor: "claude" });
 
 const nextId = (prefix: string, rows: RRow[]) => `${prefix}-${String(rows.reduce((m, x) => Math.max(m, Number(String(x.id).slice(2)) || 0), 0) + 1).padStart(4, "0")}`;
 
 /** Append one row (values as typed; coerced by the column types). Returns the new row id. */
-export function addResearchRow(rootIn: string, table: RTable, values: Record<string, unknown>, opts: { actor: Actor; now?: string }) {
+export function addResearchRow(rootIn: string, table: RTable, values: Record<string, unknown>, opts: ResearchWriteOpts) {
   const root = assertRootAllowed(rootIn);
   if (!R_TABLE_NAMES.includes(table)) throw new LedgerError("TABLE_UNKNOWN");
   const known = new Set(rColumnsOf(table).map((c) => c.key));
@@ -128,12 +169,12 @@ export function addResearchRow(rootIn: string, table: RTable, values: Record<str
   if (table === "candidates") problems.push(...applyArm(row, rec.study.salt, true));
   if (problems.length) throw new LedgerError("ACTOR_REFUSED", problems.map((code) => ({ code, path: table })));
   const next = { ...rec, [table]: [...(rec[table] as RRow[]), row] } as ResearchRecord;
-  const out = saveResearch(root, next, { expectRevision: rec.revision, actor: opts.actor, now: opts.now });
+  const out = saveResearch(root, next, { ...actorOf(opts), expectRevision: rec.revision, now: opts.now });
   return { ...out, rowId: String(row.id) };
 }
 
 /** Evaluation snapshots for the given candidates (default: all) on `on`, appended (never replaces older snapshots). */
-export function evaluateCandidates(rootIn: string, opts: { on: string; actor: Actor; candidateIds?: string[]; now?: string }) {
+export function evaluateCandidates(rootIn: string, opts: ResearchWriteOpts & { on: string; candidateIds?: string[] }) {
   const root = assertRootAllowed(rootIn);
   const rec = loadResearch(root);
   const ids = opts.candidateIds ?? rec.candidates.map((c) => c.id);
@@ -147,7 +188,7 @@ export function evaluateCandidates(rootIn: string, opts: { on: string; actor: Ac
     rows.push(row);
     addedIds.push(String(row.id));
   }
-  const out = saveResearch(root, { ...rec, evaluations: rows } as ResearchRecord, { expectRevision: rec.revision, actor: opts.actor, now: opts.now });
+  const out = saveResearch(root, { ...rec, evaluations: rows } as ResearchRecord, { ...actorOf(opts), expectRevision: rec.revision, now: opts.now });
   return { ...out, added: addedIds };
 }
 
@@ -160,7 +201,7 @@ export function writeResearchWorkbook(rootIn: string, out?: string): string {
   return path;
 }
 
-export function importResearchWorkbook(rootIn: string, file: string, opts: { actor: Actor; dryRun?: boolean; now?: string }) {
+export function importResearchWorkbook(rootIn: string, file: string, opts: ResearchWriteOpts & { dryRun?: boolean }) {
   const root = assertRootAllowed(rootIn);
   const st = statSync(file);
   if (!st.isFile()) throw new LedgerError("INPUT_NOT_A_FILE");
@@ -175,7 +216,7 @@ export function importResearchWorkbook(rootIn: string, file: string, opts: { act
     if (!res.ok) throw new LedgerError("RESEARCH_INVALID", res.errors);
     return { record: rec, added: merged.added, skipped: merged.skipped, unchanged: false, warnings: res.warnings, workbookError: null };
   }
-  const saved = saveResearch(root, withImport, { expectRevision: rec.revision, actor: opts.actor, now: opts.now });
+  const saved = saveResearch(root, withImport, { ...actorOf(opts), expectRevision: rec.revision, now: opts.now });
   let workbookError: string | null = null;
   try {
     writeResearchWorkbook(root);

@@ -25,7 +25,8 @@
  *   stage --case ID --to STAGE --on DATE [--note TEXT]
  *   validate [--case ID]                    all cases when --case is omitted
  *   aggregate [--case ID] [--json] [--no-research]   includes the pre-case sales time of <root>/sales-research
- *                                           (derived, not copied; SR_SALES_RESEARCH_ROOT overrides the place)
+ *                                           (derived, not copied; SR_SALES_RESEARCH_ROOT overrides the place; a note on
+ *                                           stderr says when it is not included)
  *   to-xlsx --case ID [--out FILE]
  *   from-xlsx --case ID --in FILE [--accept-edits] [--dry-run]
  *   import-new --in FILE                    a filled-in blank template → a new case
@@ -64,7 +65,7 @@ import { WorkbookImportError } from "../../lib/case-ledger/workbook";
 import { existsSync, readFileSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { withResearchSales } from "../../lib/sales-research/ledger-bridge";
-import { loadResearch, RECORD_FILE } from "../../lib/sales-research/store";
+import { defaultResearchRoot, loadResearch, RECORD_FILE } from "../../lib/sales-research/store";
 
 const ALIASES: Record<string, TableName> = { time: "time_entries", expense: "expenses", material: "materials", note: "improvement_notes", change: "spec_changes", doc: "documents", payment: "payments" };
 const BOOL_FLAGS = new Set(["fictional", "json", "accept-edits", "dry-run", "no-research"]);
@@ -227,11 +228,13 @@ function main(argv: string[]): number {
       // here, in memory (lib/sales-research/ledger-bridge.ts). --no-research shows the ledger files alone.
       let records = listCaseIds(root).map((id) => loadCase(root, id));
       let research: Record<string, unknown> = { included: false };
-      const researchRoot = process.env.SR_SALES_RESEARCH_ROOT || join(root, "sales-research");
-      if (flags["no-research"] !== true && existsSync(join(researchRoot, RECORD_FILE))) {
+      const researchRoot = defaultResearchRoot(root);
+      if (flags["no-research"] === true) process.stderr.write("note: sales research not included (--no-research): pre-case sales time is missing from these totals\n");
+      else if (!existsSync(join(researchRoot, RECORD_FILE))) process.stderr.write(`note: sales research not included (no record at ${researchRoot})\n`);
+      else {
         const bridged = withResearchSales(records, loadResearch(researchRoot));
         records = bridged.records;
-        research = { included: true, derived_time_entries: bridged.derived_time_entries, derived_expenses: bridged.derived_expenses, synthesized_pools: bridged.synthesized_pools, warnings: bridged.warnings };
+        research = { included: true, root: researchRoot, derived_time_entries: bridged.derived_time_entries, derived_expenses: bridged.derived_expenses, synthesized_pools: bridged.synthesized_pools, warnings: bridged.warnings };
       }
       if (str(flags.case)) {
         const id = need(flags, "case");
