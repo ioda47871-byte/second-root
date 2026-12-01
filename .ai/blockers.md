@@ -11,6 +11,15 @@
 
 ## 未解除
 
+### DEMO-2026-12 — 提案デモの AI 生成の一般イメージの期限つき試行（Protected Scope、2026-12-01、OWNER MERGE ONLY の PR 待ち、未解除）
+
+- **変更案**: `docs/MVP_SPEC.md` §7.1 の最後に「試行の例外 DEMO-2026-12」の段落を足し、§7 と §7.1 の 4 か所の括弧書きでそこを指す。中立の ID DEMO-2026-12-A / -B の 2 件の営業提案デモだけで、(1) 業種の一般イメージ（具の無いベーグル、真後ろからの架空のモデル）の使用、(2) オーナーの端末の手動の Codex CLI の 1 回での生成（見込み客ごとに最大 5 枚・再試行なし）、(3) その見込み客に見せること、(4) 初回の Instagram DM かメールでの PNG・3 案の比較の PDF の添付、を認める。偽る画像（商品・作品の偽装、架空の作業記録・施術の結果・ビフォーアフター、スタッフ・店内の偽装、無許可の第三者の素材、品質・効果の証拠としての使用）は禁止のまま。合わせの注記: `docs/SECURITY.md`（画像の権利と出所）、`docs/operations/first-client-pipeline.md`（冒頭）、`docs/operations/store-screenshot-led-demo-poc.md`（G2 の実行経路）。
+- **理由**: 店の本物の写真が無い間の提案デモの商用の質。一般のイメージと偽る画像を分ける方針を、2 件・期限つきで確かめる（オーナー決定 2026-12-01）。
+- **影響**: 規則の文書だけ。コード・worker（IMAGE_FIRST の写真素材の段とその固定の文）・事前許可・CI・`.github`・DB・共有 URL・`PUBLIC_DEMO_ASSETS_ENABLED`・管理画面は不変。URL での共有は認めない。来歴・ID と店の対応・送ったファイルの記録はリポジトリの外の非公開の台帳だけ。品質承認の 7 項目は変えない（下げない）。
+- **rollback**: 段落と 4 か所の括弧書き・合わせの注記を削除する PR（1 commit の revert で戻る）、オーナーの記録と各承認の取り消しの記録、見せる・送るの停止、手元のデモを AI 画像なしの版へ。送ったファイルは呼び戻せない（相手に削除を依頼）。正式な納品の前には必ず本物の写真へ差し替えるか削除。
+- **必要な承認**: (a) この PR のオーナーのマージ（Claude は自律マージしない。§7 Protected Scope・MVP 重大変更）、(b) オーナーの記録 DEMO-2026-12（非公開。共有を含む形に改めたもの）、(c) 見込み客ごとの実行の承認 DEMO-2026-12-A-RUN / -B-RUN、(d) 画像ごとの承認、(e) 送るごとの記録と承認（宛先・文面・添付の SHA-256）、(f) 生成物の商用利用の規約の確認（オーナー）。
+- **解除条件**: 2026-12-31 か、各見込み客の営業の結果が決まった時の早い方で失効 → 上の rollback を実施して「解除済み」に移す。続ける・広げる場合は別の PR（OWNER MERGE ONLY）。
+
 ### DEV-066 の残りと品質改善の次の案（2026-10-20、人の判断待ちを含む）
 
 - 背景: controlled run（efb4bdb2、job b-c73a43b5-…）は 3 候補とも revise 18/25（brand_fit 3・generic_template_feel 3・他は 4）→ BLOCKED QUALITY_NOT_ACCEPTED。原因の調査（読み取りだけ）: revise は実際に次の候補を作っているが、(1) profile の direction・heroLayout.alignment・motion・confidence・rationale は screenshot に何も描かれない（写真の無い頁では palette.surface も、accent の motif が無ければ accent も）、(2) 頁の骨組み（節の順・見出し・英語の分類ラベル）は固定で、Instagram だけの店は事実が少なく短い頁になる、(3) 写真は出ない（Instagram の写真は使わない方針）、(4) 日本語の店名では display 書体が実質 2 通り、(5) review の notes は次の round に渡らない（DEV-034）。DEV-066 は (1) で round を無駄にしないようにした（品質基準は不変）
