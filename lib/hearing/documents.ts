@@ -48,7 +48,7 @@ export function buildRequestMessage(spec: Spec): string {
 
 // ---------- the printable question sheet ----------
 
-function describeCondition(c: Condition, bank: Bank, num: Map<string, number>): string {
+export function describeCondition(c: Condition, bank: Bank, num: Map<string, number>): string {
   if ("all" in c) return c.all.map((x) => describeCondition(x, bank, num)).join(" かつ ");
   if ("any" in c) return c.any.map((x) => describeCondition(x, bank, num)).join(" または ");
   if ("not" in c) return `「${describeCondition(c.not, bank, num)}」でない`;
