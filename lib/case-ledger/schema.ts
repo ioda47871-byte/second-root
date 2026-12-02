@@ -100,6 +100,13 @@ export const HearingItem = z.strictObject({
   superseded_by: z.string().regex(/^H-\d{4}$/).nullable(),
 });
 export type HearingItem = z.infer<typeof HearingItem>;
+/**
+ * Hearing rows whose evidence_ref is this file are DERIVED: mirrors of the hearing record (lib/hearing, sync-ledger),
+ * appended only through store.ts appendHearingRows. They are never edited (DERIVED_ROW_EDIT); a later mirror row
+ * supersedes them.
+ */
+export const DERIVED_HEARING_REF = "notes/hearing.json";
+export const isDerivedHearingRow = (row: { evidence_ref?: unknown }) => row.evidence_ref === DERIVED_HEARING_REF;
 
 /** 素材: requested → received → verified (or rejected), with rights and consent kept on the same row. */
 export const MATERIAL_KINDS = ["photo", "logo", "text", "menu", "map", "document", "other"] as const;
