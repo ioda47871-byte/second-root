@@ -12,7 +12,7 @@
 
 1. **正本は JSON（1 案件 = 1 ファイル `case.json`）**。Excel（.xlsx）は JSON から**生成する見る用のブック**で、同時に**新しい行を足す入力口**にもなる。取り込みは「行IDの無い行 = 新規として追記」だけで、既存の行の書き換え・削除はブックからは受け付けない。だから同じ数字を 2 か所に打つことがない。
 2. 置き場は repo の外の **`~/second-root-business/`（0700、ファイルは 0600）**。repo には スキーマ・検査・架空のデータ・匿名化した学び だけを置く。`$HOME` そのもの・git の作業ツリーの中・`~/sr-runs/` の下は置き場として拒否する（`ROOT_FORBIDDEN_*`）。
-3. **人が決めることを AI が決めない**ための見張りを書き込みの前に置く: 書き込みには必ず実行者（`--by owner|claude` か `SR_LEDGER_ACTOR`、既定なし）が要り、記録した人の列はそこから付く。claude の書き込みでは、ヒアリングの「確定」・仕様変更の承認・書類の金額・入金・素材の確認・既存の行の書き換えを拒否する。AI の下書きは確定にできず、価格・契約条件・お客様の希望を AI が下書きしない。
+3. **人が決めることを AI が決めない**ための見張りを書き込みの前に置く: 書き込みには必ず実行者（`--by owner|claude` か `SR_LEDGER_ACTOR`、既定なし。Claude のセッションでは claude に固定し、金額・入金・契約・承認などオーナーだけの操作は本物の端末での打ち直しが要る、§4.5）が要り、記録した人の列はそこから付く。claude の書き込みでは、ヒアリングの「確定」・仕様変更の承認・書類の金額・入金・素材の確認・既存の行の書き換えを拒否する。AI の下書きは確定にできず、価格・契約条件・お客様の希望を AI が下書きしない。
 4. 作業時間は **誰の時間（種類）× 何のため（目的）** の 2 軸で 1 行。オーナーの拘束・AI の処理・お客様待ち × 営業・この案件の制作・初回の研究開発・再利用できる資産 を、1 時間を二重に数えずに両方の軸で集計する。AI の時間は現金 0 円でも**利用枠（capacity）**を使うものとして記録する。
 
 ## 1. 調査（作り直さないもの・つなぐもの）
@@ -84,7 +84,7 @@
 | 仕様変更と承認 | `requested_by`（customer / owner / producer）・`summary`・`scope`（in_scope / out_of_scope / unknown）・`counts_as_revision`・`status`（proposed / approved / rejected / withdrawn / done）・`approved_by`（customer / owner）・`approved_on`・`estimate_minutes` | 承認・完了には承認した人と日付（`APPROVED_WITHOUT_APPROVER`）、承認の行を Claude は記録しない（`APPROVAL_BY_CLAUDE`）。契約の範囲内かと修正回数に数えるかはオーナーの判断で、決まるまで unknown / null。Claude の行でこれを埋めるには根拠が要る（`CONTRACT_JUDGEMENT_WITHOUT_EVIDENCE`） |
 | 作業時間 | `date`・`minutes`・**`kind`（誰の時間）×`purpose`（何のため）**・`stage`（S1〜S7・D1〜D10・OTHER）・`actor`・`basis`・`started_at` / `ended_at`・`ai_pool`・`ai_runs` | §4.3 |
 | 経費 | `amount_jpy`・`category`・`paid_by`（second_root / customer）・`reimbursable`・`basis`・`receipt_ref`・`entered_by` | Claude が入れるのは領収書があるときだけ（`EXPENSE_WITHOUT_RECEIPT`）。お客様が払ったものは費用に入れないが、忘れないように記録する |
-| 書類（見積・契約・請求・領収） | `kind`・**`status`**（not_started / drafted / sent / accepted / signed / rejected / void / paid）・`label`（着手金・残金など）・`amount_jpy_tax_included`・`entered_by`・`issued_on`・`due_on`・`related_doc_id`・`doc_ref` | **状態だけを持ち、条件は持たない**。条件の文面は `doc_ref` が指す非公開の書類にある。金額はオーナーだけ（`AMOUNT_NOT_OWNER_ENTERED`）。期日と名目（着手金など）も条件なので、Claude の行では `doc_ref` が要る（`CONTRACT_JUDGEMENT_WITHOUT_EVIDENCE`）。送付以降は発行日が要る |
+| 書類（見積・契約・請求・領収） | `kind`・**`status`**（not_started / drafted / sent / accepted / signed / rejected / void / paid）・`label`（着手金・残金など）・`amount_jpy_tax_included`・`entered_by`・`issued_on`・`due_on`・`related_doc_id`・`doc_ref` | **状態だけを持ち、条件は持たない**。条件の文面は `doc_ref` が指す非公開の書類にある。金額はオーナーだけ（`AMOUNT_NOT_OWNER_ENTERED`）。お客様の判断の記録（見積の accepted・契約の signed・請求の paid、契約は下書き not_started / drafted より先の状態全て）も Claude は記録しない（`CUSTOMER_APPROVAL_BY_CLAUDE`）。期日と名目（着手金など）も条件なので、Claude の行では `doc_ref` が要る（`CONTRACT_JUDGEMENT_WITHOUT_EVIDENCE`）。送付以降は発行日が要る |
 | 入金 | `invoice_id`・`received_on`・`amount_jpy`・`method`・`confirmed_by`（owner だけ） | 請求書を指す（`PAYMENT_INVOICE_UNKNOWN`）。請求額を超えると注意 |
 | 改善メモ | `area`・`observation`・`proposal`・`private_detail`（非公開）・`public_summary`（匿名）・`publishable` | 公開してよい行には匿名の要約が要り、名前・連絡先・URL・金額・住所が入っていると拒否（`LEARNING_NOT_ANONYMOUS`、§7） |
 
@@ -105,11 +105,41 @@
 
 ### 4.4 書き込む人（actor）と、その限界
 
-- 記録を書き換える全てのコマンド（new・pool・add・stage・from-xlsx・import-new）は実行者を名乗る: `--by owner|claude`、または環境変数 `SR_LEDGER_ACTOR`。**既定は無い**（無ければ使い方の誤り）。両方あって食い違えば拒否。
+- 記録を書き換える全てのコマンド（new・terms・pool・add・stage・from-xlsx・import-new）は実行者を名乗る: `--by owner|claude`、または環境変数 `SR_LEDGER_ACTOR`。**既定は無い**（無ければ使い方の誤り）。両方あって食い違えば拒否。ただし Claude のセッションでは claude に固定（§4.5）。
 - 記録した人の列（`recorded_by`・`entered_by`・入金の `confirmed_by`）は実行者から付く。CLI の key=value で書けば拒否（`RECORDER_FIELD_IS_SET_BY_ACTOR`）、ブックで別の人を書いた行は拒否（`RECORDER_OVERRIDE`）、空なら実行者が入る。
-- 実行者が claude のときに拒否するもの: 確定のヒアリング（`CONFIRMED_BY_CLAUDE_ACTOR`）、仕様変更の承認（`APPROVAL_BY_CLAUDE_ACTOR`）、書類の金額（`AMOUNT_BY_CLAUDE_ACTOR`）、入金（`PAYMENT_BY_CLAUDE_ACTOR`）、素材の確認（`VERIFIED_BY_CLAUDE_ACTOR`）、`--accept-edits`（`ACCEPT_EDITS_BY_CLAUDE_ACTOR`）、段階を contracted / paid / closed / lost / cancelled にすること（`STAGE_BY_CLAUDE_ACTOR`）、`private_terms` の変更（`TERMS_BY_CLAUDE_ACTOR`）、契約の判断を根拠なしに埋めること。
+- 実行者が claude のときに拒否するもの: 確定のヒアリング（`CONFIRMED_BY_CLAUDE_ACTOR`）、仕様変更の承認（`APPROVAL_BY_CLAUDE_ACTOR`）、書類の金額（`AMOUNT_BY_CLAUDE_ACTOR`）、書類のお客様の承認（accepted / signed / paid、下書きより先の契約。`CUSTOMER_APPROVAL_BY_CLAUDE_ACTOR`）、入金（`PAYMENT_BY_CLAUDE_ACTOR`）、素材の確認（`VERIFIED_BY_CLAUDE_ACTOR`）、`--accept-edits`（`ACCEPT_EDITS_BY_CLAUDE_ACTOR`）、段階を contracted / paid / closed / lost / cancelled にすること（`STAGE_BY_CLAUDE_ACTOR`）、`private_terms` の変更（`TERMS_BY_CLAUDE_ACTOR`）、契約の判断を根拠なしに埋めること。
 - オーナーが `--accept-edits` で既存の行を直すと、その行の記録者はオーナーになり、直す前の記録者は `imports[].edited[].recorder_was` に残る。Claude が書いた行の `files/`・`mail/`・`docs/`・`notes/` の根拠は、`cases/<id>/` の下に実在しなければならない（`EVIDENCE_FILE_MISSING`）。
-- **限界**: これは正直な間違いを止める見張りで、不正を止める仕組みではない。CLI を動かせる者は誰でも `--by owner` と名乗れるし、JSON を直接書き換えることもできる。守っているのは「AI のセッションが、人が決めることをうっかり埋める」ことだけ。**オーナーが Claude のセッションに `SR_LEDGER_ACTOR=claude` を設定するまでは、この見張りは Claude が毎回 `--by claude` を付けることに頼っている**。設定するかどうか・どこに設定するかはオーナーが決める（この作業では設定していない）。
+- **限界**: これは正直な間違いを止める見張りで、不正を止める仕組みではない。CLI を動かせる者は誰でも `--by owner` と名乗れるし、JSON を直接書き換えることもできる。守っているのは「AI のセッションが、人が決めることをうっかり埋める」ことだけ。Claude のセッションでの扱いは §4.5（設定の変更なしに、Claude のセッションでは実行者が claude に固定される）。
+
+### 4.5 実行者の限定的な自動判定と、オーナーだけの操作の端末での確認
+
+オーナーの方針（2026-11-30）: Claude の操作をオーナーの操作と取り違えない。自己申告や環境変数は認証ではない。契約の金額・入金・お客様の承認は、引き続き人がはっきり確認する。今の隔離・権限・コマンドの承認の設定は変えない。
+
+**何が変わるか（コードだけ。`lib/case-ledger/actor.ts`・`store.ts`・`scripts/case-ledger/cli.ts`）**
+
+1. **Claude のセッションでは実行者が claude に固定される**。Claude Code は Bash ツールで動かすコマンドの環境に `CLAUDECODE=1`（と `CLAUDE_CODE_ENTRYPOINT`）を入れる。CLI はどちらかが空でなければ（`isClaudeSession`）実行者を claude にする。`--by` は要らない（`--by claude` は付けてもよい）。`--by owner` と `SR_LEDGER_ACTOR=owner` は `OWNER_CLAIM_FROM_CLAUDE_SESSION` で拒否（終了コード 1、何も書かない）。それ以外の場所（オーナーの端末）では、これまでどおり `--by` か `SR_LEDGER_ACTOR` が必須で既定は無い。
+   - **安全側に倒れる**: オーナーのシェルの `SR_LEDGER_ACTOR=owner` が Claude のセッションに受け継がれても、Claude がオーナーになることはなく、Claude の書き込みが全部 `OWNER_CLAIM_FROM_CLAUDE_SESSION` で止まるだけ（Claude は書けなくなる）。そのときは Claude のセッションからその変数を外してもらう。
+2. **実行者が owner の書き込みは、全て本物の端末が要る**（普通の行も含む）。端末の条件は `process.stdin.isTTY && process.stdout.isTTY`。満たさなければ `OWNER_CONFIRMATION_NEEDS_TTY` で拒否（何も書かない）。普通の行（作業時間・経費・未確定のヒアリング・`stage meeting` など）は、端末であれば**何も聞かない**。
+3. **オーナーだけの操作は、端末での打ち直しが要る**。書き込みが次のどれかを含むとき、CLI は一覧を出し、オーナーに**案件ID と、出した金額をひとつずつ打ち直して**もらう（どちらも NFKC で揃えるので、全角の英数字・`,`・`円` は読める）。打ち直しが違えば `OWNER_CONFIRMATION_MISMATCH`、入力が終われば `OWNER_CONFIRMATION_ABORTED`。どれも**何も書かない**。
+   - 金額（書類の `amount_jpy_tax_included`）、入金、契約（書類の kind=contract）、お客様の承認（見積の accepted・契約の signed・請求の paid・下書きより先の契約・お客様が決めた確定のヒアリング・承認 / 完了の仕様変更）
+   - `--accept-edits`（実際に直す行があるとき）、`terms`（`private_terms` の変更）、段階を contracted / paid / closed / lost / cancelled にすること
+   - `--accept-edits` で金額のある行を直すときは、`55,000 円 → 60,000 円` のように**直す前と後**を出し、後の金額を打ち直してもらう。直して金額やお客様の承認が消える行も、オーナーだけの操作として一覧に出す。
+   - 取り込み（`from-xlsx`・`import-new`）では、足す行・直す行のうちオーナーだけのものと `--accept-edits` を 1 つの一覧にまとめて 1 回で確認する。`--dry-run` は書かないので確認しない（端末も要らない）。
+   - **確認の前に検査する**: 書き込みが検査（`validateCase` と根拠のファイル）で拒否されるものなら、確認を聞く前に拒否する。打ち直した後で拒否されることはない（ロックと版の衝突だけは、確認の後に起こりうる）。
+   - **最初の `private_terms`**（`new --private-terms` と雛形の案件シート）は打ち直しの対象にしない。語を足すことは公開の学びを厳しくするだけで、後から外す（緩める）のは `terms` で、オーナーだけ・打ち直しあり。Claude が案件を作るときに入れてもよい。
+   - Claude の Bash には端末が無い。だから Claude は、環境変数を外しても（1 をすり抜けても）、端末を偽らない限りオーナーとして書けない。
+4. **ライブラリでも確認は省けない**: store の書き込み（`createCase`・`ensurePool`・`addRow`・`setStage`・`setPrivateTerms`・`importCaseWorkbook`・`importNewCase`）は、実行者が owner なら確認の関数（`ownerGate`）が必須（型: 引数がまとまったものは `{ actor: "claude" } | { actor: "owner"; ownerGate }`、実行者を別の引数で渡す `setStage`・`setPrivateTerms` は多重定義で、実行者が "claude" のときだけ `ownerGate` を省ける。渡されなければ実行時にも `OWNER_GATE_REQUIRED` で拒否）。CLI は端末の確認（`makeOwnerGate`）を渡す。テストは「信頼した確認」（何も聞かずに通す関数）を明示して渡す。低い層の `saveCase` は対象外（上の関数だけが使う）。
+5. claude の書き込みで人の決めることを拒否する見張り（§4.4）はそのまま。書類のお客様の承認（accepted / signed / paid、下書きより先の契約）も claude では拒否する（`CUSTOMER_APPROVAL_BY_CLAUDE_ACTOR`、検査でも `CUSTOMER_APPROVAL_BY_CLAUDE`）。
+   - 検査の `CUSTOMER_APPROVAL_BY_CLAUDE` は、保存のたびに**記録の全体**を見る（足した行だけではない）。この規則より前に Claude が承認の状態の書類を書いていた案件は、その行を直すまで**誰の書き込みも保存できない**（読み・集計・`to-xlsx` はできる）。直し方: オーナーが Excel でその行の状態を直し（または金額などと合わせて正しく打ち直し）、自分の端末で `--accept-edits` を付けて取り込む。直した行の記録者はオーナーになる（§4.4）。
+
+**これは認証ではない（正直な限界）**: 1 も 2 も、わざとすり抜けるプロセスは偽れる。環境変数は外せるし、`script` などで疑似端末を作れば確認に答えられる。JSON を直接書き換えることもできる。上げているのは「うっかり」と「手軽な取り違え」の壁で、**本当の守りは引き続きオーナーが見ること**（取り込みの結果・`aggregate`・`imports[]` の記録）。
+
+**オーナーの作業への影響**
+- オーナーとしての書き込みは、全て自分の端末で行う（普通の行は何も聞かれない）。大事な項目（金額・入金・契約・お客様の承認・`--accept-edits`・`terms`・契約以降の段階）では、1 回の確認（案件ID と金額の打ち直し）が増える。
+- Excel で金額・入金・契約・お客様の承認（見積の accepted・契約の signed・請求の paid・確定のヒアリングなど）の行を足した、または既存の行を直したブックは、**オーナーが自分の端末で取り込む**（Claude には取り込めない。Claude の取り込みは `*_BY_CLAUDE_ACTOR` で止まり、`--by owner` は 1 で止まる）。普通の行だけのブックは、これまでどおり Claude が（claude として）取り込める。同じブックの 2 回目の取り込みは、取り込み済みの行を飛ばして何も書かないので、Claude が実行できる。
+- 置き場が別の Linux ユーザー（`sr-designgen`）の 0700 のときは、オーナーは自分の WSL の端末から `sudo -u sr-designgen -H bash -lc '…'` で CLI を動かす（sudo は端末をそのまま渡すので確認ができる。`sudo` は環境を消すので `--by owner` を明示する）。
+
+**なぜ設定を変えなくてよいか**: 判定に使うのは、Claude Code が自分の Bash の環境に**すでに入れている**変数と、端末の有無だけ。どちらも Claude のセッションの側で今すでにそうなっている。権限・フック・コマンドの承認・`SR_LEDGER_ACTOR` の設定・置き場の権限のどれにも触らず、CLI の判定を足しただけ。外したくなれば、コードを戻せば元どおりになる。
 
 ## 5. Excel との往復（`workbook.ts`・`xlsx.ts`）
 
@@ -193,7 +223,7 @@ npx tsx scripts/case-ledger/cli.ts export-csv | learnings [--case ID]
 - 書き込みは 一時ファイル → fsync → rename → ディレクトリの fsync。Windows のドライブ（`/mnt/c` など）ではディレクトリの fsync ができないことがあり、そのときはファイルの fsync だけになる。
 - xlsx の読み取りは正規表現で XML を切り出す。どれも最短一致で入れ子を持たないので、最悪でもおおむね入力の長さに比例する時間で済む見込みだが、解析の上限は ZIP の上限（展開後 30 MB・500 エントリ、入力ファイル 20 MB）で抑えているだけで、計測はしていない。
 - 1 案件の取り込みの記録（`imports`）は 2000 件まで。超えるとその案件はブックから取り込めなくなる（CLI の `add` は使える）。1 件の案件でそこまで取り込む運用は想定していない。
-- 実行者（§4.4）は自己申告で、不正は止められない。
+- 実行者（§4.4）は自己申告で、不正は止められない。Claude のセッションの判定と端末での確認（§4.5）は壁を上げるが、認証ではない（環境変数は外せ、疑似端末は作れる）。
 
 ## 11. まだ確かめていないこと・次の段
 
