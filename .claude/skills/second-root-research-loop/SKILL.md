@@ -36,7 +36,7 @@ node --import tsx scripts/design-research/research.ts inbox-scan
 | 「続きから」「研究の状況」・新しいセッション | `status` を読み、今の段階と次の1手を短く伝える。オーナー待ちがあればそれを先に出す |
 | 新しい run が届いた（`inbox-scan` が出す未記録の bundle） | §0 の 1〜4 を自動で行う（`intake` → §2 のレビュー画面 → 判断を聞く） |
 | 「改善して」（＋理由） | `decide <entry> --decision revise --words "<原文>" --reason … --keep … --improve … --brief briefs/<shop>-<next>.md` → brief を書く／直す → 指示文と承認パケットの準備（§3） |
-| 「成功例として保存」 | `decide <entry> --decision adopt --words "<原文>" --reason …`。CP-* 研究事例への登録は別作業（オーナーに聞く） |
+| 「成功例として保存」 | `decide <entry> --decision adopt --words "<原文>" --reason …`。CP-* 研究事例への登録は別作業（オーナーに聞く）。2026-12-04 以降、adopt は研究の証拠の記録であり、新しい店のデザインの参照元・テンプレートにしない（`docs/design/site-production-sop.md`）。この研究ループは、制作標準手順による制作では使わない（直すのは後の別の承認） |
 | 「不採用」 | `decide <entry> --decision reject --words "<原文>" --reason …`。失敗の理由は次の方向案で避ける |
 | 「次の店へ」 | `next-shop`（キューの先頭の架空店舗へ）。今の店が判定待ちなら拒否される: 先に判断を聞く。オーナーが「外して」と言ったときだけ `--force-close` |
 
