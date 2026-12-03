@@ -200,6 +200,8 @@ B方式の試作を作るなら、`index.html` と `style.css` だけを作る�
 - 方向案の固定部分 (比喩、Hero の型、流れ、PC と SP の組み方) と、生成側に任せる部分を分ける
 - 過去の自作の成功例を参照として渡さない。参考サイトの画面写しも渡さない。渡すのは、こちらで書いた
   原則・寸法と、自分で描いた抽象の骨組み図だけ
+- 注意: B方式の指示文の型は、今のコードが `research` に CP の事例 ID を 1 件以上求める (`references/route-constraints.md` の
+  「参照」の注)。型を変えるまで、新しい店のデザインには使わない。使う場合はコードの求める範囲だけで、その旨を報告書に書く
 - B方式の指示文は `phase2f_open_direction_v1` の JSON として出し、`buildDesignPrompt` に組ませる
   (`references/route-constraints.md`)。組まれた prompt の文字数と SHA-256 を記録する。実行はしない
 
