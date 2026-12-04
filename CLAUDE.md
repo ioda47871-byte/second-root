@@ -22,6 +22,7 @@ HUMAN-017 / HUMAN-018、Production・Staging・DB・worker・timer・実営業�
 
 - `.claude/skills/frontend-design/` は Anthropic 公式 `frontend-design` v1.1.1 の無改変の写し (Apache 2.0、出典は同じ場所の `PROVENANCE.md`)。
 - 店舗サイトのデザインでは、Second Root の規則が公式スキルより優先する。事実パックと Identity Lock (店舗の事実を作らない)、B方式 (`B_html_prototype`) の JS・通信・書体・アセットの制約、実装レーンの CSS と書体の許可一覧を、公式スキルの提案 (動き、Web フォント、画像) で緩めない。店舗デザインの手順は `second-root-design-director` スキル (DEV-133、PR #170) に従う。
+- 店舗サイトの制作の全体の流れは `docs/design/site-production-sop.md` (制作標準手順、オーナー決定 2026-12-04) に従う。その回ごとに優良な実在サイトを探して再構築・改良する。過去の自作の成功例はデザインの参照元にしない (研究の記録として残す)。
 
 ## デザイン研究ループ (Issue #302 P5)
 
