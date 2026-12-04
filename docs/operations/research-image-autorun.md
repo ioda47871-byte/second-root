@@ -57,8 +57,11 @@ sudo bash $S apply --bundle $B --expect <SHA256SUMS の SHA-256> --yes
 研究の CODEX_HOME（例 `.codex-srimg-mkstudy`）に、ChatGPT のサインインが要る。オーナーの利用者で（sudo なしで）一度だけ打つ。
 
 ```bash
+install -d -m 700 "$HOME/.codex-srimg-<名前>"         # 無ければ作る（srimg は 700 のフォルダだけを使う）
 env -u OPENAI_API_KEY -u CODEX_API_KEY -u OPENAI_BASE_URL CODEX_HOME="$HOME/.codex-srimg-<名前>" codex login --device-auth
 ```
+
+MKSTUDY-2026-12 の `.codex-srimg-mkstudy` は、手動の生成でサインイン済み。
 
 そのうえで、入れた unit と同じ設定で、srimg の点検を一度だけ動かす（生成はしない。利用枠を使わない）。
 
@@ -102,6 +105,8 @@ sudo bash $S enable --yes                            # スイッチを入れ、t
 
 - Claude が依頼を置く（`srimg-request.py`）。runner は次の回（10 分以内）に 1 件を拾う。
 - 承認の前に `srimg probe` で点検する。サインインが無い・メモリが足りない・同じ CODEX_HOME の手動の生成が動いている等で通らなければ、承認を作らずに「deferred」として延ばし、次の回にもう一度試す（起動の枠を使わない）。
+- その研究の承認（手動を含む）の生成が動いている最中なら、凍結せずに「deferred」で延ばす。
+- 延ばした研究は、その回は飛ばし、ほかの研究の依頼へ進む（1 つの研究の不具合が、ほかの研究を止めない）。
 - 利用枠の使った割合が上限以上なら、これも「deferred」で延ばす。利用枠は ChatGPT のアカウントごとなので、すべての研究の受領書の記録を見る。
 - 結果は次の場所に置かれる。
   - `/srv/sr-srimg/results/<研究 ID>/status/<承認 ID>.json`: finished、stopped、rejected、deferred と、その理由。
@@ -159,13 +164,17 @@ sudo systemctl restart sr-jail-claude.service         # jail から受け渡し�
 - スイッチを切り、すべての事前承認を `.revoked` にする（入れ直しても、古い事前承認は生き返らない）。
 - `/etc/sr-srimg` と `/srv/sr-srimg` は記録として残す（消すかはオーナーの判断）。
 
+## 6.4 残る小さな危険（受け入れたもの）
+
+- 点検（probe）が CODEX_HOME の lock を放してから、承認の事前点検が取り直すまでの短い間に、オーナーが同じ CODEX_HOME で手の生成を始めると、承認の記録の後で止まり、研究が凍結され、その承認の上限の起動の枠が使われたままになる。自動実行を有効にしている研究では、同じ CODEX_HOME で手の生成をしない。
+
 ## 6.5 版の更新（入れ直し）
 
 新しい srimg は SHA-256 が変わり、古い承認の記録を扱えない（ack-halt・resolve も断る）。次の順で行う。
 
 1. `disable` を打ち、動いている 1 件が終わるのを待つ。
 2. すべての停止を片づけ、凍結を解く（`ack-halt`・`resolve`・`unfreeze`）。
-3. 新しい束で `check` → `apply`。`apply` は、runner が動いている、timer が有効、研究が凍結中のどれかなら断る。
+3. 新しい束で `check` → `apply`。`apply` は、runner が動いている、timer が有効、研究が凍結中、確かめていない停止か結果の分からない回が残る承認がある、のどれかなら断る。
 4. 事前承認は古い srimg の SHA-256 を固定しているので、研究ごとに `approve-study` を打ち直す。
 5. `smoke` → `enable`。
 
