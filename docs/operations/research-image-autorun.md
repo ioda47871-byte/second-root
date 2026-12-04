@@ -22,13 +22,25 @@ Claude（毎回）            : 結果を読む → 技術の検査・目視の�
 
 ## 1. 導入（オーナー、WSL の root、一度だけ）
 
-Claude が、束（runner・srimg v2.1・unit・drop-in・設置の道具）の場所と、`SHA256SUMS` の SHA-256 を知らせる。
+Claude が `make_bundle.py` で束（runner・srimg v2.1・unit・timer・drop-in・設置の道具・`SHA256SUMS`）を作り、次の 3 つを知らせる。
+
+- 束の場所
+- `SHA256SUMS` の SHA-256（`--expect` に使う）
+- `srimg-autorun-setup.sh` の SHA-256
+
+束は Claude が書ける場所にあるので、設置の道具そのものを、まず root だけが読める場所へ写し、手で確かめてから動かす。
 
 ```bash
-B=<束のフォルダ>; S=$B/srimg-autorun-setup.sh
+B=<束のフォルダ>
+sudo install -d -m 0700 /root/sr-srimg-setup
+sudo install -m 0700 $B/srimg-autorun-setup.sh /root/sr-srimg-setup/
+sudo sha256sum /root/sr-srimg-setup/srimg-autorun-setup.sh          # Claude が知らせた値と同じか、目で確かめる
+S=/root/sr-srimg-setup/srimg-autorun-setup.sh
 sudo bash $S check --bundle $B --expect <SHA256SUMS の SHA-256>      # 読むだけ
 sudo bash $S apply --bundle $B --expect <SHA256SUMS の SHA-256> --yes
 ```
+
+`check` と `apply` は、束のファイルを root だけが読める一時の場所（`/root/.sr-srimg-stage.*`、0700）へ一度だけ写す。そのうえで、写しの `SHA256SUMS` が `--expect` と同じこと、各ファイルがその `SHA256SUMS` と同じこと（設置の道具も含む）を確かめ、以後は写しだけを使う。リンクのファイルは断る。`/usr/local/lib/sr-srimg/SHA256SUMS` には、照合した束の行をそのまま入れ（入れた物から作り直さない）、入れた後にもう一度照合する。
 
 `apply` は次を行う。
 
@@ -45,8 +57,12 @@ sudo bash $S approve-study --study mkstudy-2026-12 --not-after 2026-12-31T14:59:
   --max-materials 39 --max-launches 78 --codex-home .codex-srimg-mkstudy --prefix MKSTUDY-IMG- --yes
 ```
 
-- 上限と期限は、その研究の例外を超えない値にする。MKSTUDY-2026-12 は 39 素材・78 回・2026-12-31 まで。
-- 期限は今から 90 日以内にする。runner は、同じ接頭辞の手動と自動の承認のすべてから、使った起動と予約した素材を数える。
+- 上限と期限は、その研究の例外を超えない値にする。**`approve-study` は、研究の例外の上限そのものは確かめられない**（例外は規則の文書にあり、道具は読まない）。値はオーナーが例外と見比べて書く。
+- 期限は今から 90 日以内にする（道具が断る）。
+- runner は、同じ接頭辞の手動と自動の承認のすべてを数える。
+  - 起動は、承認ごとに「与えた上限」と「使った数」の大きい方を数える。使わなかった枠は、ほかの承認に回さない。
+  - 素材は、素材の ID と、そのプロンプトの SHA-256 の両方で予約を数える。名前を変えた同じプロンプトも重複として断る。
+- MKSTUDY-2026-12 は、今の承認（試作 R2・R3、本生成 A・B）で、例外の起動の上限（試作 6・本生成 A 60・本生成 B 12、計 78）をすでに与え切っている。この数え方では、MKSTUDY-2026-12 に自動実行の枠は残っていない。自動で作るには、規則で新しい枠を決め、それに合わせて `approve-study` を書く。
 - 利用枠の上限は `--max-usage-percent`（既定 90）。新しい研究は、その研究の `approve-study` を書くまで動かない。
 
 ## 3. 有効にする（オーナー、root）
@@ -66,12 +82,27 @@ sudo bash $S enable --yes                            # スイッチを入れ、t
 
 ## 5. 止まったとき（オーナー）
 
-srimg が止まると、runner はその研究を凍結する（時間切れを含む）。凍結すると、次の依頼を拾わない。原因を確かめてから、オーナーの利用者で次を打つ。
+runner は、次のときにその研究を凍結する。凍結すると、解除まで次の依頼を拾わない。
+
+- srimg が止まったとき（時間切れを含む。時間切れの作り直しは、今までどおりオーナーの確認が要る）
+- 承認の記録を作った後の事前点検（サインイン・箱・設定）で止まったとき
+- 前の実行が途中で終わったとき（強制終了・メモリ不足・時間切れ）。runner は実行中の印を残し、次の回でそれを見つけて凍結する
+- 実行中に予想していない例外が起きたとき
+
+原因を確かめてから、オーナーの利用者で次を打つ。自動の承認は、承認の記録が結果の場所を指しているので、srimg のどのコマンドにも `--auto-store /srv/sr-srimg/results` を付ける。
 
 ```bash
-python3 -I /usr/local/lib/sr-srimg/srimg.py ack-halt --approval <承認 ID> --confirm <承認 ID> --auto-store /srv/sr-srimg/results
-python3 -I /usr/local/lib/sr-srimg/srimg-autorun.py unfreeze --study <研究 ID> --confirm <研究 ID>
+L=/usr/local/lib/sr-srimg; R=/srv/sr-srimg/results
+python3 -I $L/srimg.py status   --approval <承認 ID> --auto-store $R
+python3 -I $L/srimg.py ack-halt --approval <承認 ID> --confirm <承認 ID> --auto-store $R   # 停止を確かめた
+python3 -I $L/srimg.py resolve  --approval <承認 ID> --exec <回の番号> --auto-store $R       # 結果の分からない回を片づける
+python3 -I $L/srimg.py run      --approval <承認 ID> --confirm-run <承認 ID> --auto-store $R   # 続きを手で動かすとき
+python3 -I $L/srimg-autorun.py unfreeze --study <研究 ID> --confirm <研究 ID>
 ```
+
+- `unfreeze` は、その研究に、確かめていない停止か結果の分からない回がある承認が残っていると断る。先に `ack-halt` か `resolve` を打つ。
+- 手で `run` を打つ道は、runner の研究の上限（起動・素材・利用枠）を確かめない。承認の記録の上限の中でだけ動く。
+- `systemctl stop` で止めると、unit は `KillMode=mixed` で、まず runner に SIGTERM を送り、60 秒後に残りを止める。runner は実行中の印を残して終わるので、次の回でその研究は凍結される。
 
 ## 6. 取り消しと停止（オーナー、root）
 
@@ -83,12 +114,18 @@ sudo systemctl stop sr-srimg-autorun.service          # 動いている 1 件も
 
 完全に外すとき:
 
-1. `disable` を打つ。
-2. 次を消し、`daemon-reload` してから jail を再起動する。
-   - `/etc/systemd/system/sr-srimg-autorun.{service,timer}`
-   - `/etc/systemd/system/sr-jail-claude.service.d/sr-srimg.conf`
-   - `/usr/local/lib/sr-srimg`
-3. `/etc/sr-srimg` と `/srv/sr-srimg` は記録として残す（消すかはオーナーの判断）。
+```bash
+sudo bash $S uninstall --yes
+sudo systemctl restart sr-jail-claude.service         # jail から受け渡しのフォルダを外す（Remote Control が 1 回切れる）
+```
+
+`uninstall` は次を行う。
+
+- timer を止めて無効にし、動いている 1 件を止める。
+- unit・timer・jail の drop-in・`/usr/local/lib/sr-srimg` を消し、`daemon-reload` する。
+- オーナーと sr-designgen を、グループ `sr-srimg` から外す。
+- スイッチを切り、すべての事前承認を `.revoked` にする（入れ直しても、古い事前承認は生き返らない）。
+- `/etc/sr-srimg` と `/srv/sr-srimg` は記録として残す（消すかはオーナーの判断）。
 
 ## 7. 状態を見る
 
