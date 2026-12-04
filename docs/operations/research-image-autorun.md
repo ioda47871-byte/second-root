@@ -174,7 +174,7 @@ sudo systemctl restart sr-jail-claude.service         # jail から受け渡し�
 
 1. `disable` を打ち、動いている 1 件が終わるのを待つ。
 2. すべての停止を片づけ、凍結を解く（`ack-halt`・`resolve`・`unfreeze`）。
-3. 新しい束で `check` → `apply`。`apply` は、runner が動いている、timer が有効、研究が凍結中、確かめていない停止か結果の分からない回が残る承認がある、のどれかなら断る。
+3. 新しい束で `check` → `apply`。`apply` は、runner が動いている、timer が有効、研究が凍結中、今入っている srimg で作った承認に確かめていない停止か結果の分からない回が残る、のどれかなら断る（初めての設置と、ほかの版（v1・v2）の承認は数えない）。
 4. 事前承認は古い srimg の SHA-256 を固定しているので、研究ごとに `approve-study` を打ち直す。
 5. `smoke` → `enable`。
 
