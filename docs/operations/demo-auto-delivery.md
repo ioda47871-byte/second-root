@@ -10,13 +10,16 @@
 Claude（毎回、jail）      : 研究版を作る → 品質の検査 → 閲覧用の zip → srdemo の点検 → /srv/sr-demos/outbox/<研究のフォルダ>/ に置く → .ready を書き換える
 service（合図か 2 分ごと、オーナーの利用者・sudo なし・通信なし）:
                             事前承認・期限・型・上限・持ち主・リンクでないことを確かめる
-                            → 届け先の中の自分の一時ファイルへ読む → 元と SHA を照合 → その一時ファイルを点検 → 同じ一時ファイルを hard link で置く
+                            → フォルダの fd から 1 段ずつ、リンクを通らずに開き、同じバイトを自分の場所（~/.local/state）の一時ファイルへ写して SHA を取る
+                            → その一時ファイルを点検（届け先には、まだ何も置かない）→ 届け先の一時ファイルへ写し、SHA が同じことを確かめて hard link で置く
                             → /srv/sr-demos/status/ に記録（Claude が読む）
 オーナー                  : Windows の Downloads\sr-demos の zip を開いて評価するだけ
 ```
 
 - srdemo 版 6 は `/usr/local/bin/srdemo`（root の持ち物）。版 5 の `get`・`--check-zip`・`selftest-windows` も、そのまま使える。
-  - `~/bin/srdemo`（版 5）が PATH の先にあれば、手で打つ `srdemo` は版 5 のまま。手で使うのは同じで、自動の受け渡しは版 6 の絶対パスで動く。
+  - Ubuntu では `~/bin` が `/usr/local/bin` より先なので、`~/bin/srdemo`（版 5）があると、手で打つ `srdemo` は版 5 のまま。
+  - `apply --retire-home-bin` で `~/bin/srdemo` を `~/bin/srdemo.v5` に別名にすると、`srdemo` が版 6 になる（上書きしない）。
+  - 自動の受け渡しは、版 6 を絶対パスで動かすので、PATH に関係しない。
 - 受け渡しのフォルダは 2 つ。jail には drop-in の bind で見せる。
   - `outbox`: Claude が書き、オーナーの service は読むだけ。中身はデータとしてだけ読む。
   - `status`: service が書き、Claude は読むだけ。
@@ -32,7 +35,7 @@ sudo install -d -m 0700 /root/sr-demos-setup
 sudo install -m 0700 "$B/srdemo-auto-setup.sh" "$S"
 echo "<設置の道具の SHA-256>  $S" | sudo sha256sum -c -
 sudo bash "$S" apply --bundle "$B" --expect <SHA256SUMS の SHA-256> --yes      # Windows の利用者が複数なら --win-user <名前>
-sudo bash "$S" smoke                                                           # unit と同じ守りで selftest-windows を 1 回
+sudo bash "$S" smoke                                                           # unit と同じ守りで selftest-windows・受け渡しのフォルダと記録の場所の確認・auto-status
 ```
 
 `apply` は次を行う。
@@ -83,8 +86,9 @@ sudo bash "$S" uninstall --yes                                # 完全に外す�
 
 | オーナーの条件 | どう守るか |
 |---|---|
-| 点検の前に渡さない | 点検（版 5 の `validate_zip`）が通った後にだけ置く |
-| 点検した物 = 渡した物 | 届け先の中の自分の一時ファイルを点検し、その同じファイルを hard link で置く（読んだ後に、元と SHA も照合） |
+| 点検の前に渡さない | 点検（版 5 の `validate_zip`）は自分の場所の写しで行い、通った後にだけ、届け先に書く（点検の前のバイトは届け先に入らない） |
+| 差し替え・リンク・FIFO | 受け渡しのフォルダは、フォルダの fd から 1 段ずつ、リンクを通らず・待たずに開く。普通のファイルで、持ち主が受け渡しの利用者で、大きさの上限の中の物だけ |
+| 点検した物 = 渡した物 | 1 回だけ読んだバイトの SHA を、点検・届け先の一時ファイル・置いた物・記録のすべてで照合する。置くのは点検の後に作った、同じ SHA の一時ファイルの hard link |
 | 上書きしない | hard link は、既にある名前を必ず断る。`-2` などで置き、同じ SHA なら増やさない |
 | Downloads\sr-demos の外に書かない | 届け先は設置のときに決めた 1 か所。unit の `ReadWritePaths` も、そこと記録の場所だけ |
 | 外への送信・公開をしない | unit で `PrivateNetwork=yes`（通信の手段が無い） |
