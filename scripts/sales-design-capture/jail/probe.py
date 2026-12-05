@@ -270,8 +270,30 @@ def main():
     # /srv: only the two spools, and of the design bridge spool only its two directories,
     # with the bridge's jobs read-only (DEV-031). Missing is fine (not installed yet).
     try:
-        if [n for n in os.listdir("/srv") if n not in ("sr-capture", "sr-design-bridge")]:
+        if [n for n in os.listdir("/srv") if n not in ("sr-capture", "sr-design-bridge", "sr-srimg", "sr-demos")]:
             fail("SRV_NOT_EMPTY")
+        # Approved automation spools only.
+        for base, writable, readonly in (
+            ("/srv/sr-srimg", "requests", "results"),
+            ("/srv/sr-demos", "outbox", "status"),
+        ):
+            if os.path.lexists(base):
+                if os.path.islink(base) or not os.path.isdir(base):
+                    fail("AUTO_SPOOL_INVALID")
+                    continue
+                if set(os.listdir(base)) != {writable, readonly}:
+                    fail("AUTO_SPOOL_UNEXPECTED_CONTENT")
+                    continue
+                for name, must_ro in ((writable, False), (readonly, True)):
+                    path = os.path.join(base, name)
+                    if os.path.islink(path) or not os.path.isdir(path):
+                        fail("AUTO_SPOOL_PATH_INVALID")
+                        continue
+                    is_ro = bool(os.statvfs(path).f_flag & os.ST_RDONLY)
+                    if is_ro != must_ro:
+                        fail("AUTO_SPOOL_MOUNT_PERMISSION")
+                    if not must_ro and not os.access(path, os.W_OK):
+                        fail("AUTO_SPOOL_NOT_WRITABLE")
         if os.path.isdir("/srv/sr-design-bridge"):
             if [n for n in os.listdir("/srv/sr-design-bridge") if n not in ("to-worker", "from-worker")]:
                 fail("BRIDGE_SPOOL_NOT_EMPTY")
