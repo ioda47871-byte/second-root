@@ -82,6 +82,24 @@ sudo bash "$S" disable --yes                                  # path unit・time
 sudo bash "$S" uninstall --yes                                # 完全に外す（記録と届けた zip は残す）→ jail を再起動
 ```
 
+## 5.5 実機の初回の設置で分かったこと（2026-12-05）
+
+- **jail の検査（`scripts/sales-design-capture/jail/probe.py`）が、受け渡しのフォルダを許していなかった。** jail は `/srv` に知らないフォルダがあると `SRV_NOT_EMPTY` で起動を断る。
+  - 許すのは次の 4 つだけ。そのほかの隔離の検査は変えていない。
+    - `/srv/sr-srimg/requests`（読み書き）
+    - `/srv/sr-srimg/results`（読むだけ）
+    - `/srv/sr-demos/outbox`（読み書き）
+    - `/srv/sr-demos/status`（読むだけ）
+  - あわせて、それぞれの mount の読み書きの別も確かめる。
+  - 実機の `/usr/local/lib/sr-jail/probe.py` は、オーナーがこの形に直した。リポジトリの `probe.py` も同じ内容にそろえた（`admin.sh` の入れ直しで古い形に戻らない）。
+- **srdemo 版 6 の `auto-status` が、初回の設置の直後に 1 で終わった。**
+  - 原因: 届けた記録のフォルダ（`~/.local/state/srdemo-auto/delivered`）が、最初の受け渡しの回まで無い。そのため `find` が失敗し、`pipefail` と `set -e` で `auto-status` が 1 で終わる。その結果、`smoke` が止まった。
+  - 実機の対応: 同じ記録のフォルダ（seen・delivered・tried・stage、0700、ioda0）を先に作り、`smoke` を全部通した。設置済みの版 6（`417a58f2…`）は入れ直していない。
+  - 源の修正: フォルダが無ければ「（まだありません）」と出す。回帰の試験を 1 件足した。
+  - 今後の新しい設置では、修正した束 `bundle-v6-20261205b` を使う。
+    - SHA256SUMS: `11e8479e…`
+    - srdemo-sync-v6.sh: `05275e56…`
+    - 設置の道具・unit は前と同じ。
 ## 6. 守っていること
 
 | オーナーの条件 | どう守るか |

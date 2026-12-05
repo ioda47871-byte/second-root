@@ -178,6 +178,12 @@ sudo systemctl restart sr-jail-claude.service         # jail から受け渡し�
 4. 事前承認は古い srimg の SHA-256 を固定しているので、研究ごとに `approve-study` を打ち直す。
 5. `smoke` → `enable`。
 
+## 6.6 jail の検査（2026-12-05、実機の初回の設置で分かったこと）
+
+- jail の起動の前の検査（`scripts/sales-design-capture/jail/probe.py`）は、`/srv` に知らないフォルダがあると、`SRV_NOT_EMPTY` で起動を断る。
+- 自動実行の受け渡しのフォルダ（`/srv/sr-srimg/requests` は読み書き、`/srv/sr-srimg/results` は読むだけ）と、閲覧用の zip の受け渡しのフォルダ（`/srv/sr-demos/outbox`・`status`）を、mount の読み書きの別も含めて許すように直した。
+- 実機はオーナーが直した。リポジトリの `probe.py` も同じ内容にした（jail の入れ直しで戻らない）。
+
 ## 7. 状態を見る
 
 - オーナー（root）: `sudo bash $S status`
