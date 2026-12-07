@@ -96,4 +96,40 @@ describe("POST /api/contact", () => {
     const res = await POST(contactRequest(validBody));
     expect(res.status).toBe(502);
   });
+
+  // S0: the server log must never carry the sender's details, even when an
+  // error's message or name echoes them.
+  function loggedText() {
+    return vi
+      .mocked(console.error)
+      .mock.calls.flat()
+      .map((x) => (typeof x === "string" ? x : JSON.stringify(x)))
+      .join(" ");
+  }
+
+  it("logs only a known Resend error name", async () => {
+    send.mockResolvedValue({ error: { name: "validation_error", message: "bad: owner@example.com" } });
+    const res = await POST(contactRequest(validBody));
+    expect(res.status).toBe(502);
+    expect(loggedText()).toContain("validation_error");
+    expect(loggedText()).not.toContain("owner@example.com");
+  });
+
+  it("logs an unknown Resend error name as unknown", async () => {
+    send.mockResolvedValue({ error: { name: "bad owner@example.com", message: "x" } });
+    const res = await POST(contactRequest(validBody));
+    expect(res.status).toBe(502);
+    expect(loggedText()).toContain("unknown");
+    expect(loggedText()).not.toContain("owner@example.com");
+  });
+
+  it("does not log a thrown error's message or custom name", async () => {
+    const err = new Error("network down for owner@example.com");
+    err.name = "Fail テスト 太郎";
+    send.mockRejectedValue(err);
+    const res = await POST(contactRequest(validBody));
+    expect(res.status).toBe(500);
+    expect(loggedText()).not.toContain("owner@example.com");
+    expect(loggedText()).not.toContain("テスト 太郎");
+  });
 });
