@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 type Status = "idle" | "loading" | "success" | "error";
+
+const subscribeNoop = () => () => {};
 
 export default function ContactForm() {
   const router = useRouter();
@@ -14,14 +16,13 @@ export default function ContactForm() {
   // component has hydrated. Without JavaScript (or while it is still
   // loading) a native submit would otherwise send every field — name,
   // email, message — in the URL of a GET request.
-  const [ready, setReady] = useState(false);
+  // useSyncExternalStore gives false on the server and during hydration,
+  // then true once the component runs in the browser (no setState in an
+  // effect).
+  const ready = useSyncExternalStore(subscribeNoop, () => true, () => false);
   // S0: blocks a second submit fired before the "loading" re-render
   // disables the button (double click, click + Enter).
   const inFlight = useRef(false);
-
-  useEffect(() => {
-    setReady(true);
-  }, []);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
