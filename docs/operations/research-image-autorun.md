@@ -92,6 +92,12 @@ sudo bash $S approve-study --study mkstudy-2026-12 --not-after 2026-12-31T14:59:
   - 素材は、素材の ID と、そのプロンプトの SHA-256 の両方で予約を数える。名前を変えた同じプロンプトも重複として断る。
 - MKSTUDY-2026-12 は、今の承認（試作 R2・R3、本生成 A・B。どれも `MKSTUDY-IMG-` で始まる）で、例外の起動の上限（試作 6・本生成 A 60・本生成 B 12、計 78）をすでに与え切っている。この数え方では、MKSTUDY-2026-12 に自動実行の枠は残っていない。自動で作るには、規則で新しい枠を決め、それに合わせて `approve-study` を書く。
 - 利用枠の上限は `--max-usage-percent`（既定 90）。新しい研究は、その研究の `approve-study` を書くまで動かない。
+- ARSTUDY-2026-12（`docs/MVP_SPEC.md` §7.1 の「研究の例外 ARSTUDY-2026-12」）は、その例外が develop に入った後に、オーナーが次のように書く（例外の上限: 46 素材・起動 55 回・2027-01-31 まで。CODEX_HOME は 1.5 の手順で別にサインインする）。`--not-after` は 2027-01-31 の JST の終わり（UTC で 2027-01-31T14:59:59Z）。
+
+```bash
+sudo bash $S approve-study --study arstudy-2026-12 --not-after 2027-01-31T14:59:59Z \
+  --max-materials 46 --max-launches 55 --codex-home .codex-srimg-arstudy --prefix ARSTUDY-IMG- --yes
+```
 
 ## 3. 有効にする（オーナー、root）
 
