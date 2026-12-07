@@ -3,6 +3,36 @@ import { Resend } from "resend";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// Error names that may be written to the server log. Anything else becomes
+// "unknown": an error's name (like its message) is free text and could carry
+// the sender's details.
+const RESEND_ERROR_NAMES = new Set([
+  "validation_error",
+  "missing_required_field",
+  "invalid_parameter",
+  "invalid_from_address",
+  "invalid_idempotency_key",
+  "invalid_idempotent_request",
+  "concurrent_idempotent_requests",
+  "missing_api_key",
+  "invalid_api_key",
+  "restricted_api_key",
+  "invalid_access",
+  "not_found",
+  "method_not_allowed",
+  "rate_limit_exceeded",
+  "daily_quota_exceeded",
+  "monthly_quota_exceeded",
+  "security_error",
+  "application_error",
+  "internal_server_error",
+]);
+const THROWN_ERROR_NAMES = new Set(["Error", "TypeError", "AbortError", "TimeoutError"]);
+
+function logName(name: unknown, allowed: Set<string>): string {
+  return typeof name === "string" && allowed.has(name) ? name : "unknown";
+}
+
 export async function POST(req: NextRequest) {
   let body: {
     name?: string;
@@ -80,7 +110,12 @@ export async function POST(req: NextRequest) {
     });
 
     if (error) {
-      console.error("Resend error:", error);
+      // Log only a known error category: Resend error objects can echo
+      // request details, and this route handles personal data.
+      console.error(
+        "Contact form send failed (resend):",
+        logName((error as { name?: unknown }).name, RESEND_ERROR_NAMES)
+      );
       return NextResponse.json(
         { error: "送信に失敗しました。時間をおいて再度お試しください。" },
         { status: 502 }
@@ -89,7 +124,10 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error("Contact form send failed:", err);
+    console.error(
+      "Contact form send failed:",
+      logName(err instanceof Error ? err.name : undefined, THROWN_ERROR_NAMES)
+    );
     return NextResponse.json(
       { error: "送信に失敗しました。時間をおいて再度お試しください。" },
       { status: 500 }
