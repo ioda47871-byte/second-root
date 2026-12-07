@@ -51,7 +51,7 @@ node scripts/sales/demo-version/prepare-offline.mjs \
 ## 次のP0開発（依存順）
 
 1. **候補IDと確認済みfactsの引き渡し**：既存prospect／facts storeを読取側として用い、出典・承認状態・facts SHAを明示。未確認の営業時間、住所、商品、権利はHOLD。オーナー承認を代行しない。
-2. **店舗固有の制作ポート**：既存の研究成功例と採否記録を参照し、複数方向を比較して一店舗に固有のB-route全ページHTML/CSS+copy.jsonを作る。テンプレ固定・存在しない事実・無許可の実Codex/画像コールは禁止。生成ポートがなければ止まる。
+2. **店舗固有の制作ポート**：（2026-12-04 注: 制作標準手順 `docs/design/site-production-sop.md` により、過去の自作の成功例は参照元にしない。その回に探した優良な実在サイトを参考にする）既存の研究成功例と採否記録を参照し、複数方向を比較して一店舗に固有のB-route全ページHTML/CSS+copy.jsonを作る。テンプレ固定・存在しない事実・無許可の実Codex/画像コールは禁止。生成ポートがなければ止まる。
 3. **新生成カンプを今回のadapterへ接続**し、原本/出典/facts SHA/デザインrun/監査/パッケージを一つのrun IDで追う。
 4. **同一facts SHAでローカル取り込みと管理画面への表示をE2E実証**。まず架空1件、次にパン屋・カフェ・焼菓子店3件。品質/文章/権利/送信承認は既存ルールのまま。
 5. 稼働状況（Claude Routine、WSL timer、hosted Supabase migration、Vercel設定）を**読み取り専用で確認**。起動・Staging/Production変更・DNS/Storage・本番送信・実Codex/画像生成は別承認。
