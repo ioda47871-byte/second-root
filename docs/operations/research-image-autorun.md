@@ -196,3 +196,33 @@ sudo systemctl restart sr-jail-claude.service         # jail から受け渡し�
 - オーナーの利用者: `python3 -I /usr/local/lib/sr-srimg/srimg-autorun.py status`
 
 表示するもの: 事前承認、使った起動と予約した素材、凍結の有無、最後に記録された利用枠。追加の購入の設定は、道具からは確かめられない。
+
+## 8. srimg v2.3（2026-12-08。未設置。設置はオーナーの承認の後）
+
+- **code mode の待機の別の形:**
+  - ARSTUDY の本生成 A の 2 回目（W01G3）は、code mode の待機 `wait` が `custom_tool_call` ではなく `function_call` の形で記録され、許可の一覧の外の道具として止まった（`stop:risky_tool_call`）。
+  - オーナーの読み取りの検査で、引数は `cell_id` と `yield_time_ms`（20000）だけで、直前の code mode の `exec` が告げた実行中の cell と一致した（無害な待機）。
+  - v2.3 は、次のすべてを満たすときだけ、その待機を code mode の処理として扱う。1 つでも欠ければ、今までどおり止まる。
+    - 引数が JSON の辞書で、鍵は `cell_id`（必須）と `yield_time_ms`（任意）だけ
+    - 値の型と範囲（`cell_id` は 1〜32 字の英数字・`_`・`-` の文字列。`yield_time_ms` は、あるときは真偽値でない 1〜600,000 の整数で、単位はミリ秒。1 回の実行の時間の上限 600 秒と同じ。実際の記録は 20000）
+    - 同じ記録の中で、先に code mode の出力の先頭が「Script running with cell ID …」と告げた、終わっていない cell
+    - 待機の合計が 5 回以下
+    - 呼び出しの番号が重ならない
+  - wait を無条件には許さない。1 回の実行の時間の上限・ほかの停止の条件は変えない。
+- **承認の結び直し（`srimg rebind`）:**
+  - 道具の更新で承認が使えなくなるのを防ぐ（承認は srimg の SHA-256 に固定される）。
+  - オーナーが自分の端末で打つ: `srimg rebind --approval <ID> --from-sha <元の SHA-256> --confirm <ID>`
+  - 承認の記録は変えず、台帳に結び直しの 1 行を足す。上限・素材・消費・停止の記録は変えない。
+  - 条件:
+    - 停止と結果の分からない回が片づいていること
+    - 期限の中であること
+    - 結び直しの先が `/etc/sr-srimg/reviewed-srimg.sha256`（root の持ち物、1 行「<SHA-256>  <レビューの名>」）にあること
+  - `--auto-store` と端末の無い経路では断る。
+  - 停止の確認・凍結の解除はしない。
+- **試験:**
+  - `tests/run_fnwait_tests.py`: 待機の形の受け入れ・断り、実際の形（20 秒）、時間の上限、変異
+  - `tests/run_rebind_tests.py`: 結び直しの正常・異常・権限・並列・凍結・戻し、変異
+  - 既存の全件
+- **設置の順:** 研究の例外の改定（`docs/MVP_SPEC.md` の ARSTUDY-2026-12 の 3・4）のマージの後に行う。研究の記録の手順に従う（リポジトリの外）。
+- **レビューした版:** srimg.py `619c0afb57e50f919b7e03a694a2d357e6f9b94aebc4395cac473a905f641ffd`（runner・unit・timer・jail の設定・設置の道具は v2.2 と同じ）。束の SHA256SUMS の SHA-256 は `320e464ada83f68be2a571bfb9df2e4204d59e31d0c5c4a452a37de1fd7341da`。
+- **残る注意:** 設置の道具の apply の「片づいていない承認」の確かめは、承認の記録の srimg の値が、入っている版と同じ承認だけを見る。結び直した承認は記録の値が古いままなので、次に道具を更新する前は、オーナーが結び直した承認の停止を手で確かめる。
