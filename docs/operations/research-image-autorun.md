@@ -203,8 +203,8 @@ sudo systemctl restart sr-jail-claude.service         # jail から受け渡し�
   - ARSTUDY の本生成 A の 2 回目（W01G3）は、code mode の待機 `wait` が `custom_tool_call` ではなく `function_call` の形で記録され、許可の一覧の外の道具として止まった（`stop:risky_tool_call`）。
   - オーナーの読み取りの検査で、引数は `cell_id` と `yield_time_ms`（20000）だけで、直前の code mode の `exec` が告げた実行中の cell と一致した（無害な待機）。
   - v2.3 は、次のすべてを満たすときだけ、その待機を code mode の処理として扱う。1 つでも欠ければ、今までどおり止まる。
-    - 引数が JSON の辞書で、鍵は `cell_id` と `yield_time_ms` だけ
-    - 値の型と範囲（`yield_time_ms` は 1〜600,000 の整数）
+    - 引数が JSON の辞書で、鍵は `cell_id`（必須）と `yield_time_ms`（任意）だけ
+    - 値の型と範囲（`cell_id` は 1〜32 字の英数字・`_`・`-` の文字列。`yield_time_ms` は、あるときは真偽値でない 1〜600,000 の整数で、単位はミリ秒。1 回の実行の時間の上限 600 秒と同じ。実際の記録は 20000）
     - 同じ記録の中で、先に code mode の出力の先頭が「Script running with cell ID …」と告げた、終わっていない cell
     - 待機の合計が 5 回以下
     - 呼び出しの番号が重ならない
