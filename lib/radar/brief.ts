@@ -10,15 +10,25 @@ export type BriefInput = {
   focus: "customers" | "partners" | "both";
   region: string;
   today: string;
-  /** Targets already in the workspace or on the DNC list: do not return them. */
+  /**
+   * Company names already known, to avoid getting them again. Sent to an
+   * outside AI only when the owner opts in, and only company names (never
+   * public requests, DNC reasons or notes); at most 50.
+   */
   exclude: string[];
 };
+
+export const BRIEF_MAX_EXCLUDE = 50;
 
 export function buildResearchBrief(input: BriefInput): string {
   const p = input.profile;
   const focus =
     input.focus === "customers" ? "見込み客（制作・更新を必要としている事業者）" : input.focus === "partners" ? "業務提携・協力先" : "見込み客と業務提携・協力先";
-  const exclude = input.exclude.slice(0, 200).map((e) => `- ${e.replace(/\s+/g, " ").slice(0, 80)}`).join("\n") || "- （なし）";
+  const exclude =
+    input.exclude
+      .slice(0, BRIEF_MAX_EXCLUDE)
+      .map((e) => `- ${e.replace(/\s+/g, " ").slice(0, 80)}`)
+      .join("\n") || "- （記載しない）";
   return [
     `# 単発の営業先調査の依頼（${input.today}）`,
     "",

@@ -86,6 +86,10 @@ export const RADAR_LIMITS = {
   maxText: 2_000,
   maxShortText: 200,
   maxDraft: 1_500,
+  /** More stored candidates than this are not restored (localStorage MVP). */
+  maxCandidates: 500,
+  /** Existing exclusion rows read for matching; more than this = incomplete → fail closed. */
+  maxExclusions: 5_000,
 } as const;
 
 /** The owner's own business: what we sell, where, and to whom. */
@@ -118,10 +122,20 @@ export type Candidate = {
   expiresOn: string | null;
   contactUrl: string | null;
   contactMethod: ContactMethod;
+  /**
+   * Human confirmation (the owner, after opening the source). Only these count
+   * for review. Imports never set "verified": an AI "blocked" is carried over,
+   * anything else starts as "unknown".
+   */
   usePermission: CheckState;
   fit: CheckState;
   contactPermission: CheckState;
+  /** The owner's reason for each human check (required for verified / blocked). */
   reasons: { usePermission: string; fit: string; contactPermission: string };
+  /** Profile key the owner's fit check was made against; a profile change voids it. */
+  fitProfileKey: string | null;
+  /** What the research AI claimed. Shown for reference only, never trusted. */
+  aiClaims: { usePermission: CheckState; fit: CheckState; contactPermission: CheckState; reasons: { usePermission: string; fit: string; contactPermission: string } };
   unknowns: string;
   draft: string;
   /** Owner approval is bound to the exact draft + route; any edit voids it. */

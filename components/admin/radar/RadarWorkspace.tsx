@@ -4,26 +4,31 @@ import { useEffect, useMemo, useState } from "react";
 import styles from "@/components/admin/admin.module.css";
 import radar from "@/components/admin/radar/radar.module.css";
 import { buildResearchBrief } from "@/lib/radar/brief";
-import { allowedNext, approve, currentState, editCandidate, transition } from "@/lib/radar/history";
+import { allowedNext, approve, contactGate, currentState, editCandidate, setHumanCheck, transition, updateFacts, type FactsPatch, type Outcome } from "@/lib/radar/history";
 import {
+  CHECK_STATES,
   CONTACT_METHODS,
   HISTORY_LABELS,
   LEAD_TYPE_LABELS,
   RECRUIT_LABELS,
+  RECRUIT_STATUSES,
   emptyWorkspace,
   type Candidate,
+  type CheckState,
   type ContactMethod,
   type HistoryState,
   type RadarProfile,
   type RadarWorkspace,
+  type RecruitStatus,
 } from "@/lib/radar/model";
-import { parseImport } from "@/lib/radar/parse";
-import { REVIEW_LABELS, candidateKeys, isApprovalValid, reviewCandidate, type ReviewStatus } from "@/lib/radar/review";
-import { STORAGE_KEY, restoreWorkspace, serializeWorkspace, workspaceMetrics } from "@/lib/radar/store";
+import { parseImport, safeText } from "@/lib/radar/parse";
+import { CHECK_LABELS, REVIEW_LABELS, dncKeysToStore, isApprovalValid, profileKey, reviewCandidate, type Review, type ReviewContext, type ReviewStatus } from "@/lib/radar/review";
+import { STORAGE_KEY, mergeImport, restoreWorkspace, serializeWorkspace, workspaceMetrics } from "@/lib/radar/store";
 
-// Business Radar internal workspace (spec #z6s89a). Research only: there is
-// no send action, no fetch, no crawler. Data stays in this browser
-// (localStorage) until a DB table is separately approved.
+// Business Radar internal workspace (spec #z6s89a, review #le3x2l). Research
+// only: there is no send action, no fetch, no crawler. Data stays in this
+// browser (localStorage, not an authentication boundary) until a DB table is
+// separately approved. Use it only on the owner's own device and login.
 
 const CONTACT_LABELS: Record<ContactMethod, string> = {
   official_form: "公式の問い合わせフォーム",
@@ -34,6 +39,8 @@ const CONTACT_LABELS: Record<ContactMethod, string> = {
   visit: "店舗への訪問",
   unknown: "未定",
 };
+
+const CHECK_STATE_LABELS: Record<CheckState, string> = { verified: "確認済み", unknown: "未確認", blocked: "不可" };
 
 const PROFILE_FIELDS: [keyof RadarProfile, string][] = [
   ["name", "名称"],
@@ -69,13 +76,17 @@ export default function RadarWorkspace({
   const clock = () => (nowProp ? new Date(nowProp) : new Date());
   const [ws, setWs] = useState<RadarWorkspace>(emptyWorkspace);
   const [loaded, setLoaded] = useState(false);
+  const [saveBlocked, setSaveBlocked] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [briefFocus, setBriefFocus] = useState<"customers" | "partners" | "both">("both");
   const [briefRegion, setBriefRegion] = useState("愛知県");
+  const [briefKnown, setBriefKnown] = useState(false);
   const [brief, setBrief] = useState("");
   const [importText, setImportText] = useState("");
   const [filter, setFilter] = useState<ReviewStatus | "all">("all");
   const today = todayIso(clock());
+  const pKey = profileKey(ws.profile);
 
   useEffect(() => {
     let raw: string | null = null;
@@ -84,82 +95,110 @@ export default function RadarWorkspace({
     } catch {
       raw = null;
     }
-    const { workspace, dropped } = restoreWorkspace(raw);
-    setWs(workspace);
-    if (dropped > 0) setNotice(`保存データのうち ${dropped} 件は形式が正しくないため読み込みませんでした。`);
+    const r = restoreWorkspace(raw);
+    setWs(r.workspace);
+    if (r.corrupt || r.dropped > 0 || r.repaired > 0) {
+      setSaveBlocked(true);
+      setNotice(
+        `${r.corrupt ? "保存データを読めませんでした（形式・版の違い）。" : ""}${r.dropped > 0 ? `${r.dropped} 件は形式が正しくないため読み込みませんでした。` : ""}${r.repaired > 0 ? `${r.repaired} 件は履歴が不正だったため未審査に戻しました。` : ""}元の保存データは上書きしていません。内容を確かめてから「この内容で保存し直す」を押してください。`,
+      );
+    }
     setLoaded(true);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY) return;
+      setSaveBlocked(true);
+      setNotice("別のタブ・ウィンドウで保存データが変わりました。上書きを防ぐため保存を止めています。再読み込みしてください。");
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || saveBlocked) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, serializeWorkspace(ws));
     } catch {
       setNotice("このブラウザに保存できませんでした（容量の上限など）。JSON の書き出しで控えを取ってください。");
     }
-  }, [ws, loaded]);
+  }, [ws, loaded, saveBlocked]);
 
-  const ctx = useMemo(() => ({ today, others: ws.candidates, dnc: ws.dnc, externalDncKeys }), [today, ws.candidates, ws.dnc, externalDncKeys]);
+  const makeCtx = (w: RadarWorkspace = ws): ReviewContext => ({
+    today: todayIso(clock()),
+    others: w.candidates,
+    dnc: w.dnc,
+    externalDncKeys,
+    dncUnavailable,
+    profileKey: profileKey(w.profile),
+  });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const ctx = useMemo(() => makeCtx(), [today, ws, externalDncKeys, dncUnavailable]);
   const reviewed = useMemo(() => ws.candidates.map((c) => ({ c, r: reviewCandidate(c, ctx) })), [ws.candidates, ctx]);
-  const metrics = useMemo(() => workspaceMetrics(ws, today, externalDncKeys), [ws, today, externalDncKeys]);
+  const metrics = useMemo(() => workspaceMetrics(ws, today, externalDncKeys, { dncUnavailable, profileKey: pKey }), [ws, today, externalDncKeys, dncUnavailable, pKey]);
   const visible = reviewed
     .filter(({ r }) => filter === "all" || r.status === filter)
     .sort((a, b) => (a.r.deadline ?? "9999").localeCompare(b.r.deadline ?? "9999"));
 
-  const update = (id: string, f: (c: Candidate) => Candidate) => setWs((w) => ({ ...w, candidates: w.candidates.map((c) => (c.id === id ? f(c) : c)) }));
+  /** Apply a change to one candidate, judged against the latest state (not a stale render). */
+  function act(id: string, f: (c: Candidate, w: RadarWorkspace) => Outcome, ok: (c: Candidate) => string) {
+    const cur = ws.candidates.find((x) => x.id === id);
+    if (!cur) return;
+    const out = f(cur, ws);
+    if (!out.ok) {
+      setNotice(out.error);
+      return;
+    }
+    setWs((w) => ({ ...w, candidates: w.candidates.map((x) => (x.id === id ? out.candidate : x)) }));
+    setNotice(ok(out.candidate));
+  }
 
   function generateBrief() {
-    setBrief(
-      buildResearchBrief({
-        profile: ws.profile,
-        focus: briefFocus,
-        region: briefRegion,
-        today,
-        exclude: [...ws.candidates.map((c) => c.target), ...ws.dnc.map((d) => d.label)],
-      }),
-    );
+    const known = briefKnown ? ws.candidates.filter((c) => c.targetKind === "company").map((c) => c.target) : [];
+    setBrief(buildResearchBrief({ profile: ws.profile, focus: briefFocus, region: briefRegion, today, exclude: known }));
   }
 
   function runImport() {
-    const result = parseImport(importText, clock());
+    const now = clock();
+    const result = parseImport(importText, now);
     if (result.fatal) {
       setNotice(`取り込めませんでした：${result.fatal}`);
       return;
     }
-    setWs((w) => {
-      const candidates = [...w.candidates, ...result.accepted];
-      const after = { ...w, candidates };
-      const reviews = result.accepted.map((c) => reviewCandidate(c, { today, others: candidates, dnc: w.dnc, externalDncKeys }));
-      const run = {
-        at: clock().toISOString(),
-        imported: result.accepted.length,
-        rejected: result.rejected.length,
-        newCount: reviews.filter((r) => r.isNew).length,
-        ready: reviews.filter((r) => r.status === "ready").length,
-        hold: reviews.filter((r) => r.status !== "ready").length,
-        duplicate: reviews.filter((r) => r.status === "duplicate").length,
-        minutesResearch: null,
-        minutesReview: null,
-        costYen: null,
-      };
-      return { ...after, runs: [...w.runs, run] };
-    });
+    const merged = mergeImport(ws.candidates, result.accepted, now);
+    const next = { ...ws, candidates: merged.candidates };
+    const c2 = makeCtx(next);
+    const reviews = merged.candidates.filter((c) => result.accepted.some((a) => a.sourceUrl === c.sourceUrl)).map((c) => reviewCandidate(c, c2));
+    const run = {
+      at: now.toISOString(),
+      imported: result.accepted.length,
+      rejected: result.rejected.length,
+      newCount: reviews.filter((r) => r.isNew).length,
+      ready: reviews.filter((r) => r.status === "ready").length,
+      hold: reviews.filter((r) => r.status !== "ready").length,
+      duplicate: reviews.filter((r) => r.status === "duplicate").length,
+      minutesResearch: null,
+      minutesReview: null,
+      costYen: null,
+    };
+    setWs({ ...next, runs: [...ws.runs, run] });
     const rej = result.rejected.map((r) => `${r.index + 1}件目：${r.reasons.join("／")}`).join(" ");
-    setNotice(`${result.accepted.length} 件を取り込みました（未審査）。${result.rejected.length > 0 ? `取り込まなかったもの ${result.rejected.length} 件。${rej}` : ""}`);
+    setNotice(
+      `${merged.added} 件を追加、${merged.updated} 件を再取り込みで更新しました（どれも未審査。AI の「確認済み」は本人の確認になりません）。${result.rejected.length > 0 ? `取り込まなかったもの ${result.rejected.length} 件。${rej}` : ""}`,
+    );
     setImportText("");
   }
 
   function addDnc(c: Candidate) {
-    const keys = candidateKeys(c).filter((k) => !k.startsWith("source:"));
+    const keys = dncKeysToStore(c);
     const at = clock().toISOString();
     setWs((w) => ({
       ...w,
-      dnc: [...w.dnc, ...keys.filter((k) => !w.dnc.some((d) => d.key === k)).map((key) => ({ key, label: c.target, addedAt: at }))],
-      candidates: w.candidates.map((x) => (x.id === c.id && currentState(x) !== "dnc" ? { ...x, history: [...x.history, { state: "dnc" as HistoryState, at, note: "営業不要に登録" }] } : x)),
+      dnc: [...w.dnc, ...keys.filter((k) => !w.dnc.some((d) => d.key === k)).map((key) => ({ key, label: safeText(c.target, 200), addedAt: at }))],
+      candidates: w.candidates.map((x) => (x.id === c.id && currentState(x) !== "dnc" ? { ...x, approval: null, history: [...x.history, { state: "dnc" as HistoryState, at, note: "営業不要に登録" }] } : x)),
     }));
+    setNotice(`「${c.target}」を営業不要（DNC）にしました。このブラウザの中だけの記録で、ほかの端末や既存の除外リストには反映されません。`);
   }
 
-  async function copy(text: string, what: string) {
+  async function copyText(text: string, what: string) {
     try {
       await navigator.clipboard.writeText(text);
       setNotice(`${what}をコピーしました。送信はこの画面からは行いません。`);
@@ -168,34 +207,94 @@ export default function RadarWorkspace({
     }
   }
 
+  /** Copy the approved draft: re-checked here, at the moment of the click. */
+  function copyDraft(id: string, unsavedDraft: boolean) {
+    const c = ws.candidates.find((x) => x.id === id);
+    if (!c) return;
+    const gate = contactGate(c, reviewCandidate(c, makeCtx()), { unsavedDraft });
+    if (!gate.ok) {
+      setNotice(`コピーできません：${gate.reasons[0]}`);
+      return;
+    }
+    void copyText(c.draft, "承認済みの提案文");
+  }
+
   function exportJson() {
-    const blob = new Blob([serializeWorkspace(ws)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `business-radar-${today}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    try {
+      const blob = new Blob([serializeWorkspace(ws)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `business-radar-${today}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch {
+      setNotice("書き出せませんでした（容量の上限など）。");
+    }
+  }
+
+  function clearData() {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      /* nothing to remove */
+    }
+    setWs(emptyWorkspace());
+    setSaveBlocked(false);
+    setConfirmClear(false);
+    setNotice("このブラウザの Business Radar のデータを消しました。");
   }
 
   return (
     <div className={radar.wrap} data-testid="radar">
       <h1 className={styles.h1}>Business Radar（社内の営業先発掘）</h1>
       <p className={styles.muted}>
-        調査・審査・連絡準備の記録だけを行う画面です。この画面から検索・送信・自動巡回はしません。データはこのブラウザだけに保存されます。
+        調査・審査・連絡準備の記録だけを行う画面です。この画面から検索・送信・自動巡回はしません。データはこのブラウザだけに保存されます（ログインの境界ではありません。本人の端末だけで使ってください）。
       </p>
+      {dncUnavailable && (
+        <p className={styles.error} role="alert" data-testid="dnc-unavailable">
+          既存の除外リストを最後まで確認できないため、承認・コピー・連絡準備はできません。
+        </p>
+      )}
       {notice && (
         <p className={styles.warn} role="status" data-testid="notice">
           {notice}
         </p>
       )}
+      {saveBlocked && (
+        <div className={styles.actions}>
+          <button
+            type="button"
+            className={styles.secondary}
+            onClick={() => {
+              setSaveBlocked(false);
+              setNotice("いまの内容で保存し直しました。");
+            }}
+            data-testid="resave"
+          >
+            この内容で保存し直す
+          </button>
+        </div>
+      )}
 
       <section className={styles.card} aria-labelledby="radar-profile">
         <h2 id="radar-profile" className={styles.h2}>1. 事業者プロフィール</h2>
+        <p className={styles.muted}>提供するもの・地域・希望する相手を変えると、各候補の「自社との適合」は確認し直しになります。</p>
         <div className={styles.form}>
           {PROFILE_FIELDS.map(([key, label]) => (
             <label key={key} className={styles.label}>
               {label}
-              <textarea className={styles.input} rows={2} value={ws.profile[key] as string} onChange={(e) => setWs((w) => ({ ...w, profile: { ...w.profile, [key]: e.target.value } }))} />
+              <textarea
+                className={styles.input}
+                rows={2}
+                maxLength={2000}
+                value={ws.profile[key] as string}
+                onChange={(e) => setWs((w) => ({ ...w, profile: { ...w.profile, [key]: e.target.value } }))}
+                data-testid={`profile-${key}`}
+              />
             </label>
           ))}
         </div>
@@ -217,9 +316,12 @@ export default function RadarWorkspace({
             地域
             <input className={styles.input} value={briefRegion} maxLength={100} onChange={(e) => setBriefRegion(e.target.value)} />
           </label>
+          <label className={styles.label}>
+            <input type="checkbox" checked={briefKnown} onChange={(e) => setBriefKnown(e.target.checked)} data-testid="brief-known" /> 取り込み済みの法人名（最大 50 件）を「返さない相手」として依頼文に入れる（外部の AI に渡ります。公開の依頼・DNC の理由・メモは入れません）
+          </label>
           <div className={styles.actions}>
             <button type="button" className={styles.secondary} onClick={generateBrief} data-testid="make-brief">依頼文を作る</button>
-            {brief && <button type="button" className={styles.secondary} onClick={() => copy(brief, "依頼文")}>依頼文をコピー</button>}
+            {brief && <button type="button" className={styles.secondary} onClick={() => copyText(brief, "依頼文")}>依頼文をコピー</button>}
           </div>
           {brief && <textarea className={styles.input} rows={10} readOnly value={brief} data-testid="brief" aria-label="調査の依頼文" />}
         </div>
@@ -227,7 +329,9 @@ export default function RadarWorkspace({
 
       <section className={styles.card} aria-labelledby="radar-import">
         <h2 id="radar-import" className={styles.h2}>3. 調査結果（JSON）を取り込む</h2>
-        <p className={styles.muted}>1 回 10 件まで。取り込んだ候補はすべて「未審査」で、本人の承認なしに連絡準備にはなりません。</p>
+        <p className={styles.muted}>
+          1 回 10 件まで。取り込んだ候補はすべて「未審査」です。AI が書いた「確認済み」は参考として表示するだけで、本人が出典を見て確認するまで連絡準備にはなりません。同じ募集を取り込み直すと、連絡前の候補は情報が更新されます。
+        </p>
         <div className={styles.form}>
           <textarea className={styles.input} rows={6} value={importText} onChange={(e) => setImportText(e.target.value)} aria-label="調査結果の JSON" data-testid="import-text" />
           <div className={styles.actions}>
@@ -253,27 +357,17 @@ export default function RadarWorkspace({
             <CandidateCard
               key={c.id}
               c={c}
-              status={r.status}
-              approveLocked={dncUnavailable}
-              reasons={r.reasons}
-              isNew={r.isNew}
-              onEdit={(patch) => update(c.id, (x) => editCandidate(x, patch, clock()))}
-              onApprove={() => {
-                if (dncUnavailable) {
-                  setNotice("除外リストを確認できないため、承認できません。再読み込みしてください。");
-                  return;
-                }
-                const out = approve(c, r, clock());
-                if (out.ok) update(c.id, () => out.candidate);
-                setNotice(out.ok ? `「${c.target}」の文面と経路を承認しました。` : out.error);
-              }}
-              onTransition={(to, note) => {
-                const out = transition(c, to, clock(), note, ctx);
-                if (out.ok) update(c.id, () => out.candidate);
-                setNotice(out.ok ? `「${c.target}」を「${HISTORY_LABELS[to]}」にしました（記録のみ。送信はしていません）。` : out.error);
-              }}
+              review={r}
+              today={today}
+              onEdit={(patch) => act(c.id, (x) => editCandidate(x, patch, clock()), () => "保存しました。承認が必要な場合はもう一度審査・承認してください。")}
+              onCheck={(field, state, reason) => act(c.id, (x, w) => setHumanCheck(x, field, state, reason, clock(), profileKey(w.profile)), () => `${CHECK_LABELS[field]}の確認を保存しました。`)}
+              onFacts={(patch) => act(c.id, (x) => updateFacts(x, patch, clock()), () => "候補の情報を更新しました（承認は取り消し、再審査になります）。")}
+              onApprove={() => act(c.id, (x, w) => approve(x, reviewCandidate(x, makeCtx(w)), clock()), (x) => `「${x.target}」の文面と経路を承認しました。`)}
+              onTransition={(to, note) =>
+                act(c.id, (x, w) => transition(x, to, clock(), note, makeCtx(w)), (x) => `「${x.target}」を「${HISTORY_LABELS[to]}」にしました（記録のみ。送信はしていません）。`)
+              }
               onDnc={() => addDnc(c)}
-              onCopy={() => copy(c.draft, "提案文")}
+              onCopy={(unsaved) => copyDraft(c.id, unsaved)}
             />
           ))}
         </ul>
@@ -303,9 +397,12 @@ export default function RadarWorkspace({
             </div>
           ))}
         </dl>
-        <p className={styles.muted}>取り込み {ws.runs.length} 回。調査・検品の時間と実費は、取り込みの記録ごとに書き出した JSON に追記して計測します。</p>
+        <p className={styles.muted}>取り込み {ws.runs.length} 回。調査・検品の時間と実費の入力欄はまだありません（書き出した JSON に追記して計測します）。</p>
         <div className={styles.actions}>
           <button type="button" className={styles.secondary} onClick={exportJson}>JSON を書き出す</button>
+          <button type="button" className={styles.linkButton} onClick={clearData} data-testid="clear">
+            {confirmClear ? "本当に消す（元に戻せません）" : "このブラウザのデータを消す"}
+          </button>
         </div>
       </section>
     </div>
@@ -314,33 +411,36 @@ export default function RadarWorkspace({
 
 function CandidateCard(props: {
   c: Candidate;
-  status: ReviewStatus;
-  approveLocked: boolean;
-  reasons: string[];
-  isNew: boolean;
-  onEdit: (patch: Partial<Pick<Candidate, "draft" | "contactUrl" | "contactMethod">>) => void;
+  review: Review;
+  today: string;
+  onEdit: (patch: { draft?: string; contactUrl?: string | null; contactMethod?: ContactMethod }) => void;
+  onCheck: (field: "usePermission" | "fit" | "contactPermission", state: CheckState, reason: string) => void;
+  onFacts: (patch: FactsPatch) => void;
   onApprove: () => void;
   onTransition: (to: HistoryState, note: string) => void;
   onDnc: () => void;
-  onCopy: () => void;
+  onCopy: (unsavedDraft: boolean) => void;
 }) {
-  const { c, status, reasons, isNew } = props;
+  const { c, review, today } = props;
   const [draft, setDraft] = useState(c.draft);
+  const [contactUrl, setContactUrl] = useState(c.contactUrl ?? "");
   const [next, setNext] = useState<HistoryState | "">("");
   const [note, setNote] = useState("");
   const state = currentState(c);
   const approved = isApprovalValid(c);
+  const unsaved = draft !== c.draft;
+  const gate = contactGate(c, review, { unsavedDraft: unsaved });
   return (
-    <li className={styles.card} data-testid="candidate" data-status={status} data-state={state}>
+    <li className={styles.card} data-testid="candidate" data-status={review.status} data-state={state}>
       <div className={styles.badges}>
-        <span className={`${styles.badge} ${statusBadge(status)}`} data-testid="review-status">{REVIEW_LABELS[status]}</span>
+        <span className={`${styles.badge} ${statusBadge(review.status)}`} data-testid="review-status">{REVIEW_LABELS[review.status]}</span>
         <span className={styles.badge}>{LEAD_TYPE_LABELS[c.type]}</span>
-        <span className={styles.badge}>{isNew ? "新着" : RECRUIT_LABELS[c.recruitStatus]}</span>
+        <span className={styles.badge}>{review.isNew ? "新着" : RECRUIT_LABELS[c.recruitStatus]}</span>
         <span className={styles.badge}>{HISTORY_LABELS[state]}</span>
         {approved && <span className={`${styles.badge} ${styles.badgeOk}`}>承認済み</span>}
       </div>
       <h3 className={styles.itemTitle}>{c.target}</h3>
-      <p>{c.title}</p>
+      {c.targetKind === "company" && <p>{c.title}</p>}
       <p className={styles.meta}>
         {c.targetKind === "public_request" ? "公開の依頼" : "法人・店舗"}／{c.region || "地域不明"}／{c.service || "サービス不明"}
       </p>
@@ -349,51 +449,65 @@ function CandidateCard(props: {
         <dd>{c.evidence || "（なし）"}</dd>
         <dt>需要の推定・提案の理由</dt>
         <dd>{c.hypothesis || "（なし）"}</dd>
-        <dt>出典</dt>
+        <dt>出典（開く前に URL を確かめてください）</dt>
         <dd>
           <a href={c.sourceUrl} target="_blank" rel="noopener noreferrer nofollow">{c.sourceUrl}</a>（掲載 {c.sourceDate ?? "不明"}・確認 {c.checkedDate ?? "不明"}・期限 {c.expiresOn ?? "不明"}）
-        </dd>
-        <dt>連絡の経路</dt>
-        <dd>
-          {CONTACT_LABELS[c.contactMethod]}
-          {c.contactUrl && (
-            <>
-              ：<a href={c.contactUrl} target="_blank" rel="noopener noreferrer nofollow">{c.contactUrl}</a>
-            </>
-          )}
         </dd>
         <dt>未確認のこと</dt>
         <dd>{c.unknowns || "（記載なし）"}</dd>
       </dl>
-      {reasons.length > 0 && (
+      {review.reasons.length > 0 && (
         <ul className={styles.blockers} data-testid="reasons">
-          {reasons.map((reason) => (
+          {review.reasons.map((reason) => (
             <li key={reason}>{reason}</li>
           ))}
         </ul>
       )}
+
+      <fieldset className={styles.form} data-testid="checks">
+        <legend>本人の確認（出典を開いて確かめた結果。AI の申告は参考）</legend>
+        {(["usePermission", "fit", "contactPermission"] as const).map((field) => (
+          <HumanCheck key={`${field}-${c[field]}-${c.reasons[field]}`} c={c} field={field} onSave={(s, r) => props.onCheck(field, s, r)} />
+        ))}
+      </fieldset>
+
+      <details data-testid="facts">
+        <summary>候補の情報を再確認・更新する</summary>
+        <FactsEditor key={`${c.checkedDate}-${c.expiresOn}-${c.sourceDate}-${c.recruitStatus}`} c={c} today={today} onSave={props.onFacts} />
+      </details>
+
       <label className={styles.label}>
         初回の提案文（編集すると承認は取り消され、再審査になります）
-        <textarea className={styles.input} rows={5} value={draft} onChange={(e) => setDraft(e.target.value)} data-testid="draft" />
+        <textarea className={styles.input} rows={5} maxLength={1500} value={draft} onChange={(e) => setDraft(e.target.value)} data-testid="draft" />
       </label>
       <label className={styles.label}>
-        連絡の経路
-        <select className={styles.input} value={c.contactMethod} onChange={(e) => props.onEdit({ contactMethod: e.target.value as ContactMethod })}>
+        連絡の経路（変えると「連絡してよいか」は未確認に戻ります）
+        <select className={styles.input} value={c.contactMethod} onChange={(e) => props.onEdit({ contactMethod: e.target.value as ContactMethod })} data-testid="method">
           {CONTACT_METHODS.map((m) => (
             <option key={m} value={m}>{CONTACT_LABELS[m]}</option>
           ))}
         </select>
       </label>
+      <label className={styles.label}>
+        連絡先のページ（公式の窓口・募集ページの URL）
+        <input className={styles.input} value={contactUrl} maxLength={2048} onChange={(e) => setContactUrl(e.target.value)} data-testid="contact-url" />
+      </label>
       <div className={styles.actions}>
-        {draft !== c.draft && (
+        {contactUrl !== (c.contactUrl ?? "") && (
+          <button type="button" className={styles.secondary} onClick={() => props.onEdit({ contactUrl })} data-testid="save-url">連絡先の URL を保存</button>
+        )}
+        {unsaved && (
           <button type="button" className={styles.secondary} onClick={() => props.onEdit({ draft })} data-testid="save-draft">文面を保存</button>
         )}
-        <button type="button" className={styles.primary} onClick={props.onApprove} disabled={props.approveLocked || status !== "ready" || approved || draft !== c.draft} data-testid="approve">
+        <button type="button" className={styles.primary} onClick={props.onApprove} disabled={review.status !== "ready" || approved || unsaved} data-testid="approve">
           文面と経路を承認
         </button>
-        <button type="button" className={styles.secondary} onClick={props.onCopy} disabled={!approved} data-testid="copy">提案文をコピー</button>
+        <button type="button" className={styles.secondary} onClick={() => props.onCopy(unsaved)} disabled={!gate.ok} title={gate.reasons[0]} data-testid="copy">
+          提案文をコピー
+        </button>
         <button type="button" className={styles.linkButton} onClick={props.onDnc} disabled={state === "dnc"} data-testid="dnc">営業不要（DNC）にする</button>
       </div>
+      {!gate.ok && approved && <p className={styles.muted} data-testid="copy-blocked">コピーできない理由：{gate.reasons[0]}</p>}
       <div className={styles.actions}>
         <select className={styles.input} value={next} onChange={(e) => setNext(e.target.value as HistoryState | "")} aria-label="手動の記録" data-testid="next">
           <option value="">手動の記録を選ぶ</option>
@@ -403,7 +517,7 @@ function CandidateCard(props: {
               <option key={s} value={s}>{HISTORY_LABELS[s]}</option>
             ))}
         </select>
-        <input className={styles.input} placeholder="メモ（任意）" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
+        <input className={styles.input} placeholder="メモ（任意。連絡先・個人名は書かない）" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
         <button
           type="button"
           className={styles.secondary}
@@ -419,5 +533,78 @@ function CandidateCard(props: {
         </button>
       </div>
     </li>
+  );
+}
+
+function HumanCheck({ c, field, onSave }: { c: Candidate; field: "usePermission" | "fit" | "contactPermission"; onSave: (s: CheckState, reason: string) => void }) {
+  const [state, setState] = useState<CheckState>(c[field]);
+  const [reason, setReason] = useState(c.reasons[field]);
+  const ai = c.aiClaims[field];
+  return (
+    <div className={styles.actions} data-testid={`check-${field}`}>
+      <span>
+        {CHECK_LABELS[field]}（AI の申告：{CHECK_STATE_LABELS[ai]}
+        {c.aiClaims.reasons[field] ? `・${c.aiClaims.reasons[field]}` : ""}）
+      </span>
+      <select className={styles.input} value={state} onChange={(e) => setState(e.target.value as CheckState)} aria-label={`${CHECK_LABELS[field]}の本人確認`} data-testid={`check-${field}-state`}>
+        {CHECK_STATES.map((s) => (
+          <option key={s} value={s}>{CHECK_STATE_LABELS[s]}</option>
+        ))}
+      </select>
+      <input className={styles.input} placeholder="根拠（何を見て判断したか）" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} data-testid={`check-${field}-reason`} />
+      <button type="button" className={styles.secondary} onClick={() => onSave(state, reason)} disabled={state === c[field] && reason === c.reasons[field]} data-testid={`check-${field}-save`}>
+        確認を保存
+      </button>
+    </div>
+  );
+}
+
+function FactsEditor({ c, today, onSave }: { c: Candidate; today: string; onSave: (patch: FactsPatch) => void }) {
+  const [checkedDate, setCheckedDate] = useState(c.checkedDate ?? "");
+  const [sourceDate, setSourceDate] = useState(c.sourceDate ?? "");
+  const [expiresOn, setExpiresOn] = useState(c.expiresOn ?? "");
+  const [recruitStatus, setRecruitStatus] = useState<RecruitStatus>(c.recruitStatus);
+  const [evidence, setEvidence] = useState(c.evidence);
+  const [hypothesis, setHypothesis] = useState(c.hypothesis);
+  return (
+    <div className={styles.form}>
+      <label className={styles.label}>
+        確認日
+        <input className={styles.input} value={checkedDate} placeholder="YYYY-MM-DD" onChange={(e) => setCheckedDate(e.target.value)} data-testid="fact-checked" />
+      </label>
+      <button type="button" className={styles.secondary} onClick={() => setCheckedDate(today)} data-testid="fact-today">今日確認した</button>
+      <label className={styles.label}>
+        掲載日
+        <input className={styles.input} value={sourceDate} placeholder="YYYY-MM-DD" onChange={(e) => setSourceDate(e.target.value)} data-testid="fact-source" />
+      </label>
+      <label className={styles.label}>
+        期限
+        <input className={styles.input} value={expiresOn} placeholder="YYYY-MM-DD" onChange={(e) => setExpiresOn(e.target.value)} data-testid="fact-expires" />
+      </label>
+      <label className={styles.label}>
+        募集の状況
+        <select className={styles.input} value={recruitStatus} onChange={(e) => setRecruitStatus(e.target.value as RecruitStatus)} data-testid="fact-recruit">
+          {RECRUIT_STATUSES.map((s) => (
+            <option key={s} value={s}>{RECRUIT_LABELS[s]}</option>
+          ))}
+        </select>
+      </label>
+      <label className={styles.label}>
+        確認した事実
+        <textarea className={styles.input} rows={3} maxLength={2000} value={evidence} onChange={(e) => setEvidence(e.target.value)} data-testid="fact-evidence" />
+      </label>
+      <label className={styles.label}>
+        提案の理由
+        <textarea className={styles.input} rows={3} maxLength={2000} value={hypothesis} onChange={(e) => setHypothesis(e.target.value)} data-testid="fact-hypothesis" />
+      </label>
+      <button
+        type="button"
+        className={styles.secondary}
+        onClick={() => onSave({ checkedDate, sourceDate, expiresOn, recruitStatus, evidence, hypothesis })}
+        data-testid="fact-save"
+      >
+        更新を保存（承認は取り消し）
+      </button>
+    </div>
   );
 }
