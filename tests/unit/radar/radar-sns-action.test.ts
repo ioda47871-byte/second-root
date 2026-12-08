@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Business Radar SNS search: the server action refuses everyone but the admin
 // before anything runs, uses demo data by default, and never touches the
-// network, the console or a database.
+// network, the console or a database unless every live condition holds.
 
-const state = vi.hoisted(() => ({ admin: true }));
+const state = vi.hoisted(() => ({ admin: true, host: "localhost:3000" as string | null }));
 
 vi.mock("@/lib/admin/auth", () => ({
   requireAdmin: vi.fn(async () => {
@@ -12,20 +12,25 @@ vi.mock("@/lib/admin/auth", () => ({
     return { userId: "u", email: null };
   }),
 }));
+vi.mock("next/headers", () => ({
+  headers: vi.fn(async () => new Headers(state.host ? { host: state.host } : {})),
+}));
 
 import { searchSns } from "@/app/admin/sales/_actions/radar-sns";
 
 const INPUT = { profileId: "second-root", platform: "threads", presetId: "sr-request" };
-const fetchSpy = vi.fn(async () => {
-  throw new Error("network must not be used");
-});
+const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
 
 beforeEach(() => {
   state.admin = true;
+  state.host = "localhost:3000";
   vi.stubGlobal("fetch", fetchSpy);
   vi.stubEnv("RADAR_SNS_LIVE", "");
   vi.stubEnv("THREADS_ACCESS_TOKEN", "");
   vi.stubEnv("X_BEARER_TOKEN", "");
+  vi.stubEnv("VERCEL", "");
+  vi.stubEnv("VERCEL_ENV", "");
+  vi.stubEnv("NODE_ENV", "development");
 });
 
 afterEach(() => {
@@ -64,13 +69,33 @@ describe("searchSns server action", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("live search is refused in production", async () => {
+  it.each([
+    ["production on Vercel", { VERCEL: "1", VERCEL_ENV: "production" }, "localhost:3000"],
+    ["a Vercel preview", { VERCEL: "1", VERCEL_ENV: "preview" }, "localhost:3000"],
+    ["a production build", { NODE_ENV: "production" }, "localhost:3000"],
+    ["a non-local host", {}, "admin.example.jp"],
+    ["no host header", {}, null],
+  ])("live search is refused on %s, before any network call", async (_label, env, host) => {
     vi.stubEnv("RADAR_SNS_LIVE", "1");
     vi.stubEnv("THREADS_ACCESS_TOKEN", "t");
-    vi.stubEnv("VERCEL_ENV", "production");
+    for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+    state.host = host;
     const res = await searchSns(INPUT);
     expect(res.ok).toBe(false);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("live search on a local dev server calls only the official endpoint, with the token in a header", async () => {
+    vi.stubEnv("RADAR_SNS_LIVE", "1");
+    vi.stubEnv("THREADS_ACCESS_TOKEN", "test-token");
+    const res = await searchSns(INPUT);
+    expect(res.ok && res.mode === "live").toBe(true);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, { headers: Record<string, string>; cache: string }];
+    expect(url.startsWith("https://graph.threads.net/v1.0/keyword_search?")).toBe(true);
+    expect(url).not.toContain("test-token");
+    expect(init.headers.Authorization).toBe("Bearer test-token");
+    expect(init.cache).toBe("no-store");
   });
 
   it("rejects malformed input", async () => {

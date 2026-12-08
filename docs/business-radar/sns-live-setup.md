@@ -1,67 +1,60 @@
-# Business Radar：Threads・X の実接続の手順（本人が行う操作）
+# Business Radar：Threads の接続試験の手順（本人が行う操作）
 
-PR #446 の SNS 検索を、検証用のローカル環境で実データにつなぐための手順。本番には入れない（本番では実データの検索をコードで拒否している）。
-用途の説明文・プライバシーポリシーの追記案・費用の考え方は、Crosswalk の `business-radar/20261208/sns-prep/README.md` と `business-radar/20261209/sns-inquiry/README.md` を使う。
+PR #446 の SNS 検索を、**自分の PC のローカル開発サーバーだけ**で Threads の実データにつなぐ手順。Vercel（本番・プレビュー）、本番ビルド、localhost 以外からのアクセスでは、コードが実データの検索を拒否する。
+X は Threads の試験のあとに別途行う（課金を伴うため別の承認）。Instagram は実データに対応していない。
 
 ★は本人にしかできない操作。それ以外は Claude が下書き・確認する。
 
-## 共通の準備
+## 0. 試験の前提
 
-1. ★ 検証に使うアカウントを決める：Second Root の Threads アカウントと X アカウント
-2. 認証情報は PC（WSL）のリポジトリ直下の `.env.local` にだけ書く（`.env*` は Git の対象外）。チャット、Crosswalk、スクリーンショットには貼らない
-3. 有効にするときの設定（3行）：
+- 試験で使える検索は、Second Root の「ホームページ制作の依頼」「サイトの更新・リニューアル」「Web制作の協力会社募集」の3つだけ（開業・移転の告知と BonitoWorks は架空データのみ）
+- 審査で `threads_keyword_search` が承認されるまで、検索で返るのは**自分の投稿だけ**。最初の試験は「つながること」と「エラーの出方」の確認になる
+- 認証情報は PC（WSL）のリポジトリ直下の `.env.local` にだけ書く（`.env*` は Git の対象外）。チャット、Crosswalk、スクリーンショットには貼らない
+- 試験は1回ずつ、開発サーバー1つで行う。結果は保存されない
 
-```
-RADAR_SNS_LIVE=1
-THREADS_ACCESS_TOKEN=（Threads の長期トークン）
-X_BEARER_TOKEN=（X の Bearer Token）
-```
-
-片方だけ試すときは、使わない側の行を書かない（その SNS はエラーになり、架空データには切り替わらない）。やめるときは `RADAR_SNS_LIVE=1` の行を消す。
-
-## Threads（第一候補）
-
-前提：公開投稿をキーワードで検索できるのは、`threads_keyword_search` が審査で承認された後。それまでは自分の投稿しか返らないため、接続の確認だけになる。
+## 1. Meta の開発者アプリを用意する（約20分）
 
 | # | 操作 | 内容 |
 |---|---|---|
-| 1 | ★ developers.facebook.com にログインし、開発者として登録する | Facebook アカウントで登録。電話番号などの確認がある |
-| 2 | ★ 「アプリを作成」→ ユースケース「Threads API にアクセス」を選ぶ | アプリ名：`Second Root Lead Research (internal)`。連絡先メールを入れる |
-| 3 | ★ ユースケースの設定で権限を追加する | `threads_basic` と `threads_keyword_search` だけ。投稿・返信・インサイトは追加しない |
-| 4 | ★ 基本設定に URL を入れる | プライバシーポリシーの URL、データ削除の案内の URL（追記の公開は別途承認が必要。下書きは sns-prep の第3章） |
-| 5 | ★ 「アプリの役割」で自分の Threads アカウントを Threads テスターに招待し、Threads の設定（ウェブサイトの許可）で承諾する | |
-| 6 | ★ ユースケースの設定画面のトークン生成ツール（User Token Generator）でトークンを作る | 画面の表記に合わせる。短期（1時間）のトークンが出た場合は、Claude に知らせれば長期（60日）への交換手順を出す（トークン自体は送らない） |
-| 7 | ★ `.env.local` に `THREADS_ACCESS_TOKEN` と `RADAR_SNS_LIVE=1` を書き、`npm run dev` で起動する | |
-| 8 | ★ 管理画面の SNS 検索で Threads を1回検索する | 審査前は自分の投稿だけ、または0件で正常。エラーの文言を Claude に伝える |
-| 9 | ★ 審査を申請する | 説明文・審査担当者向けの手順・画面収録の台本は sns-prep の第2章。審査用の試験環境とログインは別途用意が必要（Claude が準備する） |
-| 10 | ★ 求められたらビジネス認証の書類を出す | |
+| 1 | ★ developers.facebook.com に Facebook アカウントでログインし、開発者として登録する | 電話番号などの確認がある |
+| 2 | ★「アプリを作成」→ ユースケース「Threads API にアクセス」 | アプリ名：`Second Root Lead Research (internal)`、連絡先メール |
+| 3 | ★ ユースケースの設定で権限を追加 | `threads_basic` と `threads_keyword_search` だけ。投稿・返信・インサイトは追加しない |
+| 4 | ★「アプリの役割」→ 自分の Threads アカウント（Second Root）を Threads テスターに招待 | |
+| 5 | ★ Threads のアプリまたは Web の設定 →「ウェブサイトの許可」で招待を承諾 | |
+| 6 | ★ ユースケースの設定画面のトークン生成ツール（User Token Generator）でトークンを作る | 画面の表記に合わせる。表示されたトークンは、そのまま次の手順で `.env.local` に貼る。短期（1時間）か長期（60日）かを Claude に伝える（トークン自体は送らない） |
 
-トークンの期限：長期トークンは60日。期限前に更新が必要（更新の手順は Claude が用意する）。
-
-## X（第二候補）
-
-前提：従量課金。読み取り1件 $0.005。この機能は1回の検索で最大10件、ユーザー情報は取らない。
+## 2. ローカルで接続試験をする（約10分）
 
 | # | 操作 | 内容 |
 |---|---|---|
-| 1 | ★ console.x.com に Second Root の X アカウントでログインし、開発者として登録する | 用途の説明は sns-inquiry の X の文面の「Planned use」を使う（自社の営業のみ） |
-| 2 | ★ アプリを作成し、権限を「読み取りのみ」にする | 書き込み・DM の権限は付けない |
-| 3 | ★ 請求の設定 | 支払い方法の登録、クレジットの最小額の購入、**自動チャージはオフ**、支出上限を請求期間あたり $10 |
-| 4 | ★ 「キーとトークン」で Bearer Token を発行する | 一度しか表示されないので、そのまま `.env.local` に書く |
-| 5 | ★ `.env.local` に `X_BEARER_TOKEN` と `RADAR_SNS_LIVE=1` を書き、`npm run dev` で起動する | |
-| 6 | ★ 管理画面の SNS 検索で X を1回検索し、コンソールで請求額を確認する | 1回あたり最大 $0.05（10件） |
+| 1 | ★ PC の WSL で、リポジトリを PR #446 のブランチにする | `git fetch origin && git switch feat/business-radar-sns`（Claude Code に頼んでもよい） |
+| 2 | ★ リポジトリ直下の `.env.local` に2行を足す | `RADAR_SNS_LIVE=1` と `THREADS_ACCESS_TOKEN=（手順1-6のトークン）` |
+| 3 | ★ 開発サーバーを起動する | `npm run dev`。本番ビルド（`npm run start`）では実データは動かない |
+| 4 | ★ ブラウザで `http://localhost:3000/admin/sales/radar/sns` を開き、管理者でログイン | IP アドレスや別の名前ではなく localhost で開く |
+| 5 | ★ 画面上部に「実データの検索の設定があります」と出ることを確認し、Threads・「ホームページ制作の依頼」で1回だけ検索 | |
+| 6 | ★ 結果を Claude に伝える | 伝えるのは、エラーの文言か、「受信 n 件・候補 n 件」の件数だけ。投稿の本文やアカウント名は伝えない |
+| 7 | ★ 開発サーバーの出力（ターミナル）に投稿の本文が出ていないかを見る | 出ていたら Claude に知らせる |
+| 8 | ★ 試験が終わったら `.env.local` の `RADAR_SNS_LIVE=1` の行を消すか、先頭に `#` を付ける | 実データの検索が止まる |
 
-注意：
-- カード登録時の無料クレジットの特典は予算に含めない
-- 残高がわずかにマイナスになることがある（その後は補充までリクエストが止まる）
-- アプリ内の1日10回の上限は再起動で戻るため、費用の上限はコンソールの支出上限で守る
+結果の見方：
+- 「受信 0 件」や自分の投稿だけ：審査前として正常
+- 「検索できませんでした（400 など）」：権限・トークンの問題。数字を Claude に伝える
+- 「実データの検索はローカル（localhost）からだけ使えます」：手順2-4の URL を確認する
 
-## 有効にした後に Claude が行うこと
+## 3. 公開投稿を検索するための審査（接続試験のあと）
 
-- 検索語の調整と、判定の規則の見直し（該当率・対象外の理由の件数をもとに）
-- 試験の追加と、エラー時の表示の確認
-- 実データは保存しない設計のまま。DB 化は、有用性が確かめられてから別途判断する
+1. Claude が、審査担当者が試せる試験環境（架空データとは別に、審査用の最小構成）と画面収録の台本を用意する
+2. ★ Meta の画面で `threads_keyword_search` の審査を申請し、説明文を貼る（下の最新版を使う。以前の資料の、保存・削除を約束する旧版は使わない）
+3. ★ 求められたらビジネス認証の書類を出す
+
+### 審査の説明文（最新版、英語）
+
+> Second Root is a small web design business in Japan. We use threads_keyword_search only for our own sales prospecting, in an internal admin tool used by people with a role on this app.
+>
+> A team member manually runs a few keyword searches to find public posts in which a business explicitly asks for help with creating or updating its website, or announces that it is looking for web production partners. Results are displayed temporarily on screen and are not stored: closing the page discards them. Posts that are not a business's own explicit request (for example, posts by private individuals, third-party mentions, closed recruitments) are discarded on the server and are never shown; only anonymous counts are kept on screen. A person opens the original post to confirm it before contacting the business through its own official contact channel. We never send automated messages, replies, likes or follows, we do not send Threads data to any external AI service, and we do not sell, share or build profiles from Threads data.
+>
+> This submission covers our own internal use only. We may consider a service for our small business clients in the future, but we will not offer it unless Meta confirms it is permitted and any required review, including Tech Provider verification, is completed.
 
 ## 今回の承認に含まれないこと
 
-実 API の有効化、アカウント登録、課金、認証情報の発行、DB 変更、マージ、本番反映、自動巡回、営業送信。
+実 API の有効化（上の手順を本人が行うこと自体は本人の判断）、X の課金、アカウント登録の代行、認証情報の発行の代行、DB 変更、マージ、本番反映、自動巡回、営業送信。

@@ -1,18 +1,21 @@
-import { cleanText, safePermalink } from "./classify";
+import { cleanDate, cleanText, safePermalink } from "./classify";
 import { SNS_LIMITS, type SnsPost, type SnsQueryPreset } from "./model";
 
 // Official API request builders and response mappers. Only Threads
 // keyword_search and X recent search are supported. Instagram has no live
-// provider (hashtag search needs a separate id lookup and Meta review); it is
-// demo-only for now. Tokens go in the Authorization header, never in a URL,
-// and response bodies are never logged.
+// provider; it is demo-only. Tokens go in the Authorization header, never in
+// a URL, and response bodies are never logged.
 
 export type LiveEnv = {
   RADAR_SNS_LIVE?: string;
-  /** Vercel sets this; live search is never allowed in production. */
-  VERCEL_ENV?: string;
   THREADS_ACCESS_TOKEN?: string;
   X_BEARER_TOKEN?: string;
+  NODE_ENV?: string;
+  /** Vercel sets VERCEL=1 and VERCEL_ENV on every hosted deployment. */
+  VERCEL?: string;
+  VERCEL_ENV?: string;
+  /** Host header of the admin request (set by the server action). */
+  REQUEST_HOST?: string;
 };
 
 export type LiveRequest = { url: string; headers: Record<string, string> };
@@ -33,7 +36,7 @@ export function buildXRequest(preset: SnsQueryPreset, token: string): LiveReques
   // No expansions: user objects are billed separately ($0.010 each) and are
   // not needed. max_results is fixed to the API minimum (10).
   const params = new URLSearchParams({
-    query: `${core} -is:retweet -is:reply lang:ja`,
+    query: `${core} -is:retweet -is:reply -is:quote lang:ja`,
     max_results: "10",
     "tweet.fields": "created_at",
   });
@@ -44,82 +47,103 @@ function obj(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-export function mapThreadsResponse(body: unknown): SnsPost[] {
-  const data = obj(body)?.data;
-  if (!Array.isArray(data)) return [];
-  const out: SnsPost[] = [];
-  for (const item of data.slice(0, 25)) {
-    const o = obj(item);
-    if (!o || typeof o.id !== "string") continue;
-    const permalink = safePermalink("threads", o.permalink);
+export type Mapped = { posts: SnsPost[]; received: number; skipped: number };
+
+/** null = malformed or an error payload (distinct from a valid empty result). */
+export function mapThreadsResponse(body: unknown): Mapped | null {
+  const o = obj(body);
+  if (!o || "error" in o || !Array.isArray(o.data)) return null;
+  const data = o.data.slice(0, 25);
+  const posts: SnsPost[] = [];
+  for (const item of data) {
+    const p = obj(item);
+    if (!p || typeof p.id !== "string" || !/^[\w-]{1,64}$/.test(p.id)) continue;
+    const permalink = safePermalink("threads", p.permalink);
     if (!permalink) continue;
-    out.push({
+    posts.push({
       platform: "threads",
-      id: o.id.slice(0, 64),
+      id: p.id,
       permalink,
-      text: cleanText(o.text),
-      postedAt: typeof o.timestamp === "string" ? o.timestamp.slice(0, 40) : null,
-      authorName: typeof o.username === "string" ? o.username.slice(0, 60) : null,
+      text: cleanText(p.text),
+      postedAt: cleanDate(p.timestamp),
+      authorName: typeof p.username === "string" ? p.username.slice(0, 60) : null,
       demo: false,
     });
   }
-  return out;
+  return { posts, received: data.length, skipped: data.length - posts.length };
 }
 
-export function mapXResponse(body: unknown): SnsPost[] {
-  const data = obj(body)?.data;
-  if (!Array.isArray(data)) return [];
-  const out: SnsPost[] = [];
-  for (const item of data.slice(0, 10)) {
-    const o = obj(item);
-    if (!o || typeof o.id !== "string" || !/^\d{1,25}$/.test(o.id)) continue;
-    out.push({
+export function mapXResponse(body: unknown): Mapped | null {
+  const o = obj(body);
+  if (!o || ("errors" in o && !Array.isArray(o.data))) return null;
+  // A valid search with no results has no data array but a meta object.
+  const data = Array.isArray(o.data) ? o.data.slice(0, 10) : obj(o.meta) ? [] : null;
+  if (!data) return null;
+  const posts: SnsPost[] = [];
+  for (const item of data) {
+    const p = obj(item);
+    if (!p || typeof p.id !== "string" || !/^\d{1,25}$/.test(p.id)) continue;
+    posts.push({
       platform: "x",
-      id: o.id,
-      permalink: `https://x.com/i/web/status/${o.id}`,
-      text: cleanText(o.text),
-      postedAt: typeof o.created_at === "string" ? o.created_at.slice(0, 40) : null,
+      id: p.id,
+      permalink: `https://x.com/i/web/status/${p.id}`,
+      text: cleanText(p.text),
+      postedAt: cleanDate(p.created_at),
       authorName: null,
       demo: false,
     });
   }
-  return out;
+  return { posts, received: data.length, skipped: data.length - posts.length };
 }
 
 export type FetchLike = (url: string, init: { headers: Record<string, string>; signal: AbortSignal; cache: "no-store" }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
-export type LiveResult = { ok: true; posts: SnsPost[] } | { ok: false; error: string };
+export type LiveResult = ({ ok: true } & Mapped) | { ok: false; error: string };
 
-/** Live search. Callers must check liveEnabled() first. */
+export function liveRequested(env: LiveEnv): boolean {
+  return env.RADAR_SNS_LIVE === "1";
+}
+
+const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i;
+
+/**
+ * Live search runs only on a developer machine: never in a production build,
+ * never on Vercel (any environment), and only for requests addressed to a
+ * loopback host. Returns the reason it is blocked, or null.
+ */
+export function liveBlockReason(env: LiveEnv): string | null {
+  if (!liveRequested(env)) return "実データの検索は無効です。";
+  if (env.VERCEL_ENV === "production") return "本番環境では実データの検索は無効です。";
+  if (env.VERCEL === "1" || env.VERCEL_ENV) return "公開環境では実データの検索は無効です（ローカルの検証環境のみ）。";
+  if (env.NODE_ENV === "production") return "本番ビルドでは実データの検索は無効です（ローカルの開発サーバーのみ）。";
+  if (!env.REQUEST_HOST || !LOOPBACK.test(env.REQUEST_HOST)) return "実データの検索はローカル（localhost）からだけ使えます。";
+  return null;
+}
+
+export function liveEnabled(env: LiveEnv, platform: string): boolean {
+  if (liveBlockReason(env) !== null) return false;
+  if (platform === "threads") return Boolean(env.THREADS_ACCESS_TOKEN);
+  if (platform === "x") return Boolean(env.X_BEARER_TOKEN);
+  return false;
+}
+
+/** Live search. Re-checks every gate itself and fails before any network call. */
 export async function liveSearch(platform: "threads" | "x", preset: SnsQueryPreset, env: LiveEnv, fetchImpl: FetchLike): Promise<LiveResult> {
-  const token = platform === "threads" ? env.THREADS_ACCESS_TOKEN : env.X_BEARER_TOKEN;
-  if (!token) return { ok: false, error: "認証情報が設定されていません。" };
+  if (!preset.liveAllowed) return { ok: false, error: "この検索は架空データでのみ使えます。" };
+  if (!liveEnabled(env, platform)) return { ok: false, error: liveBlockReason(env) ?? "認証情報が設定されていません。" };
+  const token = (platform === "threads" ? env.THREADS_ACCESS_TOKEN : env.X_BEARER_TOKEN) as string;
   const req = platform === "threads" ? buildThreadsRequest(preset, token) : buildXRequest(preset, token);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SNS_LIMITS.timeoutMs);
   try {
     const res = await fetchImpl(req.url, { headers: req.headers, signal: controller.signal, cache: "no-store" });
     if (!res.ok) return { ok: false, error: res.status === 429 ? "回数の上限に達しました。時間をおいてください。" : `検索できませんでした（${res.status}）。` };
-    const body = await res.json();
-    return { ok: true, posts: platform === "threads" ? mapThreadsResponse(body) : mapXResponse(body) };
+    const mapped = platform === "threads" ? mapThreadsResponse(await res.json()) : mapXResponse(await res.json());
+    if (!mapped) return { ok: false, error: "応答の形式が想定と違うため、結果を表示しません。" };
+    return { ok: true, ...mapped };
   } catch {
     return { ok: false, error: "検索できませんでした（通信エラー）。" };
   } finally {
     clearTimeout(timer);
   }
-}
-
-export function liveRequested(env: LiveEnv): boolean {
-  return env.RADAR_SNS_LIVE === "1";
-}
-
-export function liveBlockedInProduction(env: LiveEnv): boolean {
-  return liveRequested(env) && env.VERCEL_ENV === "production";
-}
-
-export function liveEnabled(env: LiveEnv, platform: string): boolean {
-  if (!liveRequested(env) || liveBlockedInProduction(env)) return false;
-  if (platform === "threads") return Boolean(env.THREADS_ACCESS_TOKEN);
-  if (platform === "x") return Boolean(env.X_BEARER_TOKEN);
-  return false;
 }

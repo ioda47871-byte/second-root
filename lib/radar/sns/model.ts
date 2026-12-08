@@ -36,13 +36,31 @@ export const DEMAND_LABELS: Record<DemandKind, string> = {
   none: "需要なし",
 };
 
-export const EXCLUDE_REASONS = ["individual", "region", "not_demand", "competitor", "unsafe_url"] as const;
+export const EXCLUDE_REASONS = [
+  "individual",
+  "unknown_author",
+  "third_party",
+  "region",
+  "not_demand",
+  "potential_only",
+  "closed_or_negative",
+  "job_ad",
+  "quoted",
+  "competitor",
+  "unsafe_url",
+] as const;
 export type ExcludeReason = (typeof EXCLUDE_REASONS)[number];
 
 export const EXCLUDE_LABELS: Record<ExcludeReason, string> = {
   individual: "個人の投稿（対象外）",
+  unknown_author: "事業者か判別できない",
+  third_party: "第三者の話・紹介",
   region: "地域が対象外・不明",
   not_demand: "需要が読み取れない",
+  potential_only: "潜在需要（初期の範囲外）",
+  closed_or_negative: "募集終了・不要・営業お断り",
+  job_ad: "求人",
+  quoted: "引用・転載",
   competitor: "同業者の宣伝",
   unsafe_url: "リンクが不正",
 };
@@ -68,6 +86,8 @@ export type SnsQueryPreset = {
   platforms: readonly SnsPlatform[];
   mode: "keyword" | "tag";
   q: string;
+  /** Initial approved live scope: explicit requests and official recruitment only. */
+  liveAllowed: boolean;
 };
 
 export type SnsProfileId = "second-root" | "bonitoworks";
@@ -75,6 +95,8 @@ export type SnsProfileId = "second-root" | "bonitoworks";
 export type SnsProfile = {
   id: SnsProfileId;
   label: string;
+  /** Only Second Root's own sales may use live data; client profiles are demo-only. */
+  liveAllowed: boolean;
   regionTerms: readonly string[];
   explicitPatterns: readonly RegExp[];
   partnerPatterns: readonly RegExp[];
@@ -99,6 +121,7 @@ export const SNS_PROFILES: Record<SnsProfileId, SnsProfile> = {
   "second-root": {
     id: "second-root",
     label: "Second Root（小規模店舗のWeb制作）",
+    liveAllowed: true,
     regionTerms: AICHI,
     explicitPatterns: [
       /(ホームページ|HP|ウェブサイト|Webサイト|サイト).{0,15}(作りたい|作って|つくって|作成|制作|リニューアル|直したい|更新).{0,20}(探して|募集|お願い|できる方|いませんか|紹介|相談|依頼)/,
@@ -107,10 +130,10 @@ export const SNS_PROFILES: Record<SnsProfileId, SnsProfile> = {
     partnerPatterns: [/(協力会社|外注|パートナー|業務委託).{0,8}(募集|探して).{0,30}(Web|ウェブ|ホームページ|コーディング|サイト)/, /(Web|ウェブ|ホームページ|コーディング|サイト).{0,30}(協力会社|外注|パートナー|業務委託).{0,8}(募集|探して)/],
     competitorPatterns: [/(制作|作成)(承ります|します|いたします)/, /ホームページ制作(会社|事務所)です/, /(格安|激安).{0,6}(ホームページ|HP)/],
     presets: [
-      { id: "sr-request", label: "ホームページ制作の依頼", platforms: ["threads", "x"], mode: "keyword", q: "ホームページ 作りたい 探しています" },
-      { id: "sr-renewal", label: "サイトの更新・リニューアル", platforms: ["threads", "x"], mode: "keyword", q: "ホームページ リニューアル 相談" },
-      { id: "sr-partner", label: "Web制作の協力会社募集", platforms: ["threads", "x"], mode: "keyword", q: "Web制作 協力会社 募集" },
-      { id: "sr-open", label: "開業・移転の告知", platforms: ["threads", "x", "instagram"], mode: "tag", q: "名古屋オープン" },
+      { id: "sr-request", label: "ホームページ制作の依頼", platforms: ["threads", "x"], mode: "keyword", q: "ホームページ 作りたい 探しています", liveAllowed: true },
+      { id: "sr-renewal", label: "サイトの更新・リニューアル", platforms: ["threads", "x"], mode: "keyword", q: "ホームページ リニューアル 相談", liveAllowed: true },
+      { id: "sr-partner", label: "Web制作の協力会社募集", platforms: ["threads", "x"], mode: "keyword", q: "Web制作 協力会社 募集", liveAllowed: true },
+      { id: "sr-open", label: "開業・移転の告知（架空データのみ）", platforms: ["threads", "x", "instagram"], mode: "tag", q: "名古屋オープン", liveAllowed: false },
     ],
     firstApproach: {
       explicit_request: "投稿が求めている連絡方法（返信・DM歓迎の記載など）に従う。記載がなければ、事業者の公式サイトの問い合わせ窓口を本人が確認してから連絡する。",
@@ -121,22 +144,23 @@ export const SNS_PROFILES: Record<SnsProfileId, SnsProfile> = {
       explicit_request:
         "［店舗名・会社名］ご担当者様\n\nホームページの制作についての投稿を拝見しました。名古屋周辺で小規模なお店・事業者のホームページを制作している Second Root の［担当者名］です。\n\n1〜5ページ程度のサイトを、スマートフォン対応・Instagram への導線付きでお作りしています。［投稿に書かれていた希望に一文で触れる］\n\nよろしければ、ご希望を15分ほど伺えますでしょうか。",
       partner_recruit:
-        "［会社名］ご担当者様\n\n協力会社の募集を拝見しました。小規模店舗向けのホームページ制作と更新を行っている Second Root の［担当者名］です。\n\n募集の条件を確認したうえでご連絡しています。［条件への対応を本人が記入］\n\n応募に必要な資料があれば教えてください。",
+        "［会社名］ご担当者様\n\n協力会社の募集を拝見しました。小規模店舗向けのホームページ制作と更新を行っている Second Root の［担当者名］です。\n\n［募集の条件と、それへの対応を本人が確認して記入］\n\n応募に必要な資料があれば教えてください。",
       launch_signal:
         "［店舗名］ご担当者様\n\n［開業・移転・新サービス］のお知らせを拝見しました。名古屋周辺で小さなお店のホームページを作っている Second Root の［担当者名］です。\n\n［公式サイトの状況を本人が確認して一文で記入］\n\nご興味があれば、15分ほどお話を伺えますでしょうか。不要でしたら、このままお捨て置きください。",
     },
   },
   bonitoworks: {
     id: "bonitoworks",
-    label: "BonitoWorks（車のフィルム施工）※将来の顧客向け・未提供",
+    label: "BonitoWorks（車のフィルム施工）※将来の顧客向け・架空データのみ",
+    liveAllowed: false,
     regionTerms: AICHI,
     explicitPatterns: [/(プロテクションフィルム|PPF|カーラッピング|ラッピング|カーフィルム).{0,20}(施工|依頼|お願い).{0,20}(探して|募集|できる|業者|お店)/],
     partnerPatterns: [/(協力業者|施工協力|外注|パートナー).{0,8}(募集|探して).{0,30}(フィルム|ラッピング|施工|コーティング)/, /(フィルム|ラッピング|施工|コーティング).{0,30}(協力業者|施工協力|外注|パートナー).{0,8}(募集|探して)/],
     competitorPatterns: [/(施工|ラッピング)(承ります|します|いたします)/, /(施工店|専門店)です/],
     presets: [
-      { id: "bw-partner", label: "施工協力の募集（法人）", platforms: ["threads", "x"], mode: "keyword", q: "ラッピング 施工協力 募集" },
-      { id: "bw-request", label: "事業者のフィルム施工の依頼", platforms: ["threads", "x"], mode: "keyword", q: "社用車 ラッピング 業者 探しています" },
-      { id: "bw-tag", label: "ハッシュタグ（補助）", platforms: ["instagram", "threads"], mode: "tag", q: "プロテクションフィルム" },
+      { id: "bw-partner", label: "施工協力の募集（法人）", platforms: ["threads", "x"], mode: "keyword", q: "ラッピング 施工協力 募集", liveAllowed: false },
+      { id: "bw-request", label: "事業者のフィルム施工の依頼", platforms: ["threads", "x"], mode: "keyword", q: "社用車 ラッピング 業者 探しています", liveAllowed: false },
+      { id: "bw-tag", label: "ハッシュタグ（補助）", platforms: ["instagram", "threads"], mode: "tag", q: "プロテクションフィルム", liveAllowed: false },
     ],
     firstApproach: {
       explicit_request: "事業者の依頼に限る。投稿が求めている連絡方法、または公式サイトの窓口から連絡する。",
