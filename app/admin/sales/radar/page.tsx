@@ -1,3 +1,4 @@
+import Link from "next/link";
 import RadarWorkspace from "@/components/admin/radar/RadarWorkspace";
 import styles from "@/components/admin/admin.module.css";
 import { requireAdminPage } from "@/lib/admin/auth";
@@ -33,6 +34,9 @@ export default async function RadarPage() {
   }
   return (
     <>
+      <p className={styles.muted}>
+        <Link href="/admin/sales/radar/sns">SNS検索（Threads・X・Instagram）を開く →</Link>
+      </p>
       {problem && (
         <p className={styles.error} role="alert">
           {problem}確認できるまで、承認・コピー・連絡準備はできません。再読み込みしてください。

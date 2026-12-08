@@ -17,3 +17,35 @@
 .wrap section {
   min-width: 0;
 }
+
+/* SNS search (temporary display only) */
+.postText,
+.draft {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.draft {
+  font-family: inherit;
+  background: #f6f6f4;
+  padding: 0.75rem;
+  border-radius: 6px;
+}
+
+.platforms {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.platforms > button {
+  flex: 1 1 8rem;
+}
+
+.facts {
+  margin: 0 0 0.5rem;
+  padding-left: 1.25rem;
+}
