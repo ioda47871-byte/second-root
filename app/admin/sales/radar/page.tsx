@@ -25,8 +25,9 @@ export default async function RadarPage() {
     const { count, error } = await supabase.from("sales_exclusions").select("id", { count: "exact", head: true });
     const rows = error ? null : await loadExclusions(supabase, RADAR_LIMITS.maxExclusions + 1);
     const check = exclusionsComplete(rows?.length ?? null, error ? null : count, RADAR_LIMITS.maxExclusions);
-    if (check.ok && rows) externalDncKeys = dncKeysFromExclusions(rows);
-    else problem = check.reason;
+    if (!check.ok) problem = check.reason;
+    else if (!rows) problem = "除外リストを読み込めませんでした。";
+    else externalDncKeys = dncKeysFromExclusions(rows);
   } catch {
     problem = "除外リストを読み込めませんでした。";
   }

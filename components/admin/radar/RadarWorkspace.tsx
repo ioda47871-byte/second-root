@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { exclusionsFresh } from "@/lib/radar/exclusions-check";
 import styles from "@/components/admin/admin.module.css";
 import radar from "@/components/admin/radar/radar.module.css";
@@ -80,26 +80,58 @@ const LOCK_REASONS: Record<Exclude<Lock, null>, string> = {
   saveFailed: "このブラウザに保存できていません。保存できるまで、承認・コピー・連絡準備はできません",
 };
 
-export default function RadarWorkspace({
-  externalDncKeys = NO_KEYS,
-  dncUnavailable = false,
-  dncCheckedAt,
-  now: nowProp,
-}: {
+type WorkspaceProps = {
   externalDncKeys?: string[];
   dncUnavailable?: boolean;
   /** When the server read the existing exclusion list (ISO time). Missing or too old = not fresh. */
   dncCheckedAt?: string;
   now?: string;
-}) {
+};
+
+const subscribeNothing = () => () => {};
+
+/**
+ * The stored workspace lives in this browser only, so nothing is rendered on
+ * the server: the workspace mounts on the client and reads localStorage once
+ * while it is created (no state set from an effect).
+ */
+export default function RadarWorkspace(props: WorkspaceProps) {
+  const onClient = useSyncExternalStore(
+    subscribeNothing,
+    () => true,
+    () => false,
+  );
+  if (!onClient) return <p className={styles.muted}>読み込み中…</p>;
+  return <Workspace {...props} />;
+}
+
+function loadStored(): { raw: string | null; workspace: RadarWorkspace; lock: Lock; notice: string | null } {
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    raw = null;
+  }
+  const r = restoreWorkspace(raw);
+  const damaged = r.corrupt || r.dropped > 0 || r.repaired > 0;
+  return {
+    raw,
+    workspace: r.workspace,
+    lock: damaged ? "repair" : null,
+    notice: damaged
+      ? `${r.corrupt ? "保存データを読めませんでした（形式・版の違い）。" : ""}${r.dropped > 0 ? `${r.dropped} 件は形式が正しくないため読み込みませんでした。` : ""}${r.repaired > 0 ? `${r.repaired} 件は履歴が不正だったため未審査に戻しました。` : ""}元の保存データは上書きしていません。内容を確かめてから「この内容で保存し直す」を押してください。`
+      : null,
+  };
+}
+
+function Workspace({ externalDncKeys = NO_KEYS, dncUnavailable = false, dncCheckedAt, now: nowProp }: WorkspaceProps) {
   const clock = () => (nowProp ? new Date(nowProp) : new Date());
-  const [ws, setWs] = useState<RadarWorkspace>(emptyWorkspace);
-  const [loaded, setLoaded] = useState(false);
-  const [lock, setLock] = useState<Lock>(null);
-  const loadedRaw = useRef<string | null>(null);
-  const saveBlocked = lock === "repair" || lock === "otherTab";
+  const [boot] = useState(loadStored);
+  const [ws, setWsState] = useState<RadarWorkspace>(boot.workspace);
+  const [lock, setLock] = useState<Lock>(boot.lock);
+  const loadedRaw = useRef<string | null>(boot.raw);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(boot.notice);
   const [briefFocus, setBriefFocus] = useState<"customers" | "partners" | "both">("both");
   const [briefRegion, setBriefRegion] = useState("愛知県");
   const [briefKnown, setBriefKnown] = useState(false);
@@ -110,22 +142,6 @@ export default function RadarWorkspace({
   const pKey = profileKey(ws.profile);
 
   useEffect(() => {
-    let raw: string | null = null;
-    try {
-      raw = window.localStorage.getItem(STORAGE_KEY);
-    } catch {
-      raw = null;
-    }
-    loadedRaw.current = raw;
-    const r = restoreWorkspace(raw);
-    setWs(r.workspace);
-    if (r.corrupt || r.dropped > 0 || r.repaired > 0) {
-      setLock("repair");
-      setNotice(
-        `${r.corrupt ? "保存データを読めませんでした（形式・版の違い）。" : ""}${r.dropped > 0 ? `${r.dropped} 件は形式が正しくないため読み込みませんでした。` : ""}${r.repaired > 0 ? `${r.repaired} 件は履歴が不正だったため未審査に戻しました。` : ""}元の保存データは上書きしていません。内容を確かめてから「この内容で保存し直す」を押してください。`,
-      );
-    }
-    setLoaded(true);
     const onStorage = (e: StorageEvent) => {
       if (e.key !== STORAGE_KEY && e.key !== null) return;
       setLock("otherTab");
@@ -135,18 +151,26 @@ export default function RadarWorkspace({
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  useEffect(() => {
-    if (!loaded || saveBlocked) return;
+  /** Save to this browser (from the event that changed the workspace). Stopped while repaired or changed in another tab. */
+  function save(next: RadarWorkspace, currentLock: Lock) {
+    if (currentLock === "repair" || currentLock === "otherTab") return;
     try {
-      const s = serializeWorkspace(ws);
+      const s = serializeWorkspace(next);
       window.localStorage.setItem(STORAGE_KEY, s);
       loadedRaw.current = s;
-      setLock((l) => (l === "saveFailed" ? null : l));
+      if (currentLock === "saveFailed") setLock(null);
     } catch {
       setLock("saveFailed");
       setNotice(`${LOCK_REASONS.saveFailed}（容量の上限など）。JSON の書き出しで控えを取ってください。`);
     }
-  }, [ws, loaded, saveBlocked]);
+  }
+
+  /** Change the workspace and save it. */
+  function setWs(next: RadarWorkspace | ((w: RadarWorkspace) => RadarWorkspace)) {
+    const value = typeof next === "function" ? next(ws) : next;
+    setWsState(value);
+    save(value, lock);
+  }
 
   const dncStale = !dncUnavailable && !exclusionsFresh(dncCheckedAt, clock(), RADAR_LIMITS.dncFreshMinutes);
   const makeCtx = (w: RadarWorkspace = ws): ReviewContext => ({
@@ -286,7 +310,7 @@ export default function RadarWorkspace({
       return;
     }
     loadedRaw.current = null;
-    setWs(emptyWorkspace());
+    setWsState(emptyWorkspace());
     setLock(null);
     setNotice("このブラウザの Business Radar のデータを消しました。");
   }
@@ -305,6 +329,7 @@ export default function RadarWorkspace({
       return;
     }
     setLock(null);
+    save(ws, null);
     setNotice("いまの内容で保存し直しました。");
   }
 
