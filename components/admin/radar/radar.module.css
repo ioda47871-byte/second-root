@@ -1,0 +1,19 @@
+/* Business Radar only: keep long URLs and option labels inside the card on
+   phones (390px) without touching the shared admin styles. */
+.wrap {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.wrap select,
+.wrap input,
+.wrap textarea {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.wrap li,
+.wrap section {
+  min-width: 0;
+}
