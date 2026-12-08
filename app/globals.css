@@ -862,6 +862,8 @@ body::before{
   .sv-ic{width:38px;height:38px}
   .sv-d{margin-bottom:13px}
   .pr-card{padding:24px 22px}
+  /* 1列表示ではバッジのタブがプラン名に重ならないよう、バッジ付きカードだけ上を空ける */
+  .pr-card:has(.pr-badge){padding-top:52px}
   .pr-for{min-height:0;margin-bottom:14px}
   .pr-feats{padding-top:14px;margin-bottom:18px;gap:7px}
   .pr-detail{padding:22px 18px;margin-top:20px}
