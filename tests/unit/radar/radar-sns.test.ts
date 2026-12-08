@@ -195,6 +195,27 @@ describe("runSnsSearch", () => {
     expect(calls).toBe(SNS_LIMITS.dailyRuns);
   });
 
+  it("concurrent searches cannot pass the daily limit together", async () => {
+    let calls = 0;
+    const fake: FetchLike = async () => {
+      calls++;
+      await new Promise((r) => setTimeout(r, 5));
+      return { ok: true, status: 200, json: async () => ({ data: [] }) };
+    };
+    const deps = { env: { RADAR_SNS_LIVE: "1", X_BEARER_TOKEN: "t" }, fetchImpl: fake, usage: memoryUsage(), now: NOW };
+    const all = await Promise.all(Array.from({ length: SNS_LIMITS.dailyRuns + 5 }, () => runSnsSearch({ profileId: "second-root", platform: "x", presetId: "sr-request" }, deps)));
+    expect(calls).toBe(SNS_LIMITS.dailyRuns);
+    expect(all.filter((r) => !r.ok).length).toBe(5);
+  });
+
+  it("live search is refused in production even with tokens", async () => {
+    const res = await runSnsSearch({ profileId: "second-root", platform: "threads", presetId: "sr-request" }, { env: { RADAR_SNS_LIVE: "1", VERCEL_ENV: "production", THREADS_ACCESS_TOKEN: "t" }, fetchImpl: noFetch, usage: memoryUsage(), now: NOW });
+    expect(res.ok).toBe(false);
+    expect(liveEnabled({ RADAR_SNS_LIVE: "1", VERCEL_ENV: "production", THREADS_ACCESS_TOKEN: "t" }, "threads")).toBe(false);
+    const preview = await runSnsSearch({ profileId: "second-root", platform: "threads", presetId: "sr-request" }, { env: { VERCEL_ENV: "production" }, fetchImpl: noFetch, usage: memoryUsage(), now: NOW });
+    expect(preview.ok && preview.mode === "demo").toBe(true);
+  });
+
   it("live errors return a message without the response body", async () => {
     const fake: FetchLike = async () => ({ ok: false, status: 401, json: async () => ({ secret: "do-not-show" }) });
     const res = await runSnsSearch({ profileId: "second-root", platform: "x", presetId: "sr-request" }, { env: { RADAR_SNS_LIVE: "1", X_BEARER_TOKEN: "t" }, fetchImpl: fake, usage: memoryUsage(), now: NOW });

@@ -11,7 +11,7 @@ const usage = memoryUsage();
 export async function searchSns(input: unknown): Promise<SnsSearchResult> {
   await requireAdmin();
   return runSnsSearch(input, {
-    env: { RADAR_SNS_LIVE: process.env.RADAR_SNS_LIVE, THREADS_ACCESS_TOKEN: process.env.THREADS_ACCESS_TOKEN, X_BEARER_TOKEN: process.env.X_BEARER_TOKEN },
+    env: { RADAR_SNS_LIVE: process.env.RADAR_SNS_LIVE, VERCEL_ENV: process.env.VERCEL_ENV, THREADS_ACCESS_TOKEN: process.env.THREADS_ACCESS_TOKEN, X_BEARER_TOKEN: process.env.X_BEARER_TOKEN },
     fetchImpl: fetch,
     usage,
     now: new Date(),

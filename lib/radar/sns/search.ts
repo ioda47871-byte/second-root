@@ -1,7 +1,7 @@
 import { assessPost } from "./classify";
 import { demoSearch } from "./fixtures";
 import { SNS_LIMITS, SNS_PLATFORMS, SNS_PROFILES, type SnsAssessment, type SnsPlatform, type SnsPost, type SnsProfileId } from "./model";
-import { liveEnabled, liveSearch, type FetchLike, type LiveEnv } from "./providers";
+import { liveBlockedInProduction, liveEnabled, liveRequested, liveSearch, type FetchLike, type LiveEnv } from "./providers";
 
 export type SnsSearchInput = { profileId: SnsProfileId; platform: SnsPlatform; presetId: string };
 
@@ -13,7 +13,14 @@ export type SnsSearchResult =
   | { ok: true; mode: "demo" | "live"; items: SnsResultItem[]; summary: SnsSearchSummary }
   | { ok: false; error: string };
 
-/** Per-instance daily counter (cost guard). Not persisted. */
+/**
+ * Per-process daily counter. It is checked and incremented synchronously
+ * before the first await, so concurrent requests in one process cannot pass
+ * the limit together. It does NOT survive a restart and is not shared between
+ * server instances: the authoritative cost cap is the provider-side one
+ * (X: prepaid credits, no auto-recharge, a spending limit; Threads: Meta's own
+ * query quota). Live search is also refused in production.
+ */
 export type UsageCounter = { used(day: string): number; add(day: string): void };
 
 export function memoryUsage(): UsageCounter {
@@ -52,9 +59,10 @@ export async function runSnsSearch(
   if (!input) return { ok: false, error: "検索の条件が正しくありません。" };
   const profile = SNS_PROFILES[input.profileId];
   const preset = profile.presets.find((p) => p.id === input.presetId)!;
+  if (liveBlockedInProduction(deps.env)) return { ok: false, error: "本番環境では実データの検索は無効です。" };
   const live = liveEnabled(deps.env, input.platform);
   // In live mode never fall back to demo data silently.
-  if (deps.env.RADAR_SNS_LIVE === "1" && !live) {
+  if (liveRequested(deps.env) && !live) {
     return { ok: false, error: input.platform === "instagram" ? "Instagram は実データの検索に未対応です（架空データでのみ確認できます）。" : "このSNSの認証情報が設定されていません。" };
   }
   let posts: SnsPost[];

@@ -9,6 +9,8 @@ import { SNS_LIMITS, type SnsPost, type SnsQueryPreset } from "./model";
 
 export type LiveEnv = {
   RADAR_SNS_LIVE?: string;
+  /** Vercel sets this; live search is never allowed in production. */
+  VERCEL_ENV?: string;
   THREADS_ACCESS_TOKEN?: string;
   X_BEARER_TOKEN?: string;
 };
@@ -107,8 +109,16 @@ export async function liveSearch(platform: "threads" | "x", preset: SnsQueryPres
   }
 }
 
+export function liveRequested(env: LiveEnv): boolean {
+  return env.RADAR_SNS_LIVE === "1";
+}
+
+export function liveBlockedInProduction(env: LiveEnv): boolean {
+  return liveRequested(env) && env.VERCEL_ENV === "production";
+}
+
 export function liveEnabled(env: LiveEnv, platform: string): boolean {
-  if (env.RADAR_SNS_LIVE !== "1") return false;
+  if (!liveRequested(env) || liveBlockedInProduction(env)) return false;
   if (platform === "threads") return Boolean(env.THREADS_ACCESS_TOKEN);
   if (platform === "x") return Boolean(env.X_BEARER_TOKEN);
   return false;

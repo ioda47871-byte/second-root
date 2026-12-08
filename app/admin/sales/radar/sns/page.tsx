@@ -7,5 +7,5 @@ import { requireAdminPage } from "@/lib/admin/auth";
 
 export default async function RadarSnsPage() {
   await requireAdminPage();
-  return <SnsSearchPanel live={process.env.RADAR_SNS_LIVE === "1"} />;
+  return <SnsSearchPanel live={process.env.RADAR_SNS_LIVE === "1" && process.env.VERCEL_ENV !== "production"} />;
 }
