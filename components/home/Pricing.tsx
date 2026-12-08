@@ -8,22 +8,23 @@ import Jp from "./Jp";
  */
 const PLANS = [
   {
-    name: "実績制作",
-    badge: "条件あり",
+    name: "実績協力プラン",
+    badge: "制作事例へのご協力",
     badgeMod: "",
     for: "制作事例として｜掲載にご協力いただける｜店舗様向け",
-    amount: "50,000",
-    unit: "円",
-    tax: "税込 55,000円",
+    amount: "30,000",
+    unit: "円（税込）",
+    taxPill: "買い切り",
+    taxText: "月額管理費なし",
     terra: false,
     feature: false,
     feats: [
-      "1〜3ページ程度",
+      "1〜5ページ程度（ご相談で決定）",
       "スマートフォン対応",
       "文章整理・基本的な情報設計",
       "問い合わせ／Instagram等への導線",
       "基本的なSEO設定",
-      "CMSなし",
+      "更新機能は必要に応じてご相談",
     ],
   },
   {
@@ -31,9 +32,10 @@ const PLANS = [
     badge: "",
     badgeMod: "",
     for: "まずホームページを｜持ちたい方向け",
-    amount: "98,000",
-    unit: "円〜",
-    tax: "税込 107,800円〜",
+    amount: "107,800",
+    unit: "円〜（税込）",
+    taxPill: "税別",
+    taxText: "98,000円〜",
     terra: false,
     feature: false,
     feats: [
@@ -50,9 +52,10 @@ const PLANS = [
     badge: "おすすめ",
     badgeMod: "pr-badge--terra",
     for: "商品や営業時間を｜ご自身で更新したい｜方向け",
-    amount: "198,000",
-    unit: "円〜",
-    tax: "税込 217,800円〜",
+    amount: "217,800",
+    unit: "円〜（税込）",
+    taxPill: "税別",
+    taxText: "198,000円〜",
     terra: true,
     feature: true,
     feats: [
@@ -104,9 +107,7 @@ const RUNNING = [
 ];
 
 const COND = [
-  "Second Rootサイトへの｜制作事例掲載に｜ご同意いただけること",
-  "お客様の声・｜完成サイトへの｜リンク掲載に｜ご協力いただけること",
-  "必要に応じて｜管理画面や制作過程の｜紹介をご許可｜いただけること",
+  "Second Rootサイトへの｜制作事例掲載｜(店舗名・画像・｜完成サイトのURLなど)に｜ご同意いただけること",
 ];
 
 export default function Pricing() {
@@ -144,8 +145,8 @@ export default function Pricing() {
                 <span className="u">{p.unit}</span>
               </p>
               <p className="pr-tax">
-                <span className="pr-tax-ex">税別</span>
-                {p.tax}
+                <span className="pr-tax-ex">{p.taxPill}</span>
+                {p.taxText}
               </p>
               <ul className="pr-feats">
                 {p.feats.map((f) => (
@@ -214,7 +215,7 @@ export default function Pricing() {
 
           <div className="pr-notes">
             <div className="pr-note pr-note--cond">
-              <h4 className="pr-note-h">実績制作プランの適用条件</h4>
+              <h4 className="pr-note-h">実績協力プランの条件</h4>
               <ul className="pr-note-list">
                 {COND.map((c) => (
                   <li key={c}>
@@ -226,7 +227,10 @@ export default function Pricing() {
                 ))}
               </ul>
               <p className="pr-note-p">
-                <Jp t="掲載する項目｜(店舗名・画像・URL・｜お客様の声など)は、｜それぞれ事前に個別で｜確認します。｜内容・必要な機能・｜スケジュールによっては、｜実績制作価格でお受けできない｜場合があります。" />
+                <Jp t="お客様の声や｜制作過程の紹介への｜ご協力は任意です。｜掲載する項目は、｜それぞれ事前に個別で｜確認します。" />
+              </p>
+              <p className="pr-note-p">
+                <Jp t="制作品質は｜通常プランと｜同じ基準です。｜ページ数や更新機能は、｜内容と工数をうかがって｜ご相談のうえ決めます。｜内容・スケジュールによっては｜お受けできない場合があります。｜価格と内容は｜今後見直す場合があります。" />
               </p>
             </div>
 
@@ -236,7 +240,7 @@ export default function Pricing() {
                 <b>
                   <Jp t="カスタムは要相談。" />
                 </b>
-                <Jp t="予約・EC・｜複雑なCMS・｜その他の個別要件は、｜内容をうかがったうえで｜個別にお見積りします。｜追加ページは｜15,000円(税別)〜／｜1ページが目安です。" />
+                <Jp t="予約・EC・｜複雑なCMS・｜その他の個別要件は、｜内容をうかがったうえで｜個別にお見積りします。｜追加ページは｜16,500円(税込)〜／｜1ページが目安です。" />
               </p>
               <p className="pr-note-p">
                 <b>
