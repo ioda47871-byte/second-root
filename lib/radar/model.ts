@@ -90,6 +90,10 @@ export const RADAR_LIMITS = {
   maxCandidates: 500,
   /** Existing exclusion rows read for matching; more than this = incomplete → fail closed. */
   maxExclusions: 5_000,
+  /** Longest stored DNC key (a source key carries a URL of up to 2,048 characters). */
+  maxDncKey: 2_200,
+  /** The exclusion list must have been read within this many minutes to approve or copy. */
+  dncFreshMinutes: 30,
 } as const;
 
 /** The owner's own business: what we sell, where, and to whom. */
@@ -119,6 +123,8 @@ export type Candidate = {
   sourceUrl: string;
   sourceDate: string | null;
   checkedDate: string | null;
+  /** True only when the owner set checkedDate after opening the source (an imported date is the AI's). */
+  checkedByOwner: boolean;
   expiresOn: string | null;
   contactUrl: string | null;
   contactMethod: ContactMethod;

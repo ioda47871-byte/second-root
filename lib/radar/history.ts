@@ -50,13 +50,13 @@ export type Outcome = { ok: true; candidate: Candidate } | { ok: false; error: s
  * (today's date, DNC lists, exclusion list read), a valid approval of the
  * saved draft, and a state before first contact.
  */
-export function contactGate(c: Candidate, review: Review, opts: { unsavedDraft?: boolean } = {}): { ok: boolean; reasons: string[] } {
+export function contactGate(c: Candidate, review: Review, opts: { unsaved?: boolean } = {}): { ok: boolean; reasons: string[] } {
   const reasons: string[] = [];
   const state = currentState(c);
+  if (opts.unsaved) reasons.push("保存していない変更があります（文面・連絡先・確認・候補の情報）。保存するか元に戻してください");
   if (!PRE_CONTACT.includes(state)) reasons.push(`「${HISTORY_LABELS[state]}」の候補には新しく連絡しません`);
   if (review.status !== "ready") reasons.push(...(review.reasons.length > 0 ? review.reasons : [review.status]));
   if (!isApprovalValid(c)) reasons.push("本人の承認がありません（または承認後に文面・経路が変わっています）");
-  if (opts.unsavedDraft) reasons.push("保存していない文面の変更があります");
   return { ok: reasons.length === 0, reasons };
 }
 
@@ -70,7 +70,8 @@ function backToReview(c: Candidate, next: Candidate, now: Date, note: string): C
 }
 
 /** Owner approval of the exact draft + route. Only a "ready" candidate before first contact. */
-export function approve(c: Candidate, review: Review, now: Date): Outcome {
+export function approve(c: Candidate, review: Review, now: Date, opts: { unsaved?: boolean } = {}): Outcome {
+  if (opts.unsaved) return { ok: false, error: "保存していない変更があります。保存してから承認してください" };
   if (review.status !== "ready") return { ok: false, error: `承認できません：${review.reasons[0] ?? review.status}` };
   if (!PRE_CONTACT.includes(currentState(c))) return { ok: false, error: "この状態の候補は承認できません" };
   return { ok: true, candidate: { ...c, approval: { at: now.toISOString(), fingerprint: approvalFingerprint(c) } } };
@@ -163,7 +164,20 @@ export function updateFacts(c: Candidate, patch: FactsPatch, now: Date): Outcome
   if (patch.evidence !== undefined) next.evidence = safeText(patch.evidence, RADAR_LIMITS.maxText);
   if (patch.hypothesis !== undefined) next.hypothesis = safeText(patch.hypothesis, RADAR_LIMITS.maxText);
   if (patch.unknowns !== undefined) next.unknowns = safeText(patch.unknowns, RADAR_LIMITS.maxText);
-  return { ok: true, candidate: backToReview(c, next, now, "候補の情報を再確認・更新したため再審査") };
+  // A date the owner enters here is the owner's own check of the source.
+  if (patch.checkedDate !== undefined) next.checkedByOwner = next.checkedDate !== null;
+  // New facts (what, when, until when, whether still open) mean the earlier owner checks no longer apply.
+  const factsChanged = (["evidence", "hypothesis", "sourceDate", "expiresOn", "recruitStatus"] as const).some((k) => next[k] !== c[k]);
+  if (factsChanged) {
+    for (const f of ["usePermission", "fit", "contactPermission"] as const) {
+      if (next[f] === "verified") {
+        next[f] = "unknown";
+        next.reasons = { ...next.reasons, [f]: "" };
+      }
+    }
+    next.fitProfileKey = null;
+  }
+  return { ok: true, candidate: backToReview(c, next, now, factsChanged ? "候補の情報が変わったため、本人の確認からやり直し" : "出典を再確認したため再審査") };
 }
 
 /**
@@ -171,13 +185,21 @@ export function updateFacts(c: Candidate, patch: FactsPatch, now: Date): Outcome
  * contact gate with the current review. Later steps (返信・商談・成約・失注)
  * only record what already happened.
  */
-export function transition(c: Candidate, to: HistoryState, now: Date, note: string, ctx: ReviewContext): Outcome {
+export function transition(c: Candidate, to: HistoryState, now: Date, note: string, ctx: ReviewContext, opts: { unsaved?: boolean } = {}): Outcome {
   const from = currentState(c);
   if (!NEXT[from].includes(to)) return { ok: false, error: `「${HISTORY_LABELS[from]}」から「${HISTORY_LABELS[to]}」には進めません` };
-  if (to === "prepared" || to === "contacted_manually") {
-    const gate = contactGate(c, reviewCandidate(c, ctx));
+  let memo = safeText(note, RADAR_LIMITS.maxShortText);
+  if (to === "prepared") {
+    const gate = contactGate(c, reviewCandidate(c, ctx), opts);
     if (!gate.ok) return { ok: false, error: `${HISTORY_LABELS[to]}にできません：${gate.reasons[0]}` };
   }
-  const memo = safeText(note, RADAR_LIMITS.maxShortText);
+  if (to === "contacted_manually") {
+    // Recording a contact the owner already made by hand. It must be the approved text,
+    // but it is a record of the past, not a permission: if the gate is closed now, say so.
+    if (opts.unsaved) return { ok: false, error: "保存していない変更があります。保存するか元に戻してから記録してください" };
+    if (!isApprovalValid(c)) return { ok: false, error: "承認された文面・経路がありません（承認後に変更されています）。連絡した内容を確かめてください" };
+    const gate = contactGate(c, reviewCandidate(c, ctx));
+    if (!gate.ok) memo = `事後記録（記録した時点では連絡の条件を満たしていません：${gate.reasons[0]}）${memo ? ` ${memo}` : ""}`.slice(0, RADAR_LIMITS.maxShortText);
+  }
   return { ok: true, candidate: { ...c, history: [...c.history, { state: to, at: now.toISOString(), note: memo }] } };
 }

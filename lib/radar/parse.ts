@@ -9,6 +9,7 @@ import {
   TARGET_KINDS,
   type Candidate,
   type CheckState,
+  type RadarProfile,
 } from "./model";
 
 // Import of a research result (JSON pasted by the owner from the AI/browser
@@ -80,6 +81,20 @@ export function safeText(v: unknown, max: number, flags?: string[], label?: stri
     if (INJECTION.test(cleaned)) flags.push(`${label} に指示のような文があります（データとして扱い、実行しません）`);
   }
   return text;
+}
+
+/** The profile as it may be saved, exported or put into a research request. */
+export function sanitizeProfile(p: RadarProfile): RadarProfile {
+  const t = (v: string) => safeText(v, RADAR_LIMITS.maxText);
+  return {
+    name: t(p.name),
+    offer: t(p.offer),
+    regions: t(p.regions),
+    remoteOk: p.remoteOk === true,
+    priceAndCapacity: t(p.priceAndCapacity),
+    wantedCustomers: t(p.wantedCustomers),
+    wantedPartners: t(p.wantedPartners),
+  };
 }
 
 /**
@@ -207,6 +222,7 @@ export function parseCandidate(raw: unknown, index: number, now: Date): { candid
     sourceUrl: source.url,
     sourceDate,
     checkedDate,
+    checkedByOwner: false,
     expiresOn,
     contactUrl,
     contactMethod,

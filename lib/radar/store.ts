@@ -1,5 +1,6 @@
 import { CHECK_STATES, HISTORY_STATES, RADAR_LIMITS, RADAR_SCHEMA_VERSION, SECOND_ROOT_PROFILE, emptyWorkspace, type Candidate, type CheckState, type DncEntry, type RadarProfile, type RadarWorkspace, type RunLog } from "./model";
-import { cleanText, parseCandidate, safeText } from "./parse";
+import { cleanText, parseCandidate, safeText, sanitizeProfile } from "./parse";
+import { normalizeName } from "@/lib/sales/normalize";
 import { reviewCandidate, sourceKey } from "./review";
 import { NEXT, currentState } from "./history";
 
@@ -28,7 +29,8 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 export function serializeWorkspace(ws: RadarWorkspace): string {
-  const s = JSON.stringify(ws);
+  // The profile is typed freely; what is stored or exported is cleaned and masked.
+  const s = JSON.stringify({ ...ws, profile: sanitizeProfile(ws.profile) });
   if (new TextEncoder().encode(s).length > RADAR_LIMITS.maxStoreBytes) throw new Error("workspace_too_large");
   return s;
 }
@@ -54,7 +56,7 @@ function validHistory(v: unknown): Candidate["history"] | null {
   const out: Candidate["history"] = [];
   let prevAt = -Infinity;
   for (const h of v) {
-    if (!isRecord(h) || !(HISTORY_STATES as readonly string[]).includes(String(h.state))) return null;
+    if (!isRecord(h) || typeof h.state !== "string" || !(HISTORY_STATES as readonly string[]).includes(h.state)) return null;
     const state = h.state as Candidate["history"][number]["state"];
     const at = typeof h.at === "string" ? Date.parse(h.at) : Number.NaN;
     if (Number.isNaN(at) || at < prevAt) return null;
@@ -73,7 +75,9 @@ function restoreCandidate(v: unknown, index: number): { candidate: Candidate; re
   if (!isRecord(v)) return null;
   const now = typeof v.importedAt === "string" && !Number.isNaN(Date.parse(v.importedAt)) ? new Date(v.importedAt) : new Date(0);
   // Re-parse the stored row like an import; the AI's claims are what the import stored.
-  const aiRaw = isRecord(v.aiClaims) ? v.aiClaims : {};
+  const ai = isRecord(v.aiClaims) ? v.aiClaims : {};
+  // Only the AI claim fields are taken from aiClaims (it must not overwrite target, URLs, ...).
+  const aiRaw = { usePermission: ai.usePermission, fit: ai.fit, contactPermission: ai.contactPermission, reasons: ai.reasons };
   const { candidate } = parseCandidate({ ...v, target: v.targetKind === "public_request" ? v.title : v.target, ...aiRaw }, index, now);
   if (!candidate) return null;
 
@@ -108,6 +112,7 @@ function restoreCandidate(v: unknown, index: number): { candidate: Candidate; re
         contactPermission: safeText(reasonsRaw.contactPermission, RADAR_LIMITS.maxShortText),
       },
       fitProfileKey: typeof v.fitProfileKey === "string" && /^[0-9a-f]{8}$/.test(v.fitProfileKey) ? v.fitProfileKey : null,
+      checkedByOwner: v.checkedByOwner === true && candidate.checkedDate !== null,
       importFlags: flags,
       approval,
       history,
@@ -162,7 +167,7 @@ export function restoreWorkspace(raw: string | null): RestoreResult {
   });
   const dncRaw = Array.isArray(data.dnc) ? data.dnc : [];
   const dnc: DncEntry[] = dncRaw
-    .filter((d): d is Record<string, unknown> => isRecord(d) && typeof d.key === "string" && /^(name|site|source):/.test(d.key) && d.key.length <= 300)
+    .filter((d): d is Record<string, unknown> => isRecord(d) && typeof d.key === "string" && /^(name|site|source):/.test(d.key) && d.key.length <= RADAR_LIMITS.maxDncKey)
     .map((d) => ({ key: String(d.key), label: safeText(d.label, RADAR_LIMITS.maxShortText), addedAt: cleanText(d.addedAt, 40) }));
   const runs = (Array.isArray(data.runs) ? data.runs : []).map(restoreRun).filter((r): r is RunLog => r !== null).slice(-200);
   return {
@@ -181,13 +186,24 @@ const FINAL: readonly string[] = ["contacted_manually", "replied", "meeting", "w
  * of adding a duplicate: new facts and AI claims, owner checks back to
  * unknown (blocked stays), approval voided, history kept.
  */
-export function mergeImport(existing: Candidate[], accepted: Candidate[], now: Date): { candidates: Candidate[]; added: number; updated: number } {
+/** Same subject on the same page: same company name, or (public request) same title. */
+function sameSubject(a: Candidate, b: Candidate): boolean {
+  if (a.targetKind !== b.targetKind) return false;
+  if (a.targetKind === "public_request") return a.title === b.title;
+  const na = normalizeName(a.target);
+  return na !== null && na !== "" && na === normalizeName(b.target);
+}
+
+export type MergeResult = { ok: true; candidates: Candidate[]; added: number; updated: number } | { ok: false; error: string };
+
+export function mergeImport(existing: Candidate[], accepted: Candidate[], now: Date): MergeResult {
   const out = [...existing];
   let added = 0;
   let updated = 0;
   for (const c of accepted) {
     const key = sourceKey(c.sourceUrl);
-    const i = out.findIndex((o) => sourceKey(o.sourceUrl) === key && !FINAL.includes(currentState(o)));
+    // Update only the same subject on the same page; anything ambiguous is added and shown as a duplicate for the owner.
+    const i = out.findIndex((o) => sourceKey(o.sourceUrl) === key && sameSubject(o, c) && !FINAL.includes(currentState(o)));
     if (i === -1) {
       out.push(c);
       added += 1;
@@ -213,11 +229,14 @@ export function mergeImport(existing: Candidate[], accepted: Candidate[], now: D
     };
     updated += 1;
   }
-  return { candidates: out, added, updated };
+  if (out.length > RADAR_LIMITS.maxCandidates) {
+    return { ok: false, error: `候補は ${RADAR_LIMITS.maxCandidates} 件までです（取り込むと ${out.length} 件）。不要な候補を書き出して消してから取り込んでください` };
+  }
+  return { ok: true, candidates: out, added, updated };
 }
 
 /** Own-use measurements for the research (spec §6). Zero new stays zero. */
-export function workspaceMetrics(ws: RadarWorkspace, today: string, externalDncKeys: readonly string[] = [], extra: { dncUnavailable?: boolean; profileKey?: string } = {}) {
+export function workspaceMetrics(ws: RadarWorkspace, today: string, externalDncKeys: readonly string[] = [], extra: { dncUnavailable?: boolean; profileKey?: string; lockReason?: string | null } = {}) {
   const counts = { total: ws.candidates.length, new: 0, ready: 0, hold: 0, stale: 0, expired: 0, duplicate: 0, blocked: 0, contacted: 0, meeting: 0, won: 0 };
   for (const c of ws.candidates) {
     const r = reviewCandidate(c, { today, others: ws.candidates, dnc: ws.dnc, externalDncKeys, ...extra });

@@ -28,6 +28,8 @@ export type ReviewContext = {
   dncUnavailable?: boolean;
   /** Current profile key; a fit check made against another profile is void. */
   profileKey?: string;
+  /** Workspace-wide stop (storage repaired / changed in another tab / not saved): nothing is ready. */
+  lockReason?: string | null;
 };
 
 export const REVIEW_LABELS: Record<ReviewStatus, string> = {
@@ -121,8 +123,8 @@ export function dncKeysFromExclusions(rows: { normalizedName: string | null; web
 }
 
 /** A short key of the parts of the profile that decide fit. */
-export function profileKey(p: Pick<RadarProfile, "offer" | "regions" | "remoteOk" | "wantedCustomers" | "wantedPartners">): string {
-  return fnv(JSON.stringify([p.offer, p.regions, p.remoteOk, p.wantedCustomers, p.wantedPartners]));
+export function profileKey(p: Pick<RadarProfile, "offer" | "regions" | "remoteOk" | "priceAndCapacity" | "wantedCustomers" | "wantedPartners">): string {
+  return fnv(JSON.stringify([p.offer, p.regions, p.remoteOk, p.priceAndCapacity, p.wantedCustomers, p.wantedPartners]));
 }
 
 export function reviewCandidate(c: Candidate, ctx: ReviewContext): Review {
@@ -133,9 +135,13 @@ export function reviewCandidate(c: Candidate, ctx: ReviewContext): Review {
     if (order.indexOf(s) > order.indexOf(status)) status = s;
   };
 
+  if (ctx.lockReason) {
+    worse("hold");
+    reasons.push(ctx.lockReason);
+  }
   if (ctx.dncUnavailable) {
     worse("hold");
-    reasons.push("既存の除外リストを最後まで確認できていません（読み込み失敗または件数の上限）");
+    reasons.push("既存の除外リストを全件・最新の状態で確認できていません（読み込み失敗・件数の不一致・読み込みから時間がたった）。ページを再読み込みしてください");
   }
   const dncKeys = new Set([...ctx.dnc.map((d) => d.key), ...(ctx.externalDncKeys ?? [])]);
   if (dncMatchKeys(c).some((k) => dncKeys.has(k)) || c.history.some((h) => h.state === "dnc")) {
@@ -174,7 +180,8 @@ export function reviewCandidate(c: Candidate, ctx: ReviewContext): Review {
   if (c.recruitStatus === "closed") {
     worse("expired");
     reasons.push("募集は終了しています");
-  } else if (c.recruitStatus === "unknown") {
+  } else if (c.recruitStatus === "unknown" && c.type !== "potential") {
+    // A potential need has no recruitment to report; an explicit request or partnership must say its status.
     worse("hold");
     reasons.push("募集の状況（新着・常時・終了）が分かりません");
   }
@@ -192,6 +199,10 @@ export function reviewCandidate(c: Candidate, ctx: ReviewContext): Review {
     reasons.push("明示の依頼なのに掲載日が分かりません");
   }
 
+  if (c.checkedDate && !c.checkedByOwner) {
+    worse("hold");
+    reasons.push(`本人が出典を確認した日が記録されていません（${c.checkedDate} は調査した AI の確認日）。出典を開いて「今日確認した」で記録してください`);
+  }
   if (!c.checkedDate) {
     worse("stale");
     reasons.push("確認日がありません");

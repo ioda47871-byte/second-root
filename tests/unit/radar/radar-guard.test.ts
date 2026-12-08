@@ -6,7 +6,7 @@ import path from "node:path";
 // code never talks to the network or a send path.
 const root = process.cwd();
 const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
-const files = ["lib/radar/model.ts", "lib/radar/parse.ts", "lib/radar/review.ts", "lib/radar/history.ts", "lib/radar/brief.ts", "lib/radar/store.ts", "components/admin/radar/RadarWorkspace.tsx", "app/admin/sales/radar/page.tsx"];
+const files = ["lib/radar/model.ts", "lib/radar/parse.ts", "lib/radar/review.ts", "lib/radar/history.ts", "lib/radar/brief.ts", "lib/radar/store.ts", "lib/radar/exclusions-check.ts","components/admin/radar/RadarWorkspace.tsx", "app/admin/sales/radar/page.tsx"];
 
 describe("radar guards", () => {
   it("page awaits requireAdminPage first", () => {
