@@ -21,6 +21,7 @@
 import { z } from "zod";
 import { WORK_PHOTO_MAX, type ShopCollection, type TradeExtension } from "./content-model";
 import { PHOTO_LIMITS } from "./photos";
+import { SHOP_COLLECTION_SPECS as C } from "./collection-spec";
 
 type Field = {
   name: string;
@@ -86,10 +87,10 @@ const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "JPG", "JPEG", "PNG", "W
  * generated material cannot be chosen (content-model.ts Work).
  */
 const WORKS_ENTRY = {
-  name: "works",
+  name: C.works.id,
   label: "施工実績",
   type: "collection" as const,
-  path: "content/works",
+  path: C.works.path,
   format: "json" as const,
   filename: "{id}.json",
   view: { fields: ["vehicle", "service", "visible"], primary: "vehicle", sort: ["displayOrder", "vehicle"], default: { sort: "displayOrder", order: "asc" as const } },
@@ -196,20 +197,20 @@ const shopEntryOf = (o: PagesOptions) => {
 
 const menuEntries = (menuFields: Field[]) => [
   {
-    name: "menu",
+    name: C.menu.id,
     label: "メニュー",
     type: "collection",
-    path: "content/menu",
+    path: C.menu.path,
     format: "json",
     filename: "{id}.json",
     view: { fields: ["name", "priceDisplay", "soldOut", "visible"], primary: "name", sort: ["displayOrder", "name"], default: { sort: "displayOrder", order: "asc" } },
     fields: menuFields,
   },
   {
-    name: "categories",
+    name: C.categories.id,
     label: "分類",
     type: "collection",
-    path: "content/categories",
+    path: C.categories.path,
     format: "json",
     filename: "{id}.json",
     view: { fields: ["name", "visible"], primary: "name", sort: ["displayOrder", "name"], default: { sort: "displayOrder", order: "asc" } },
@@ -261,10 +262,10 @@ const SHOP_ENTRY = {
 };
 
 const NEWS_ENTRY = {
-  name: "news",
+  name: C.news.id,
   label: "お知らせ",
   type: "collection",
-  path: "content/news",
+  path: C.news.path,
   format: "json",
   filename: "{id}.json",
   view: { fields: ["title", "publishedAt", "visible"], primary: "title", sort: ["publishedAt"], default: { sort: "publishedAt", order: "desc" } },

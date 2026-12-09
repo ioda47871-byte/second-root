@@ -12,6 +12,7 @@ import type { Announcement, Category, ImageKind, MenuItem, ShopInfo, Work } from
 import { PROVENANCE_INDEX, PROVENANCE_SCHEMA, rightsFiles, type ProvenanceB } from "./provenance";
 import { GENERATED_RECORD, generatedRecord } from "./photos";
 import { uuidV5 } from "./uuid";
+import { SHOP_COLLECTION_SPECS as C } from "./collection-spec";
 import { PHOTO_SLOTS_FILE, PHOTO_SLOTS_SCHEMA, SLOT_FRAME_RATIOS, type ApprovedDesign, type PhotoSlots, type SlotView } from "./photo-slots";
 
 /** A solid-colour PNG (synthetic). */
@@ -237,15 +238,15 @@ export function fictionalRights(bytes: Buffer): ProvenanceB {
 
 /** Writes one fixture as a shop repository (content/ + media/) under `dir`. */
 export async function writeFixture(dir: string, fx: Fixture): Promise<void> {
-  for (const d of ["content/menu", "content/categories", "content/news", "media"]) await mkdir(join(dir, d), { recursive: true });
+  for (const d of [C.menu.path, C.categories.path, C.news.path, "media"]) await mkdir(join(dir, d), { recursive: true });
   const json = (o: unknown) => `${JSON.stringify(o, null, 2)}\n`;
   await writeFile(join(dir, "content", "shop.json"), json(fx.shop));
-  for (const c of fx.categories) await writeFile(join(dir, "content", "categories", `${c.id}.json`), json(c));
-  for (const m of fx.menu) await writeFile(join(dir, "content", "menu", `${m.id}.json`), json(m));
-  for (const n of fx.news) await writeFile(join(dir, "content", "news", `${n.id}.json`), json(n));
+  for (const c of fx.categories) await writeFile(join(dir, C.categories.path, `${c.id}.json`), json(c));
+  for (const m of fx.menu) await writeFile(join(dir, C.menu.path, `${m.id}.json`), json(m));
+  for (const n of fx.news) await writeFile(join(dir, C.news.path, `${n.id}.json`), json(n));
   if (fx.works) {
-    await mkdir(join(dir, "content", "works"), { recursive: true });
-    for (const w of fx.works) await writeFile(join(dir, "content", "works", `${w.id}.json`), json(w));
+    await mkdir(join(dir, C.works.path), { recursive: true });
+    for (const w of fx.works) await writeFile(join(dir, C.works.path, `${w.id}.json`), json(w));
   }
   for (const [name, bytes] of Object.entries(fx.media)) await writeFile(join(dir, "media", name), bytes);
   if (fx.generated) {

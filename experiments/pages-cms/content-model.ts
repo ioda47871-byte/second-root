@@ -18,6 +18,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { EMAIL, LINE_ID, nationalNumber } from "./inquiry";
+import { collectionDir, SHOP_COLLECTION_SPECS as C } from "./collection-spec";
 
 /** One plain line (no control characters). The page escapes every text anyway. */
 const Line = (max: number) =>
@@ -338,10 +339,10 @@ export const collectionsOf = (p?: ShopProfile): readonly ShopCollection[] => p?.
  */
 export async function loadContent(root: string, profile?: ShopProfile): Promise<ShopContent> {
   const shop = await readJson(join(root, "content", "shop.json"), ShopInfo);
-  const categories = await readJsonDir(join(root, "content", "categories"), Category, CONTENT_LIMITS.categories);
-  const menu = await readJsonDir(join(root, "content", "menu"), MenuItem, CONTENT_LIMITS.menu);
-  const news = await readJsonDir(join(root, "content", "news"), Announcement, CONTENT_LIMITS.news);
-  const works = await readJsonDir(join(root, "content", "works"), Work, CONTENT_LIMITS.works);
+  const categories = await readJsonDir(join(root, ...collectionDir(C.categories)), Category, CONTENT_LIMITS.categories);
+  const menu = await readJsonDir(join(root, ...collectionDir(C.menu)), MenuItem, CONTENT_LIMITS.menu);
+  const news = await readJsonDir(join(root, ...collectionDir(C.news)), Announcement, CONTENT_LIMITS.news);
+  const works = await readJsonDir(join(root, ...collectionDir(C.works)), Work, CONTENT_LIMITS.works);
   for (const [list, what] of [
     [categories, "categories"],
     [menu, "menu"],
