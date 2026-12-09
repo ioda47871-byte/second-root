@@ -92,6 +92,12 @@ sudo bash $S approve-study --study mkstudy-2026-12 --not-after 2026-12-31T14:59:
   - 素材は、素材の ID と、そのプロンプトの SHA-256 の両方で予約を数える。名前を変えた同じプロンプトも重複として断る。
 - MKSTUDY-2026-12 は、今の承認（試作 R2・R3、本生成 A・B。どれも `MKSTUDY-IMG-` で始まる）で、例外の起動の上限（試作 6・本生成 A 60・本生成 B 12、計 78）をすでに与え切っている。この数え方では、MKSTUDY-2026-12 に自動実行の枠は残っていない。自動で作るには、規則で新しい枠を決め、それに合わせて `approve-study` を書く。
 - 利用枠の上限は `--max-usage-percent`（既定 90）。新しい研究は、その研究の `approve-study` を書くまで動かない。
+- ARSTUDY-2026-12（`docs/MVP_SPEC.md` §7.1 の「研究の例外 ARSTUDY-2026-12」）は、その例外が develop に入った後に、オーナーが次のように書く（例外の上限: 46 素材・起動 55 回・2027-01-31 まで。CODEX_HOME は 1.5 の手順で別にサインインする）。`--not-after` は 2027-01-31 の JST の終わり（UTC で 2027-01-31T14:59:59Z）。
+
+```bash
+sudo bash $S approve-study --study arstudy-2026-12 --not-after 2027-01-31T14:59:59Z \
+  --max-materials 46 --max-launches 55 --codex-home .codex-srimg-arstudy --prefix ARSTUDY-IMG- --yes
+```
 
 ## 3. 有効にする（オーナー、root）
 
@@ -178,9 +184,73 @@ sudo systemctl restart sr-jail-claude.service         # jail から受け渡し�
 4. 事前承認は古い srimg の SHA-256 を固定しているので、研究ごとに `approve-study` を打ち直す。
 5. `smoke` → `enable`。
 
+## 6.6 jail の検査（2026-12-05、実機の初回の設置で分かったこと）
+
+- jail の起動の前の検査（`scripts/sales-design-capture/jail/probe.py`）は、`/srv` に知らないフォルダがあると、`SRV_NOT_EMPTY` で起動を断る。
+- 自動実行の受け渡しのフォルダ（`/srv/sr-srimg/requests` は読み書き、`/srv/sr-srimg/results` は読むだけ）と、閲覧用の zip の受け渡しのフォルダ（`/srv/sr-demos/outbox`・`status`）を、mount の読み書きの別も含めて許すように直した。
+- 実機はオーナーが直した。リポジトリの `probe.py` も同じ内容にした（jail の入れ直しで戻らない）。
+
 ## 7. 状態を見る
 
 - オーナー（root）: `sudo bash $S status`
 - オーナーの利用者: `python3 -I /usr/local/lib/sr-srimg/srimg-autorun.py status`
 
 表示するもの: 事前承認、使った起動と予約した素材、凍結の有無、最後に記録された利用枠。追加の購入の設定は、道具からは確かめられない。
+
+## 8. srimg v2.3（2026-12-08。未設置。設置はオーナーの承認の後）
+
+- **code mode の待機の別の形:**
+  - ARSTUDY の本生成 A の 2 回目（W01G3）は、code mode の待機 `wait` が `custom_tool_call` ではなく `function_call` の形で記録され、許可の一覧の外の道具として止まった（`stop:risky_tool_call`）。
+  - オーナーの読み取りの検査で、引数は `cell_id` と `yield_time_ms`（20000）だけで、直前の code mode の `exec` が告げた実行中の cell と一致した（無害な待機）。
+  - v2.3 は、次のすべてを満たすときだけ、その待機を code mode の処理として扱う。1 つでも欠ければ、今までどおり止まる。
+    - 引数が JSON の辞書で、鍵は `cell_id`（必須）と `yield_time_ms`（任意）だけ
+    - 値の型と範囲（`cell_id` は 1〜32 字の英数字・`_`・`-` の文字列。`yield_time_ms` は、あるときは真偽値でない 1〜600,000 の整数で、単位はミリ秒。1 回の実行の時間の上限 600 秒と同じ。実際の記録は 20000）
+    - 同じ記録の中で、先に code mode の出力の先頭が「Script running with cell ID …」と告げた、終わっていない cell
+    - 待機の合計が 5 回以下
+    - 呼び出しの番号が重ならない
+  - wait を無条件には許さない。1 回の実行の時間の上限・ほかの停止の条件は変えない。
+- **承認の結び直し（`srimg rebind`）:**
+  - 道具の更新で承認が使えなくなるのを防ぐ（承認は srimg の SHA-256 に固定される）。
+  - オーナーが自分の端末で打つ: `srimg rebind --approval <ID> --from-sha <元の SHA-256> --confirm <ID>`
+  - 承認の記録は変えず、台帳に結び直しの 1 行を足す。上限・素材・消費・停止の記録は変えない。
+  - 条件:
+    - 停止と結果の分からない回が片づいていること
+    - 期限の中であること
+    - 結び直しの先が `/etc/sr-srimg/reviewed-srimg.sha256`（root の持ち物、1 行「<SHA-256>  <レビューの名>」）にあること
+  - `--auto-store` と端末の無い経路では断る。
+  - 停止の確認・凍結の解除はしない。
+- **試験:**
+  - `tests/run_fnwait_tests.py`: 待機の形の受け入れ・断り、実際の形（20 秒）、時間の上限、変異
+  - `tests/run_rebind_tests.py`: 結び直しの正常・異常・権限・並列・凍結・戻し、変異
+  - 既存の全件
+- **設置の順:** 研究の例外の改定（`docs/MVP_SPEC.md` の ARSTUDY-2026-12 の 3・4）のマージの後に行う。研究の記録の手順に従う（リポジトリの外）。
+- **レビューした版:** srimg.py `619c0afb57e50f919b7e03a694a2d357e6f9b94aebc4395cac473a905f641ffd`（runner・unit・timer・jail の設定・設置の道具は v2.2 と同じ）。束の SHA256SUMS の SHA-256 は `320e464ada83f68be2a571bfb9df2e4204d59e31d0c5c4a452a37de1fd7341da`。
+- **残る注意:** 設置の道具の apply の「片づいていない承認」の確かめは、承認の記録の srimg の値が、入っている版と同じ承認だけを見る。結び直した承認は記録の値が古いままなので、次に道具を更新する前は、オーナーが結び直した承認の停止を手で確かめる。
+
+## 9. 基準画像と品質の再試験（srimg v2.4。2026-12-08。未設置。オーナーの手動の経路の実証だけ）
+
+- 目的: 同じ建物・車両・商品を、複数の写真で同じに保つ（基準画像先行方式）。本生成 A の品質の合格率は 47.6%（21 枚中 10 枚）で、文章だけでは、写らない部分の形（屋根の向き・窓の面・家具）が写真ごとにばらついた。
+- オーナーの品質の記録の命令（対話の端末で。`--auto-store` では断る）:
+  - `srimg quality-accept --approval <ID> --mid <素材> --sha <画像の SHA-256> --confirm <ID>`: 品質の合格（基準画像に使える）
+  - `srimg quality-reject …`: 品質の不合格（再試験の対象）
+  - 1 素材に 1 回だけ。画像の SHA-256 を打ち直して確かめる。生成・停止の確認・凍結の解除はしない。
+- packet:
+  - `references: {素材: [{approval, mid}]}`（1 素材に 1 枚まで。パス・URL は書けない）
+  - `retest_of: [{approval, mid}]`
+- srimg が確かめること:
+  - 同じ研究（研究 ID と project.json の SHA-256 が同じ承認）
+  - done
+  - 品質の合格（基準）・不合格（再試験）の記録
+  - オーナーの手元の写しの SHA-256（承認のときと、生成の消費を記録する前）
+  - リンクでないこと
+  - 試行は、同じ研究のすべての承認を合わせて 1 素材 2 回まで（まだ動かしていない承認の試行の上限も数える）。研究で試した素材は、`retest_of` が要る
+  - 承認はオーナーの対話の端末からだけ（runner・パイプは断る。実環境の手の承認は `--auto-store` を使うので、`--auto-store` そのものでは分けない）
+- 基準画像は、箱から見える作業のフォルダへ写して `codex exec -i` で渡す。srimg の固定の文で、基準画像を生成に含めるよう指示する（含めたかは記録に残し、含めなければ `ref:not_requested`）。モデルが画像の呼び出し（code mode・直接の呼び出しの両方）で `referenced_image_paths`（任意のパス）を使うか、入力が読めなければ、その回は止める。
+- 変えない物: 箱、シェル・画像の閲覧の道具を切ること、プロンプトの `--image`・URL の断り、起動の回数、内部の生成の 1 回、追加課金の禁止。
+- runner（自動実行）は変えない。実証はオーナーの手動の経路だけ。
+- **設置の順:** この改定（`docs/MVP_SPEC.md` の ARSTUDY-2026-12 の 3）のマージの後。研究の記録の手順に従う（リポジトリの外）。設置・品質の記録・実証の生成は、それぞれオーナーの別の承認。
+- **レビューした版:** srimg.py `a594401929d87ef8cbc408685c9395a6cfffd45de384f4889d25300a56064772`（runner・unit・timer・jail の設定・設置の道具は v2.3 と同じ）。束の SHA256SUMS の SHA-256 は `fbc7ff9b73b38eacaeaf101be859dae57bbc5dabe3446f25a0b6a2f650f43135`。読むだけの道具: srimg_refcheck.py `33dd6ece98b426bc7dad6912b5a057d91414dadedc59ab12cd8b96b5f6acf863`、srimg_approvals_check.py `6d307cc1a737a956aefabac7fc0298e4285d612f31de97da3dfed9813e706a53`。
+- **残る注意:**
+  - 研究の試行（1 素材 2 回）は、ARSTUDY のすべての承認（`ARSTUDY-IMG-`）で承認のたびに数える（ほかの研究の規則は変えない）。数えるとき承認の置き場の承認を全部読み、読めない承認が 1 つでもあれば、その承認は止まる（安全側。設置の手順で、先にすべて読めることを確かめる）。
+  - 参照画像を実際に要求したかは、読むだけの道具（`srimg_refcheck.py`）で、その回の Codex の記録から `num_last_images_to_include` の値が整数の 1 かを確かめる（値が 1 でない・不明なら成功にしない）。添付・参照の要求・実際の画像の品質を分けて評価する。
+  - モデルが画像の呼び出しに任意のパスの鍵を書けば、空の値でもその回は止まる（安全側。その素材の試行を 1 回使う）。
