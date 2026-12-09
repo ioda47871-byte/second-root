@@ -41,11 +41,13 @@ const { PHOTO_LIMITS } = await site("photos.ts");
  *   title        the field the page shows as the entry's <h3>
  *   provenanceB  the sample ships a B (shop-provided) photo index, content/photo-provenance.json
  *   seoWorks     a page per shown work (auto's SEO step 1)
+ *   ids          the collections whose id is Pages CMS's uuid field, with how many entries the sample has (review
+ *                #hwb26g T2: a missing folder or a collection without the uuid field fails, never skips)
  */
 const TRADES = {
-  auto: { name: "架空のカーケア工房 そらいろ", collection: "content/works", photo: "photos", title: "vehicle", provenanceB: true, seoWorks: true },
-  bakery: { name: "架空のパン屋 こむぎ舎", collection: "content/menu", photo: "image", title: "name", provenanceB: false, seoWorks: false },
-  cafe: { name: "架空のカフェ 木洩れ日珈琲", collection: "content/menu", photo: "image", title: "name", provenanceB: false, seoWorks: false },
+  auto: { name: "架空のカーケア工房 そらいろ", collection: "content/works", photo: "photos", title: "vehicle", provenanceB: true, seoWorks: true, ids: { works: 10 } },
+  bakery: { name: "架空のパン屋 こむぎ舎", collection: "content/menu", photo: "image", title: "name", provenanceB: false, seoWorks: false, ids: { menu: 10, categories: 3 } },
+  cafe: { name: "架空のカフェ 木洩れ日珈琲", collection: "content/menu", photo: "image", title: "name", provenanceB: false, seoWorks: false, ids: { menu: 10, categories: 3 } },
 };
 const SITE_ID = JSON.parse(await readFile(join(ROOT, "site.config.json"), "utf8")).site;
 const T = TRADES[SITE_ID];
@@ -155,12 +157,19 @@ test("the trade's expectations match the exported repository (main collection, p
 test("ids as Pages CMS requires: every entry of a collection with a uuid id field has a UUID id, unique, its file named by it; references point at existing entries", async () => {
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   const cfg = await config(ROOT);
+  const collections = cfg.content.filter((x) => x.type === "collection");
+  // the expected collections (TRADES) carry the uuid id field and exactly the sample's entries; no other collection
+  // has entries without being expected (a folder that cannot be read fails the test)
   const ids = {};
-  let checked = 0;
-  for (const c of cfg.content.filter((x) => x.type === "collection")) {
-    const idField = c.fields.find((f) => f.name === "id");
-    if (idField?.type !== "uuid") continue;
-    const names = (await readdir(join(ROOT, c.path)).catch(() => [])).filter((n) => n.endsWith(".json"));
+  for (const c of collections) {
+    const names = (await readdir(join(ROOT, c.path))).filter((n) => n.endsWith(".json"));
+    const expected = T.ids[c.name];
+    if (expected === undefined) {
+      assert.equal(names.length, 0, `${c.path}: entries in a collection TRADES does not expect`);
+      continue;
+    }
+    assert.equal(c.fields.find((f) => f.name === "id")?.type, "uuid", `${c.path}: the id is Pages CMS's uuid field`);
+    assert.equal(names.length, expected, `${c.path}: ${expected} entries`);
     ids[c.name] = new Set();
     for (const n of names) {
       const e = await readJson(join(ROOT, c.path, n));
@@ -168,16 +177,50 @@ test("ids as Pages CMS requires: every entry of a collection with a uuid id fiel
       assert.equal(n, `${e.id}.json`, `${c.path}/${n}: the file is named by its id`);
       assert.ok(!ids[c.name].has(e.id), `${c.path}: ${e.id} is unique`);
       ids[c.name].add(e.id);
-      checked++;
     }
   }
-  assert.ok(checked > 0, "at least one entry was checked");
-  for (const c of cfg.content.filter((x) => x.type === "collection"))
+  for (const name of Object.keys(T.ids)) assert.ok(ids[name], `the expected collection ${name} is in .pages.yml`);
+  let refs = 0;
+  for (const c of collections)
     for (const f of c.fields.filter((x) => x.type === "reference"))
       for (const n of (await readdir(join(ROOT, c.path))).filter((x) => x.endsWith(".json"))) {
         const v = (await readJson(join(ROOT, c.path, n)))[f.name];
-        if (v !== undefined) assert.ok(ids[f.options.collection]?.has(v), `${c.path}/${n}: ${f.name} ${v} is an existing ${f.options.collection} id`);
+        assert.ok(v !== undefined, `${c.path}/${n}: ${f.name} is set`);
+        assert.ok(ids[f.options.collection]?.has(v), `${c.path}/${n}: ${f.name} ${v} is an existing ${f.options.collection} id`);
+        refs++;
       }
+  if (T.photo === "image") assert.equal(refs, T.ids.menu, "every menu item's category was checked");
+});
+
+test("image classes (one picture per entry): the three values build; the earlier value \"shop\" is still read as the shop's own photo (customer_cms), but it is not an option, so re-saving in the CMS asks for one of the three", async () => {
+  const cfg = await config(ROOT);
+  if (T.photo !== "image") {
+    // a work's photos have no class select (their class is decided by the photo's bytes, #383): nothing to re-save
+    const photos = cfg.content.find((c) => c.path === T.collection).fields.find((f) => f.name === T.photo);
+    assert.ok(!(photos.fields ?? []).some((f) => f.name === "imageKind"), "a work photo has no imageKind field in .pages.yml");
+    return;
+  }
+  const options = cfg.content.find((c) => c.path === T.collection).fields.find((f) => f.name === "imageKind").options.values.map((v) => v.name);
+  assert.deepEqual(options, ["generated", "shop_provided", "customer_cms"]);
+  assert.ok(!options.includes("shop"));
+  const dir = await copyRepo();
+  const work = await firstWork(dir);
+  const saved = await readJson(work);
+  for (const kind of ["customer_cms", "shop"]) {
+    await writeJson(work, { ...saved, imageKind: kind });
+    await build({ root: dir, today: TODAY });
+    const html = await readFile(join(dir, "dist", "index.html"), "utf8");
+    // the shop's own photo carries no 「イメージ」 caption (only generated material does)
+    const h3 = html.indexOf(`<h3>${saved.name}</h3>`);
+    assert.ok(h3 > 0, `${kind}: the item is shown`);
+    const item = html.slice(html.lastIndexOf("<li", h3), h3);
+    assert.doesNotMatch(item, /<figcaption class="cap">イメージ<\/figcaption>/, `${kind}: no イメージ caption`);
+  }
+  // an unknown class is refused and dist/ stays
+  const good = await snapshot(dir);
+  await writeJson(work, { ...saved, imageKind: "unknown_kind" });
+  assert.equal(await codeOf(build({ root: dir, today: TODAY })), "CONTENT_INVALID");
+  assert.deepEqual(await snapshot(dir), good);
 });
 
 test("the sample builds: the shop's page, its pictures, no script; a changed .pages.yml is refused", async () => {
