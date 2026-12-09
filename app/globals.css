@@ -720,6 +720,7 @@ body::before{
 /* ---- pricing: every condition lives in this one panel ----
    Previously four stacked blocks. Same information, one container and a
    compact label/value grid so it reads as a spec table, not prose. */
+.pr-grid-note{margin:18px auto 0;max-width:62em;font-size:.8rem;color:var(--ink-soft);line-height:1.9;text-align:center}
 .pr-detail{
   margin-top:clamp(22px,2.4vw,30px);background:var(--card);border-radius:var(--r-lg);
   border:1px solid var(--line-soft);box-shadow:var(--shadow-card);
@@ -862,6 +863,8 @@ body::before{
   .sv-ic{width:38px;height:38px}
   .sv-d{margin-bottom:13px}
   .pr-card{padding:24px 22px}
+  /* 1列表示ではバッジのタブがプラン名に重ならないよう、バッジ付きカードだけ上を空ける */
+  .pr-card:has(.pr-badge){padding-top:52px}
   .pr-for{min-height:0;margin-bottom:14px}
   .pr-feats{padding-top:14px;margin-bottom:18px;gap:7px}
   .pr-detail{padding:22px 18px;margin-top:20px}
