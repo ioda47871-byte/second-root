@@ -31,6 +31,11 @@ describe("pricing section", () => {
     expect(pricing).not.toContain('<span className="pr-tax-ex">税別</span>');
   });
 
+  it("explains why the 実績協力プラン costs 30,000円 and that domain costs are extra", () => {
+    expect(pricing).toContain("制作事例を増やしている");
+    expect(pricing).toContain("独自ドメイン代などの実費は｜別途かかります");
+  });
+
   it("keeps the pricing CTA analytics hook", () => {
     expect(pricing.match(/data-ga="pricing_cta_click"/g)?.length).toBe(2);
   });
