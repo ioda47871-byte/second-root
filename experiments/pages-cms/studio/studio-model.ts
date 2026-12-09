@@ -35,7 +35,14 @@ const Uuid = z.string().regex(UUID_RE);
 /** The page address part: lower-case letters, digits and hyphens (the URL is /case/<slug>/ etc.). */
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const MediaPath = z.union([z.literal(""), z.string().regex(/^\/media\/[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(png|jpe?g|webp)$/i)]);
-const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** A real calendar date (2026-02-30 is refused; review #hwb26g T3). */
+const IsoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00Z`);
+    return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  }, "date_invalid");
 /** Search title and description: each page's own, plain text, lengths as search results show them. */
 const Seo = { seoTitle: Line(60).default(""), seoDescription: Line(160).default("") };
 /** The plans a guide may point at, by key. Their names and prices live in the site's code (PR #447), never here. */
@@ -128,3 +135,10 @@ export type StudioCollectionId = keyof typeof STUDIO_COLLECTION_SPECS;
 export const STUDIO_SCHEMAS = { case: Case, concept: Concept, guide: Guide, news: News } as const;
 /** Each collection's page address. */
 export const STUDIO_BASE = { case: "/case/", concept: "/case/concept/", guide: "/guide/", news: "/news/" } as const;
+/**
+ * Slugs a collection may not use because its address would collide with another page (review #hwb26g T3): a case
+ * called "concept" would be /case/concept/, the concepts' list.
+ */
+export const RESERVED_SLUGS = { case: ["concept"], concept: [], guide: [], news: [] } as const satisfies Record<StudioCollectionId, readonly string[]>;
+/** Where the studio's CMS admin page is served (owner 2026-12-10): never the site's /admin (its sales tool), /demo or /api. */
+export const STUDIO_ADMIN_PATH = "/cms/";

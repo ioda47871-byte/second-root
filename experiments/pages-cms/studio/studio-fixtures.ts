@@ -4,15 +4,25 @@
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { solidPng } from "../fixtures";
 import { uuidV5 } from "../uuid";
 import type { PermissionLedger } from "./studio-check";
-import { LEDGER_PATH } from "./studio-check";
+import { entrySha256, LEDGER_PATH } from "./studio-check";
 import type { Case, Concept, Guide, News } from "./studio-model";
 import { STUDIO_COLLECTION_SPECS as S } from "./studio-model";
 
 export const studioId = (collection: string, key: string) => uuidV5(`studio/${collection}/${key}`);
 
-export type StudioFixture = { case: Case[]; concept: Concept[]; guide: Guide[]; news: News[]; ledger: PermissionLedger };
+export type StudioFixture = { case: Case[]; concept: Concept[]; guide: Guide[]; news: News[]; ledger: PermissionLedger; media: Record<string, Buffer> };
+
+const sha256 = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+/** Synthetic pictures (solid colours), one per picture the entries name. */
+const MEDIA: Record<string, Buffer> = {
+  "case-full.png": solidPng(64, 48, [200, 120, 60]),
+  "case-partial.png": solidPng(64, 48, [60, 120, 200]),
+  "concept-one.png": solidPng(64, 48, [120, 200, 60]),
+};
 
 const seo = { seoTitle: "", seoDescription: "" };
 
@@ -31,7 +41,7 @@ export function studioFixture(): StudioFixture {
     afterLaunch: "更新を店主が自分で続けている（試験の文）",
     voice: "架空の声：更新が楽になりました",
     numbers: "架空の数字：更新 12 回／月",
-    image: "/media/case-full.webp",
+    image: "/media/case-full.png",
     imageAlt: "架空の試験パン店のトップ画面",
     publishedAt: "2026-12-01",
     visible: true,
@@ -51,7 +61,7 @@ export function studioFixture(): StudioFixture {
     afterLaunch: "",
     voice: "架空の声：許可の無い声",
     numbers: "",
-    image: "/media/case-partial.webp",
+    image: "/media/case-partial.png",
     imageAlt: "架空の試験カフェのメニュー",
     publishedAt: "2026-12-02",
     visible: true,
@@ -68,7 +78,7 @@ export function studioFixture(): StudioFixture {
     craft: "",
     ifRealShop: "実店舗なら、券売機の写真を最初に置く（試験の文）",
     demoPath: "/works/kakuu-ramen/",
-    image: "/media/concept-one.webp",
+    image: "/media/concept-one.png",
     imageAlt: "架空のラーメン店のトップ画面（自主制作）",
     visible: true,
     ...seo,
@@ -87,15 +97,16 @@ export function studioFixture(): StudioFixture {
     ...seo,
   };
   const news: News = { id: studioId("news", "one"), slug: "opening", title: "試験のお知らせ", publishedAt: "2026-12-04", body: "", visible: true };
+  // the owner approved each case as it stands (its whole entry's SHA-256) and the bakery's picture by its bytes
   const ledger: PermissionLedger = {
-    schema: "case_permissions_v1",
+    schema: "case_permissions_v2",
     cases: {
-      [full.id]: { allow: ["shopName", "area", "afterLaunch", "voice", "numbers", "image"], evidence: { voice: "試験の根拠メモ v1", numbers: "試験の集計ファイル v1" }, approvedBy: "試験の承認者", approvedAt: "2026-12-01" },
+      [full.id]: { entrySha256: entrySha256(full), allow: ["shopName", "area", "afterLaunch", "voice", "numbers", "image"], imageSha256: sha256(MEDIA["case-full.png"]!), evidence: { voice: "EV-TEST-0001", numbers: "EV-TEST-0002" }, approvedBy: "試験の承認者", approvedAt: "2026-12-01" },
       // the café allowed only its area: its name, its voice and its picture stay out
-      [partial.id]: { allow: ["area"], evidence: {}, approvedBy: "試験の承認者", approvedAt: "2026-12-02" },
+      [partial.id]: { entrySha256: entrySha256(partial), allow: ["area"], evidence: {}, approvedBy: "試験の承認者", approvedAt: "2026-12-02" },
     },
   };
-  return { case: [full, partial], concept: [concept], guide: [guide], news: [news], ledger };
+  return { case: [full, partial], concept: [concept], guide: [guide], news: [news], ledger, media: { ...MEDIA } };
 }
 
 export async function writeStudioFixture(dir: string, fx: StudioFixture): Promise<void> {
@@ -104,6 +115,8 @@ export async function writeStudioFixture(dir: string, fx: StudioFixture): Promis
     await mkdir(join(dir, S[id].path), { recursive: true });
     for (const e of fx[id]) await writeFile(join(dir, S[id].path, `${e.id}.json`), json(e));
   }
+  await mkdir(join(dir, "media"), { recursive: true });
+  for (const [name, bytes] of Object.entries(fx.media)) await writeFile(join(dir, "media", name), bytes);
   await mkdir(join(dir, "permissions"), { recursive: true });
   await writeFile(join(dir, LEDGER_PATH), json(fx.ledger));
 }

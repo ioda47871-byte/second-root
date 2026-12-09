@@ -5,7 +5,8 @@
  *
  * What the editor CANNOT reach, by construction: the permission ledger (no collection points at permissions/), robots /
  * canonical / sitemap (no such field: the type decides), the concept notice and labels, prices and plan conditions (code).
- * Where the admin page is served is the renewal's decision (review gate 1: not /admin, which the site's sales tool uses).
+ * The admin page is served at /cms/ (owner 2026-12-10, studio-model.ts STUDIO_ADMIN_PATH) — never the site's /admin (its
+ * sales tool), /demo or /api; the path is controlled on its own, apart from authentication and noindex.
  */
 import { sveltiaConfigFor, type PField, type SveltiaBackend, type SveltiaEntry } from "../sveltia-config";
 import { toYaml } from "../pages-config";
