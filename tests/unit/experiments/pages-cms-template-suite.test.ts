@@ -25,12 +25,17 @@ const REPO = join(__dirname, "../../..");
 // the node_modules folder that holds the suite's dependencies (one folder in CI; here the checkout's)
 const NODE_MODULES = dirname(dirname(createRequire(join(REPO, "package.json")).resolve("zod")));
 
-function runSuite(sveltia?: { repo: string; branch: string }) {
+// DEV-380 F3 (2026-12-10): every trade's export, not only the car shop's — the bakery's and café's runs failed six of
+// eight tests on content/works and nothing ran them. The count is exact: a test silently removed (or a trade's
+// scenarios skipped) changes it.
+const SUITE_TESTS = 10;
+
+function runSuite(sveltia?: { repo: string; branch: string }, site?: "bakery" | "cafe") {
   const base = tmp();
   const design = join(base, "design");
   writeSyntheticDesign(design);
   const out = join(base, "repo");
-  return exportDelivery({ outDir: out, designDir: design, testOnlyDesignRecordDir: design, ...(sveltia ? { sveltia } : {}) }).then(() => {
+  return exportDelivery({ outDir: out, ...(site ? { site, designDir: join(base, "no-such-folder") } : { designDir: design, testOnlyDesignRecordDir: design }), ...(sveltia ? { sveltia } : {}) }).then(() => {
     symlinkSync(NODE_MODULES, join(out, "node_modules"), "dir");
     const r = spawnSync(process.execPath, ["--test", "tests/template.test.mjs"], { cwd: out, encoding: "utf8", timeout: 400_000, maxBuffer: 16 * 1024 * 1024 });
     const pass = Number(/# pass (\d+)/.exec(r.stdout)?.[1] ?? -1);
@@ -47,10 +52,18 @@ describe("the delivery repository's own tests pass on every export", () => {
   });
 
   it("the default export (Pages CMS only)", async () => {
-    expect(await runSuite()).toEqual({ status: 0, pass: 8, fail: 0, failed: [] });
+    expect(await runSuite()).toEqual({ status: 0, pass: SUITE_TESTS, fail: 0, failed: [] });
   }, 420_000);
 
   it("the opted-in export (Pages CMS and the Sveltia admin page)", async () => {
-    expect(await runSuite({ repo: "sr-cms-trial/sr-cms-trial-autocare", branch: "main" })).toEqual({ status: 0, pass: 8, fail: 0, failed: [] });
+    expect(await runSuite({ repo: "sr-cms-trial/sr-cms-trial-autocare", branch: "main" })).toEqual({ status: 0, pass: SUITE_TESTS, fail: 0, failed: [] });
+  }, 420_000);
+
+  it("the bakery's export", async () => {
+    expect(await runSuite(undefined, "bakery")).toEqual({ status: 0, pass: SUITE_TESTS, fail: 0, failed: [] });
+  }, 420_000);
+
+  it("the café's export", async () => {
+    expect(await runSuite(undefined, "cafe")).toEqual({ status: 0, pass: SUITE_TESTS, fail: 0, failed: [] });
   }, 420_000);
 });
