@@ -152,6 +152,34 @@ test("the trade's expectations match the exported repository (main collection, p
   assert.equal(Boolean(SHOP_SITES.find((s) => s.id === SITE_ID).seo), T.seoWorks);
 });
 
+test("ids as Pages CMS requires: every entry of a collection with a uuid id field has a UUID id, unique, its file named by it; references point at existing entries", async () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  const cfg = await config(ROOT);
+  const ids = {};
+  let checked = 0;
+  for (const c of cfg.content.filter((x) => x.type === "collection")) {
+    const idField = c.fields.find((f) => f.name === "id");
+    if (idField?.type !== "uuid") continue;
+    const names = (await readdir(join(ROOT, c.path)).catch(() => [])).filter((n) => n.endsWith(".json"));
+    ids[c.name] = new Set();
+    for (const n of names) {
+      const e = await readJson(join(ROOT, c.path, n));
+      assert.match(e.id, UUID, `${c.path}/${n}: id is a UUID`);
+      assert.equal(n, `${e.id}.json`, `${c.path}/${n}: the file is named by its id`);
+      assert.ok(!ids[c.name].has(e.id), `${c.path}: ${e.id} is unique`);
+      ids[c.name].add(e.id);
+      checked++;
+    }
+  }
+  assert.ok(checked > 0, "at least one entry was checked");
+  for (const c of cfg.content.filter((x) => x.type === "collection"))
+    for (const f of c.fields.filter((x) => x.type === "reference"))
+      for (const n of (await readdir(join(ROOT, c.path))).filter((x) => x.endsWith(".json"))) {
+        const v = (await readJson(join(ROOT, c.path, n)))[f.name];
+        if (v !== undefined) assert.ok(ids[f.options.collection]?.has(v), `${c.path}/${n}: ${f.name} ${v} is an existing ${f.options.collection} id`);
+      }
+});
+
 test("the sample builds: the shop's page, its pictures, no script; a changed .pages.yml is refused", async () => {
   const dir = await copyRepo();
   const r = await build({ root: dir, today: TODAY });
