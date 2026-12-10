@@ -105,5 +105,19 @@ export const STUDIO_ENTRIES: SveltiaEntry[] = [
   },
 ];
 
-export const studioSveltiaConfig = (backend: SveltiaBackend) => sveltiaConfigFor(STUDIO_ENTRIES, backend);
+/**
+ * Date fix (2026-12-10, owner-approved, review #pxwne0): the shared mapping picks dates in UTC (input_timezone "utc"), so
+ * between 00:00 and 08:59 Japan time 「今日」 gave the previous day. The studio's date fields are picked in Japan time;
+ * the stored value stays the date only (YYYY-MM-DD). Only the studio's configuration changes here — the shops' exports
+ * are untouched (their dates are a separate, proposed fix).
+ */
+export const STUDIO_DATE_TIMEZONE = "Asia/Tokyo";
+export function studioSveltiaConfig(backend: SveltiaBackend) {
+  const cfg = sveltiaConfigFor(STUDIO_ENTRIES, backend);
+  const collections = cfg.collections.map((c) => {
+    const col = c as Record<string, unknown> & { name: string; folder?: string; fields: Record<string, unknown>[] };
+    return { ...col, fields: col.fields.map((f) => (f.widget === "datetime" ? { ...f, input_timezone: STUDIO_DATE_TIMEZONE } : f)) };
+  });
+  return { ...cfg, collections };
+}
 export const studioSveltiaYaml = (backend: SveltiaBackend) => `# Generated from the studio model (experiments/pages-cms/studio). Edit the model, not this file.\n${toYaml(studioSveltiaConfig(backend))}`;

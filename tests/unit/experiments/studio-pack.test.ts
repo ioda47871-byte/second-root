@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { checkCmsChange, checkPublishedFiles, CONCEPT_LABEL, CONCEPT_NOTICE, entrySha256, LEDGER_PATH, loadStudio, MAX_ENTRY_BYTES, mediaShasOf, publicStudio, readLedger, StudioError } from "@/experiments/pages-cms/studio/studio-check";
 import { checkGitRange } from "@/experiments/pages-cms/studio/cms-diff-check";
+import { sveltiaConfigFor } from "@/experiments/pages-cms/sveltia-config";
 import { STUDIO_ENTRIES, studioSveltiaConfig, studioSveltiaYaml } from "@/experiments/pages-cms/studio/studio-config";
 import { studioFixture, studioId, writeStudioFixture, type StudioFixture } from "@/experiments/pages-cms/studio/studio-fixtures";
 import { STUDIO_ADMIN_PATH, STUDIO_COLLECTION_SPECS } from "@/experiments/pages-cms/studio/studio-model";
@@ -344,5 +345,22 @@ describe("studio pack: the git diff of a CMS change (review #hwb26g S2)", () => 
 
   it("refuses ranges that are not full commit ids", async () => {
     await expect(checkGitRange(tmp(), "HEAD~1", "HEAD")).rejects.toThrow(/not a full commit id/);
+  });
+});
+
+describe("studio pack: dates are picked in Japan time (date fix, owner 2026-12-10)", () => {
+  it("every date field of every collection: date only, YYYY-MM-DD, input_timezone Asia/Tokyo; nothing else in the configuration changes", () => {
+    const cfg = studioSveltiaConfig({ repo: "fictional-owner/studio-site", branch: "cms-content" }) as unknown as { collections: { name: string; fields: Record<string, unknown>[] }[] };
+    const dates = cfg.collections.flatMap((c) => c.fields.filter((f) => f.widget === "datetime").map((f) => [c.name, f.name, f.type, f.format, f.input_timezone]));
+    expect(dates).toEqual([
+      ["case", "publishedAt", "date", "YYYY-MM-DD", "Asia/Tokyo"],
+      ["guide", "publishedAt", "date", "YYYY-MM-DD", "Asia/Tokyo"],
+      ["guide", "updatedAt", "date", "YYYY-MM-DD", "Asia/Tokyo"],
+      ["news", "publishedAt", "date", "YYYY-MM-DD", "Asia/Tokyo"],
+    ]);
+    // only input_timezone differs from the shared mapping
+    const shared = sveltiaConfigFor(STUDIO_ENTRIES, { repo: "fictional-owner/studio-site", branch: "cms-content" }) as unknown as typeof cfg;
+    const strip = (x: typeof cfg) => JSON.stringify(x.collections.map((c) => c.fields.map((f) => ({ ...f, input_timezone: undefined }))));
+    expect(strip(cfg)).toBe(strip(shared));
   });
 });
