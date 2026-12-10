@@ -21,6 +21,7 @@
 import { z } from "zod";
 import { WORK_PHOTO_MAX, type ShopCollection, type TradeExtension } from "./content-model";
 import { PHOTO_LIMITS } from "./photos";
+import { SHOP_COLLECTION_SPECS as C } from "./collection-spec";
 
 type Field = {
   name: string;
@@ -86,10 +87,10 @@ const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "JPG", "JPEG", "PNG", "W
  * generated material cannot be chosen (content-model.ts Work).
  */
 const WORKS_ENTRY = {
-  name: "works",
+  name: C.works.id,
   label: "施工実績",
   type: "collection" as const,
-  path: "content/works",
+  path: C.works.path,
   format: "json" as const,
   filename: "{id}.json",
   view: { fields: ["vehicle", "service", "visible"], primary: "vehicle", sort: ["displayOrder", "vehicle"], default: { sort: "displayOrder", order: "asc" as const } },
@@ -153,8 +154,18 @@ export function pagesConfig(o: PagesOptions = {}) {
       label: "写真の種類",
       type: "select",
       default: "generated",
-      description: "イメージ素材（生成した画像）には頁で「イメージ」と表示します。店で撮った写真に差し替えたら「店の写真」にします",
-      options: { values: [{ name: "generated", label: "イメージ素材" }, { name: "shop", label: "店の写真" }] },
+      description: "イメージ素材（生成した画像）には頁で「イメージ」と表示します。店で撮った写真に差し替えたら「店の写真（自分で追加）」にします",
+      // trade generalisation step 1b (2026-11-30): the select offers exactly the model's three values, so an entry saved
+      // with shop_provided or customer_cms is no longer "Invalid option" in Pages CMS. Relabelling a delivered generated
+      // picture as a shop photo is still refused by its SHA-256 (CONTENT_GENERATED_AS_SHOP); `shop` (the earlier
+      // option) is still read as customer_cms.
+      options: {
+        values: [
+          { name: "generated", label: "イメージ素材（Second Root が用意）" },
+          { name: "shop_provided", label: "店の写真（受け渡し済み）" },
+          { name: "customer_cms", label: "店の写真（自分で追加）" },
+        ],
+      },
     },
     { name: "soldOut", label: "売り切れ", type: "boolean", default: false },
     { name: "visible", label: "公開する", type: "boolean", default: true },
@@ -186,20 +197,20 @@ const shopEntryOf = (o: PagesOptions) => {
 
 const menuEntries = (menuFields: Field[]) => [
   {
-    name: "menu",
+    name: C.menu.id,
     label: "メニュー",
     type: "collection",
-    path: "content/menu",
+    path: C.menu.path,
     format: "json",
     filename: "{id}.json",
     view: { fields: ["name", "priceDisplay", "soldOut", "visible"], primary: "name", sort: ["displayOrder", "name"], default: { sort: "displayOrder", order: "asc" } },
     fields: menuFields,
   },
   {
-    name: "categories",
+    name: C.categories.id,
     label: "分類",
     type: "collection",
-    path: "content/categories",
+    path: C.categories.path,
     format: "json",
     filename: "{id}.json",
     view: { fields: ["name", "visible"], primary: "name", sort: ["displayOrder", "name"], default: { sort: "displayOrder", order: "asc" } },
@@ -251,10 +262,10 @@ const SHOP_ENTRY = {
 };
 
 const NEWS_ENTRY = {
-  name: "news",
+  name: C.news.id,
   label: "お知らせ",
   type: "collection",
-  path: "content/news",
+  path: C.news.path,
   format: "json",
   filename: "{id}.json",
   view: { fields: ["title", "publishedAt", "visible"], primary: "title", sort: ["publishedAt"], default: { sort: "publishedAt", order: "desc" } },
