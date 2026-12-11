@@ -1,0 +1,6 @@
+# Codex reviewer prototype (Crosswalk task #ht9cb3): the config used only for `codex login --device-auth`.
+# No MCP server at all, so a sign-in never starts the relay or reaches the gateway.
+model_provider = "openai"
+sandbox_mode = "read-only"
+approval_policy = "never"
+cli_auth_credentials_store = "file"

@@ -1,0 +1,9 @@
+# Codex reviewer prototype (Crosswalk task #ht9cb3): admin requirements, bound read-only at
+# /etc/codex/requirements.toml INSIDE the reviewer sandbox only (the host has no /etc/codex; the worker's Codex
+# never sees this file). Key names follow the official Codex docs (latest, unversioned); whether 0.159.0 reads
+# and enforces each of them is NOT verified (T2, separate approval). Until then none of them counts as a boundary.
+allowed_sandbox_modes = ["read-only"]
+allowed_approval_policies = ["never"]
+
+[mcp_servers.crosswalk-gw]
+command = "/usr/bin/python3"
