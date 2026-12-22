@@ -69,3 +69,52 @@ test("contact form shows the server error message", async ({ page }) => {
   await expect(page.getByText("送信に失敗しました。時間をおいて再度お試しください。")).toBeVisible();
   await expect(page).not.toHaveURL(/\/thanks$/);
 });
+
+// S0: a native (non-JavaScript) submit must never put the inquiry in the URL.
+test.describe("contact form without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("submit is disabled and nothing reaches the URL", async ({ page }) => {
+    let apiCalls = 0;
+    await page.route("**/api/contact", (route) => {
+      apiCalls++;
+      return route.fulfill({ status: 400, json: { error: "x" } });
+    });
+    await page.goto("/");
+    const form = await fillContactForm(page);
+    await expect(form.locator("button[type=submit]")).toBeDisabled();
+    await expect(form.locator("#cf-not-ready a[href='mailto:info@secondroot.jp']")).toBeVisible();
+    await form.locator("#cf-email").press("Enter");
+    await page.waitForTimeout(500);
+    expect(page.url()).not.toContain("email=");
+    expect(page.url()).not.toContain("name=");
+    expect(apiCalls).toBe(0);
+  });
+});
+
+test("contact form sends only once on a double submit", async ({ page }) => {
+  let calls = 0;
+  await page.route("**/api/contact", async (route) => {
+    calls++;
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.fulfill({ status: 200, json: { ok: true } });
+  });
+  await page.goto("/");
+  const form = await fillContactForm(page);
+  await expect(form.locator("button[type=submit]")).toBeEnabled();
+  await form.locator("button[type=submit]").evaluate((b: HTMLButtonElement) => {
+    b.click();
+    b.click();
+  });
+  await expect(page).toHaveURL(/\/thanks$/);
+  expect(calls).toBe(1);
+});
+
+test("contact form does not treat a 200 without ok:true as sent", async ({ page }) => {
+  await page.route("**/api/contact", (route) => route.fulfill({ status: 200, json: { ok: false } }));
+  await page.goto("/");
+  const form = await fillContactForm(page);
+  await form.locator("button[type=submit]").click();
+  await expect(page.getByText("送信に失敗しました。時間をおいて再度お試しください。")).toBeVisible();
+  await expect(page).not.toHaveURL(/\/thanks$/);
+});
