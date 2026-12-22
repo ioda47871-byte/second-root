@@ -450,6 +450,13 @@ body::before{
 .pr-deco-leaf{right:-30px;top:6%;width:190px;color:var(--green-soft);opacity:.22}
 .pr-deco-dots{left:2%;bottom:8%;color:var(--gold-soft);opacity:.5}
 @media (min-width:900px){ .pr-grid{grid-template-columns:repeat(3,1fr);gap:22px;align-items:stretch} }
+/* 3列になった直後の狭い幅: 「（税込）」だけが次の行に落ちるのを防ぎ、
+   説明文(最大3行)の高さをそろえて価格の行をカード間で合わせる */
+@media (min-width:900px) and (max-width:1023px){
+  .pr-for{min-height:5.1em}
+  .pr-amt{font-size:2.1rem}
+  .pr-amt .u{font-size:.78rem;margin-left:3px}
+}
 
 /* ================= CTA BAND ================= */
 .ctaband{background:var(--green);color:var(--on-green);border-radius:var(--r-lg);position:relative;overflow:hidden}
