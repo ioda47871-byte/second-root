@@ -1,5 +1,7 @@
 # Pages CMS（hosted）の規約と継続の確認（DEV-303 小さな PR の 5）
 
+> **2026-12-23 追記: 使う CMS は Sveltia CMS に決まった**（オーナー決定。[`image-first-production-flow.md`](image-first-production-flow.md) §3.6）。Pages CMS を使わない間は、下の問い合わせの文案を送る必要はない。この文書は 2026-11-26 時点の記録。
+
 2026-11-26。状態: **文書だけ**。公式の資料（pagescms.org・GitHub の pages-cms/pages-cms）を読んだだけで、アカウントの作成・サインイン・GitHub App の導入はしていない。
 問い合わせは**送っていない**（文案はオーナーの承認待ち）。親の計画: [`pages-cms-implementation-plan.md`](pages-cms-implementation-plan.md) §8 の 5・§9 の問い 1。
 

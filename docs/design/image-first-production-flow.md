@@ -82,14 +82,14 @@
 
 | 項目 | 決定 |
 |---|---|
-| CMS | **Sveltia CMS**（オーナー決定 2026-12-23。それまでは hosted の Pages CMS）。管理画面は店舗のサイトの `/admin/`。替えた理由: hosted の Pages CMS では約 5 MB の写真が 413 で失敗した（上限は計算で約 3.3 MB、境目は未計測）。Sveltia CMS は写真をブラウザで縮めてから保存する（[`cms-live-trial-results.md`](cms-live-trial-results.md)）。サインインは、社内の標準案の Sveltia CMS Additions（ID とパスワード。顧客の Cloudflare の Worker）を使う（当方の整理。手順は [`cms-delivery-standard.md`](cms-delivery-standard.md)）。**まだ試していないこと**: 顧客名義の口座での設定、編集者の権限での保存、HEIC の写真、Safari（同 §4）。最初の案件の納品の前に確かめる |
+| CMS | **Sveltia CMS**（オーナー決定 2026-12-23。それまでは hosted の Pages CMS）。管理画面は店舗のサイトの `/admin/`。替えた理由: hosted の Pages CMS では約 5 MB の写真が 413 で失敗した（上限は計算で約 3.3 MB、境目は未計測）。Sveltia CMS は写真をブラウザで縮めてから保存する（[`cms-live-trial-results.md`](cms-live-trial-results.md)）。サインインは、社内の標準案の Sveltia CMS Additions（ID とパスワード。顧客の Cloudflare の Worker）を使う前提で書く（当方の整理。手順は [`cms-delivery-standard.md`](cms-delivery-standard.md)）。**サインインの方式はオーナーの決定がまだ無い**: Additions には 2 段階認証が無く（予定のみ）、もう 1 つの案は GitHub でのログイン（[`cms-auth-choice.md`](cms-auth-choice.md)）。最初の案件の納品の前にオーナーが決める。**まだ試していないこと**: 顧客名義の口座での設定、編集者の権限での保存、HEIC の写真、Safari、2 人目の管理者、パスワードの再設定と役割の制限、使えるドメインの制限など（同 §4 の【未試験】の印がすべて）。最初の案件の納品の前に確かめる |
 | データの保存 | GitHub（顧客名義の repo。商品・価格・お知らせ・営業時間は content ファイル、写真は repo の中） |
 | 公開 | Cloudflare Pages（顧客名義。GitHub のコミットで自動で構築・公開） |
 | 契約 | **税込 30,000 円の買い切り**（実績協力プラン。オーナー決定 2026-12-23。それまでは 50,000 円の買い切り）。**件数を限る**: まず 2〜3 件とし、工程ごとの時間を記録して、続けるかをオーナーが決める（オーナー決定 2026-12-23。採算は [`unit-economics-50k.md`](unit-economics-50k.md) §9） |
 | 更新機能（CMS） | **必ず付ける**（オーナー決定 2026-12-23 で、これまでの前提を確認）。段 5・段 6・段 8 と §3.7 の Q1〜Q4 は、**この契約（実績協力プラン）の全件**に適用する。ほかのプランの範囲は変えていない（シンプルプランは「CMS なし」のまま）。**CMS で更新できる情報は 1 種類まで**（オーナー決定 2026-12-23。どれにするかは案件ごとに決める）。公開の表示も、この決定に合わせて変更済み（PR #455。§6.2） |
 | 月額の管理料 | 原則なし（外部サービス・ドメインの費用は顧客が直接払う） |
 | 公開後の保守 | **別料金**（オーナー決定 2026-12-23。料金は未定）。対象は、CMS の部品の更新、利用者の対応、文章の修正・画像の差し替えなど（内訳は当方の整理で、オーナー決定ではない）。保守の契約がある場合だけ、契約で決めた最小の権限を残す（[`cms-delivery-standard.md`](cms-delivery-standard.md) §8）。公開後 30 日の当方の不具合・表示崩れ・誤字の無料対応は、これまでどおり |
-| アカウント | 顧客名義（GitHub・Cloudflare の登録・規約同意・本人確認は顧客自身。店主と編集者は、店舗のサイトの `/admin/` に ID とパスワードでログインする。編集者に GitHub のアカウントは要らない。Additions が使う GitHub App は、顧客が対象の repo だけに限って導入する。Second Root はパスワード・`ADMIN_SECRET`・二要素の情報を預からない）。管理者は 2 人置き、互いにパスワードを戻せるようにする（[`cms-delivery-standard.md`](cms-delivery-standard.md) §1）。店主 1 人の店では、2 人目を誰にするかを納品の前に顧客と決める |
+| アカウント | 顧客名義（GitHub・Cloudflare の登録・規約同意・本人確認は顧客自身。Second Root はパスワード・二要素の情報を預からない）。**以下は、サインインに Additions を使う場合の当方の整理で、オーナー決定ではない**: 店主と編集者は、店舗のサイトの `/admin/` に ID とパスワードでログインする。編集者に GitHub のアカウントは要らない。Additions が使う GitHub App は、顧客が対象の repo だけに限って導入する。`ADMIN_SECRET` は顧客が保管し、Second Root は預からない。管理者は 2 人置き、互いにパスワードを戻せるようにする（[`cms-delivery-standard.md`](cms-delivery-standard.md) §1）。店主 1 人の店では、2 人目を誰にするかを納品の前に顧客と決める |
 | 顧客が更新できる情報 | 商品・価格・写真・営業時間（臨時休業を含む）・お知らせ。**実績協力プランでは、このうち 1 種類**（商品なら、その価格と写真を含む、と当方で整理。契約の前に確かめる）。§3.7 の Q1〜Q4 は、その案件で選んだ種類について行う |
 | 運用 | 店主 1 人の運用が標準。Second Root は制作と設定の支援だけを行い、納品後に権限を外す |
 
@@ -146,7 +146,7 @@
 | 8 | 段 6 で元のデザインと比べる | 比較の道具（`impl-compare`・`fidelity-measure`・`impl-lane/handoff`）は研究の木にだけ繋がり、依頼モードの run を読めない | 既存の橋渡し `lib/design-agent/image-first/adapter.ts`（`toImplCompareInput`・`compareImageFirst`、今は試験だけが使い、`validate.ts` の判定を入力にとる）を、依頼モードの run と承認の記録から使えるように広げ、Playwright の PC1440・SP390 の画像と比べる |
 | 9 | 段 2 が失敗したら止まる | 文書（`first-client-pipeline.md` §C、`real-shop-demo-workflow.md`）に、写真なしの B 方式・Claude の直接の設計が実店舗の通常の道として残っている | 文書を直し、B 方式・直接の設計を「オーナーが例外として指示したときの研究・暫定」と明記する（文書だけなので、2 と同時に進めてよい） |
 | 10 | 段 5 で顧客が更新する情報を content に分ける（§3.6） | 実装の頁は情報を HTML に直接書く。共通の情報の形（商品・分類・店舗情報・お知らせ）は Issue #312 の計画（Draft PR #313、未マージ）にだけある | 共通の情報の形と、店舗固有の頁へ構築のときに差し込む最小の仕組み（デザインのテンプレート化はしない） |
-| 11 | CMS の設定（2026-12-23 から Sveltia CMS） | 当初は `.pages.yml` を作る仕組みが無かった。今は `experiments/pages-cms/` の試作が、同じ content の形から `admin/config.yml`（Sveltia CMS）と `.pages.yml`（Pages CMS、任意）の両方を作る | content の形から `admin/config.yml` を作り、編集できる項目を情報だけに限る |
+| 11 | CMS の設定（2026-12-23 から Sveltia CMS） | 当初は `.pages.yml` を作る仕組みが無かった。今は `experiments/pages-cms/export-delivery.ts`（試作）が、同じ content の形から `.pages.yml`（Pages CMS）をいつも作り、`admin/config.yml`（Sveltia CMS）は `--sveltia-repo` を付けたときだけ作る。**納品用の書き出しでは `--sveltia-repo` を必ず付ける** | content の形から `admin/config.yml` を作り、編集できる項目を情報だけに限る |
 | 12 | 静的出力と Cloudflare Pages での構築 | 納品用の店舗サイトを構築する仕組みが無い（デモは確認用の HTML/CSS だけ） | 店舗サイトを静的に出力する構築の手順（Cloudflare Pages の構築の設定を含む）。秘密の情報を出力・repo に置かない検査 |
 | 13 | Q1 CMS 更新による崩れの検証 | 試験の content も、更新を想定した撮影・判定も無い（今の撮影はデモの頁を 1 回撮るだけ） | 試験の content の組と、Playwright の PC1440・SP390 の撮影・はみ出し・重なり・欠けた画像の判定（段 6 の比較と同じ道具を使う） |
 | 14 | Q2〜Q4 の納品の検証と引き渡し | 手順も記録の形も無い。Issue #312 の PoC（架空の店舗で 45 品）は未実施 | ローカルの stub/mock での手順の検証、納品の検証の記録の形、権限を外す手順、引き渡しの資料のひな形（実際のアカウントでの検証は別の承認） |
@@ -197,7 +197,7 @@
 | 7 承認した素材だけを頁に使う検査 | マージ済み | #350（素材の確認ページと page_sha256 の結びつけは #354、マージ済み） |
 | 8 実装と承認したデザインの比較 | マージ済み | #347 |
 | 9 文書の修正（B 方式・直接の設計は研究・暫定） | マージ済み | #351 |
-| 10〜14 CMS（content・CMS の設定・静的出力・Q1〜Q4） | **試作と、架空の店での試験まで**。Pages CMS の計画と実験（#352）の後、Sveltia CMS + Additions で、オーナーの試験用アカウントに 2026-11-28 に iPhone（Brave、管理者）から写真 3 枚つきの保存と自動公開が成功した（[`cms-live-trial-results.md`](cms-live-trial-results.md)）。正式なフローへの組み込みと、顧客名義の口座での検証は未着手 | #352、Issue #380 |
+| 10〜14 CMS（content・CMS の設定・静的出力・Q1〜Q4） | **試作と、架空の店での試験まで**。Pages CMS の計画と実験（#352）の後、Sveltia CMS + Additions で、試験専用の GitHub Organization とオーナーの既存の Cloudflare アカウント（試験専用のプロジェクト）を使い、2026-11-28 に iPhone（Brave、管理者）から写真 3 枚つきの保存と自動公開が成功した（[`cms-live-trial-results.md`](cms-live-trial-results.md)）。正式なフローへの組み込みと、顧客名義の口座での検証は未着手 | #352、Issue #380 |
 
 関連: 撮影の前のフレーム待ち #349、CI の unit を 3 つに分割 #348（必須の検査は集約の `unit`）、Pages CMS の実装計画とローカルの実験 #352、デモの書体を `next/font/local` に #353、本体の頁の書体を `next/font/local` に #357（構築のときの Google Fonts の取得をやめた）。
 
