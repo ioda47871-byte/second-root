@@ -63,6 +63,19 @@ describe("pricing section", () => {
       expect(text).not.toContain("保守・更新プラン");
       expect(text).not.toContain("月額保守");
     }
+    // お店の方が CMS で行う日々の更新まで有料と読まれないようにする
+    for (const text of texts) {
+      expect(text).toContain("CMSの仕組みの更新など");
+      expect(text).toContain("CMSでご自身が行う更新に、費用はかかりません。");
+      expect(text).not.toContain("CMSの更新など");
+    }
+    // 「無料」の直後に「別の費用」が続くと何の費用か分かりにくいので、別の費用の説明を先に置く
+    expect(texts[0]).toContain(
+      "CMSの仕組みの更新などで、上記の公開環境管理費とは別の費用です。CMSでご自身が行う更新に、費用はかかりません。公開日から30日間の不具合の修正は無料です。",
+    );
+    expect(texts[1]).toContain(
+      "都度お見積りします。この費用は、サイトを公開し続けるための公開環境管理費とは別のものです。なお、CMSでご自身が行う更新に、費用はかかりません。",
+    );
     // 公開後30日間の無料対応は変えない
     expect(texts[1]).toContain("公開日から30日間は、当方の実装不具合・表示崩れ・合意仕様との相違・誤字を無料で修正します。");
   });
