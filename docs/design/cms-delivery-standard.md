@@ -1,6 +1,7 @@
 # 店舗サイトの納品の標準手順（お客様名義の構成、Sveltia CMS + Additions + Cloudflare Pages）
 
 - 位置づけ: Issue #380（DEV-380）。**社内の標準案**。契約・範囲は案件ごとに決める（この文書は約束ではない）。お客様の名前は書かない。
+- **2026-12-23 オーナー決定: 使う CMS は Sveltia CMS**（[`image-first-production-flow.md`](image-first-production-flow.md) §3.6）。**サインインは ID とパスワード（Additions、2 段階認証なし）**も同じ日のオーナー決定。条件は、契約の前に顧客へ 2 段階認証が無いことを説明する、長いパスワード（全員。4.5・4.8）、管理者 2 人（§1）。2 段階認証が必須の顧客には GitHub でのログインを使う方針だが（[`cms-auth-choice.md`](cms-auth-choice.md) の案 2）、書き出しの道具・手順・試験がまだ無い。用意できるまで、その顧客とは契約しない（当方の整理）。下の手順の細部は、これまでどおり社内の標準案。【未試験】の印は、この決定では消えない。
 - 状態（2026-11-29）: 架空の店の試験（[`cms-live-trial-results.md`](cms-live-trial-results.md)、以下「記録」）で通った手順と、まだ試していない手順が混ざる。各段に印を付ける。
   - **【試験済】** 記録の行で確かめた（試験はオーナーの Organization `sr-cms-trial` とオーナーの Cloudflare アカウントで行った。**お客様名義の口座での実施はまだ**）。
   - **【未試験】** 文書・ソース・ローカルの試験だけ。
@@ -21,6 +22,7 @@
 | Cloudflare の名義 | お客様のアカウント（お客様が作る） |
 | Google（Search Console・ビジネスプロフィール） | お客様の Google アカウント（[`seo-standard.md`](seo-standard.md) §7・§8） |
 | ドメイン | 使うならお客様の名義（費用は [`cms-running-costs.md`](cms-running-costs.md)） |
+| CMS のログイン | ID とパスワード。**2 段階認証が無いことを契約の前に説明する**（オーナー決定 2026-12-23）。必須と言われたら、契約の前に止めてオーナーに相談する（GitHub でのログインは道具・手順・試験がまだ無い） |
 | 管理者 | **2 人**（互いにパスワードを戻せる）。編集者の人数 |
 | 2FA | GitHub と Cloudflare の持ち主のアカウントで有効にし、復旧用コードを保管（評価書 §7 の 1、[`cms-auth-choice.md`](cms-auth-choice.md) §8 の 3） |
 
@@ -53,7 +55,7 @@
 | 4.5 | `https://<サイト>/admin/` を**本番のホスト名で**開き、Use Admin Secret → 最初の admin を作る（パスワードは乱数 16 文字以上） | 【試験済】（記録: 案 B の準備） |
 | 4.6 | ウィザードで GitHub App を作る。作る前に権限を見比べる（Contents R/W・Metadata R・Pull requests R/W・Commit statuses R・Organization Members R）。違えば止まる。Install は **Only select repositories でサイトの repo だけ** | 作成と導入は【試験済】（記録: iPhone の保存の成功はこの App による）。権限の画面の照合の記録は記録に無い |
 | 4.7 | Administration: Domains はサイトのホスト名 **1 行だけ**（`*.pages.dev` などワイルドカードを入れない）。「Allow signing in with GitHub」は無効のまま | 【未試験】（試験手順 §4。記録に結果の行が無い） |
-| 4.8 | 2 人目の admin と編集者（editor）を作る。GitHub username は空。仮パスワードは 1 回だけ出る → お客様の管理者が本人に渡す | 【未試験】（試験手順 §5） |
+| 4.8 | 2 人目の admin と編集者（editor）を作る。**本人が決めるパスワードも 4.5 と同じ乱数 16 文字以上**にし、パスワード管理アプリに入れてもらう（2 段階認証が無いため。道具の下限は 12 文字）。GitHub username は空。仮パスワードは 1 回だけ出る → お客様の管理者が本人に渡す | 【未試験】（試験手順 §5） |
 | 4.9 | 編集者の権限で iPhone の Safari と Brave から写真つきで保存。HEIC の写真も | **【未試験】**（成功は admin のアカウントだけ、記録） |
 | 4.10 | 利用者の試験: editor に管理画面が出ない、viewer が保存できない、Disable で即使えない、Reset Password で全端末からサインアウト | 【未試験】（試験手順 §6.3） |
 | 4.11 | Dependabot の PR（`@sveltia/cms-additions`・`wrangler`）を誰がマージするかを決めて書面に残す | 決めごと（評価書 §5.1） |
@@ -80,6 +82,7 @@
 | ☐ | Cloudflare の Pages プロジェクトと Worker がお客様のアカウント |
 | ☐ | `ADMIN_SECRET` をお客様だけが保管（Second Root の手元に残っていない） |
 | ☐ | admin が 2 人いて、互いに Reset Password できることを確かめた |
+| ☐ | CMS に 2 段階認証が無いことを契約の前に説明した。全員が乱数 16 文字以上のパスワードを使うと確かめた（値は聞かない） |
 | ☐ | 編集者がスマートフォンで保存し、公開の頁に出ることを確かめた |
 | ☐ | GitHub App の範囲が両方とも「サイトの repo だけ」 |
 | ☐ | Additions の Domains がサイトのホスト名だけ、GitHub でのサインインは無効 |
