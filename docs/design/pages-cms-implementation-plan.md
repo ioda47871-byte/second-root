@@ -1,5 +1,7 @@
 # Pages CMS の実装計画と最初の実験（DEV-303 §6.1 の 10〜14）
 
+> **2026-12-23 追記: 使う CMS は Sveltia CMS に決まった**（オーナー決定。[`image-first-production-flow.md`](image-first-production-flow.md) §3.6）。この文書の Pages CMS についての記述は 2026-11-26 時点の計画の記録。納品の手順は [`cms-delivery-standard.md`](cms-delivery-standard.md)。
+
 2026-11-26。状態: **計画と、架空の店でのローカルの実験だけ**。外部のアカウント（GitHub・Cloudflare・Pages CMS）は作らず、
 GitHub App も導入せず、Cloudflare へ deploy せず、実店舗のデータも使わない。何も公開しない。
 

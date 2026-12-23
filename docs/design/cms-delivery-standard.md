@@ -1,6 +1,7 @@
 # 店舗サイトの納品の標準手順（お客様名義の構成、Sveltia CMS + Additions + Cloudflare Pages）
 
 - 位置づけ: Issue #380（DEV-380）。**社内の標準案**。契約・範囲は案件ごとに決める（この文書は約束ではない）。お客様の名前は書かない。
+- **2026-12-23 オーナー決定: 使う CMS は Sveltia CMS**（[`image-first-production-flow.md`](image-first-production-flow.md) §3.6）。サインインの方式（Additions）と下の手順は、これまでどおり社内の標準案。【未試験】の印は、この決定では消えない。
 - 状態（2026-11-29）: 架空の店の試験（[`cms-live-trial-results.md`](cms-live-trial-results.md)、以下「記録」）で通った手順と、まだ試していない手順が混ざる。各段に印を付ける。
   - **【試験済】** 記録の行で確かめた（試験はオーナーの Organization `sr-cms-trial` とオーナーの Cloudflare アカウントで行った。**お客様名義の口座での実施はまだ**）。
   - **【未試験】** 文書・ソース・ローカルの試験だけ。
