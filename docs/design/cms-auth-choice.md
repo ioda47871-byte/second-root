@@ -1,6 +1,6 @@
 # CMS のサインイン方式の選択（Issue #380）: Additions か「Sign In with GitHub」か
 
-> **2026-12-23 オーナー決定: 案 1（Additions。ID とパスワード、2 段階認証なし）を使う**（[`image-first-production-flow.md`](image-first-production-flow.md) §3.6）。2 段階認証が必須の顧客には案 2 を使う方針だが、書き出しの道具・手順・試験がまだ無い。§7 の「決まっていないこと」のうち、Worker の更新を誰がするかと、復旧の責任の細部は、まだ決まっていない。
+> **2026-12-23 オーナー決定: 案 1（Additions。ID とパスワード、2 段階認証なし）を使う**（[`image-first-production-flow.md`](image-first-production-flow.md) §3.6）。2 段階認証が必須の顧客には案 2 を使う方針だが、書き出しの道具・手順・試験がまだ無い。§7 の「決まっていないこと」のうち、Worker の更新は、お客様に頼まれたときだけ、都度の有料で Second Root が行うと決まった（同じ日のオーナー決定。[`cms-delivery-standard.md`](cms-delivery-standard.md) の 4.11）。復旧の責任の細部は、まだ決まっていない。
 
 > **2026-11-29 追記**: 案 1（Additions）の実環境の試験で、2026-11-28 に iPhone（Brave）から ID・パスワードで入り、写真 3 枚つきの施工実績の保存と自動の公開が**成功した（管理者のアカウントで。編集者の権限・HEIC・Safari・利用者の管理は未検証）**。結果は [`cms-live-trial-results.md`](cms-live-trial-results.md)。本書の「iPhone の実機で試すまで『動く』とは言わない」などの記述は 2026-11-28 時点の調べのまま残す。
 

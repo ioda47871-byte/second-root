@@ -1,6 +1,6 @@
 # Sveltia CMS Additions の評価（Issue #380、案 B）
 
-> **2026-12-23 オーナー決定: CMS のログインは Additions（ID とパスワード、2 段階認証なし）**。2 段階認証が無いことは契約の前に顧客へ説明する（[`image-first-production-flow.md`](image-first-production-flow.md) §3.6）。§8 の「決まっていないこと」のうち、Worker の更新の担当と復旧の責任は、まだ決まっていない。
+> **2026-12-23 オーナー決定: CMS のログインは Additions（ID とパスワード、2 段階認証なし）**。2 段階認証が無いことは契約の前に顧客へ説明する（[`image-first-production-flow.md`](image-first-production-flow.md) §3.6）。§8 の「決まっていないこと」のうち、Worker の更新は、お客様に頼まれたときだけ、都度の有料で Second Root が行うと決まった（同じ日のオーナー決定。[`cms-delivery-standard.md`](cms-delivery-standard.md) の 4.11）。復旧の責任は、まだ決まっていない。
 
 > **2026-11-29 追記**: その後の実環境の試験で、2026-11-28 に iPhone（Brave）から Additions の ID・パスワードで入り、写真 3 枚つきの施工実績の保存 → GitHub への保存 → Cloudflare の自動の公開が**成功した（管理者のアカウントで。編集者の権限・HEIC・Safari は未検証）**。結果は [`cms-live-trial-results.md`](cms-live-trial-results.md)。本書の「iPhone の実機は未検証」などの記述は 2026-11-28 時点の調べのまま残す。
 
@@ -97,7 +97,7 @@
 ### 2.3 Second Root が持つもの
 
 - **納品の間**: 構築と設定の作成（`admin/config.yml`、`admin/index.html` の SRI・CSP）、手順書。可能なら顧客の Organization・Cloudflare アカウントに **メンバー（権限は最小）として招かれる**形にし、Second Root 名義の資源を作らない（推奨、技術）。
-- **引き渡しの後**: 何も持たないのが原則。保守を請けるならメンバーとして残る（§8 で別に決める）。`ADMIN_SECRET` を Second Root が保管し続けるかは決める必要がある（持たないほうが安全、持たないと復旧の手伝いができない）。
+- **引き渡しの後**: 何も持たないのが原則。保守を請けるならメンバーとして残る（§8 で別に決める）。→ 2026-12-23: 月額の保守契約は今は設けず、メンバーとして残らない（[`cms-delivery-standard.md`](cms-delivery-standard.md) §8）。`ADMIN_SECRET` を Second Root が保管し続けるかは決める必要がある（持たないほうが安全、持たないと復旧の手伝いができない）。
 - メモ: README の「a registry object」・`/v1/tenants*` から、1 つの Worker で複数のサイトを扱える作りに見えるが、文書の説明は **未確認**。顧客の独立と障害の分離のため、**店ごとに顧客の口座に 1 つ**を前提にする。
 
 ## 3. 無料枠
