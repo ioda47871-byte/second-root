@@ -43,6 +43,17 @@ describe("pricing section", () => {
     );
   });
 
+  it("states the 実績協力プラン terms: a CMS for one kind of content, limited number, maintenance extra", () => {
+    // オーナー決定 2026-12-23。CMS 付きとだけ書いて、範囲の条件が抜けないようにする
+    const text = pricing.replaceAll("｜", "");
+    expect(text).toContain('"1種類の情報を更新できるCMS付き"');
+    expect(text).toContain("掲載にご協力いただける店舗様に、件数を限ってこの価格でお受けしています。");
+    expect(text).toContain("CMSで更新する情報(お知らせ・商品など1種類)は、");
+    expect(text).toContain("公開後の保守は別料金です。");
+    expect(text).not.toContain("更新機能は");
+    expect(faq.replaceAll("｜", "")).toContain("実績協力プランにも、1種類の情報を更新できるCMSが付きます。");
+  });
+
   it("keeps the pricing CTA analytics hook", () => {
     expect(pricing.match(/data-ga="pricing_cta_click"/g)?.length).toBe(2);
   });
