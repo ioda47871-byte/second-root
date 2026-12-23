@@ -31,9 +31,16 @@ describe("pricing section", () => {
     expect(pricing).not.toContain('<span className="pr-tax-ex">税別</span>');
   });
 
-  it("explains why the 実績協力プラン costs 30,000円 and that domain costs are extra", () => {
+  it("explains why the 実績協力プラン costs 30,000円", () => {
     expect(pricing).toContain("制作事例を増やしている");
-    expect(pricing).toContain("独自ドメイン代などの実費は｜別途かかります");
+  });
+
+  it("says right under the cards that domain costs and hosting from year 2 are extra", () => {
+    // カードの「月額管理費なし」だけを見て、公開後の費用が一切ないと読まれないようにする
+    const note = pricing.slice(pricing.indexOf('className="pr-grid-note'), pricing.indexOf('className="pr-detail '));
+    expect(note.replaceAll("｜", "")).toContain(
+      "独自ドメイン代などの実費と、2年目以降に公開環境を継続される場合の費用(年1回)は別途かかります",
+    );
   });
 
   it("keeps the pricing CTA analytics hook", () => {
