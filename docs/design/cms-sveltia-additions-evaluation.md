@@ -1,6 +1,6 @@
 # Sveltia CMS Additions の評価（Issue #380、案 B）
 
-> **2026-12-23 オーナー決定: CMS のログインは Additions（ID とパスワード、2 段階認証なし）**。2 段階認証が無いことは契約の前に顧客へ説明する（[`image-first-production-flow.md`](image-first-production-flow.md) §3.6）。§8 の「決まっていないこと」のうち、Worker の更新の担当と復旧の責任は、まだ決まっていない。
+> **2026-12-23 オーナー決定: CMS のログインは Additions（ID とパスワード、2 段階認証なし）**。2 段階認証が無いことは契約の前に顧客へ説明する（[`image-first-production-flow.md`](image-first-production-flow.md) §3.6）。§8 の「決まっていないこと」のうち、Worker の更新は、保守の契約がある店だけ Second Root が行うと決まった（同じ日のオーナー決定。[`cms-delivery-standard.md`](cms-delivery-standard.md) の 4.11）。復旧の責任は、まだ決まっていない。
 
 > **2026-11-29 追記**: その後の実環境の試験で、2026-11-28 に iPhone（Brave）から Additions の ID・パスワードで入り、写真 3 枚つきの施工実績の保存 → GitHub への保存 → Cloudflare の自動の公開が**成功した（管理者のアカウントで。編集者の権限・HEIC・Safari は未検証）**。結果は [`cms-live-trial-results.md`](cms-live-trial-results.md)。本書の「iPhone の実機は未検証」などの記述は 2026-11-28 時点の調べのまま残す。
 

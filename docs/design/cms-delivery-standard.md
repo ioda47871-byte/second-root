@@ -58,7 +58,7 @@
 | 4.8 | 2 人目の admin と編集者（editor）を作る。**本人が決めるパスワードも 4.5 と同じ乱数 16 文字以上**にし、パスワード管理アプリに入れてもらう（2 段階認証が無いため。道具の下限は 12 文字）。GitHub username は空。仮パスワードは 1 回だけ出る → お客様の管理者が本人に渡す | 【未試験】（試験手順 §5） |
 | 4.9 | 編集者の権限で iPhone の Safari と Brave から写真つきで保存。HEIC の写真も | **【未試験】**（成功は admin のアカウントだけ、記録） |
 | 4.10 | 利用者の試験: editor に管理画面が出ない、viewer が保存できない、Disable で即使えない、Reset Password で全端末からサインアウト | 【未試験】（試験手順 §6.3） |
-| 4.11 | Dependabot の PR（`@sveltia/cms-additions`・`wrangler`）を誰がマージするかを決めて書面に残す | 決めごと（評価書 §5.1） |
+| 4.11 | **CMS の部品の更新は、保守の契約がある店だけ Second Root が行う**（オーナー決定 2026-12-23）。契約が無い店の扱いを、契約の前に説明して書面に残す: ① Additions（`@sveltia/cms-additions`・`wrangler`）は、お客様が自分の GitHub で Dependabot の PR をマージすれば上がる（店の人には難しいと見込む。評価書 §5.1） ② Sveltia CMS の本体は、版と SRI が `site/sveltia-config.ts` に固定され、`admin/index.html` だけを変えると構築が止まる（`SVELTIA_CONFIG_CHANGED`）。**お客様には更新できず、安全の修正も届かない** | 担当は決定。更新の作業そのものは【未試験】 |
 
 ## 5. 検索・Google（お客様の名義）
 
@@ -86,7 +86,7 @@
 | ☐ | 編集者がスマートフォンで保存し、公開の頁に出ることを確かめた |
 | ☐ | GitHub App の範囲が両方とも「サイトの repo だけ」 |
 | ☐ | Additions の Domains がサイトのホスト名だけ、GitHub でのサインインは無効 |
-| ☐ | Additions が最新版。Dependabot の PR のマージの担当が決まっている |
+| ☐ | Additions が最新版。保守の契約の有無を確かめ、契約が無い店には、部品の更新を当方が行わないことと 4.11 の①②を説明した |
 | ☐ | `seo.indexing` が承認の内容どおり（承認前なら `"off"`） |
 | ☐ | Search Console の確認済みの所有者がお客様。Second Root の確認用トークンがサイト・DNS に無い |
 | ☐ | Web Analytics はお客様の同意がある場合だけ（ワンクリックは無効） |
