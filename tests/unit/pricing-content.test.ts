@@ -54,6 +54,19 @@ describe("pricing section", () => {
     expect(faq.replaceAll("｜", "")).toContain("実績協力プランにも、1種類の情報を更新できるCMSが付きます。");
   });
 
+  it("offers no monthly maintenance contract: work after launch is quoted each time", () => {
+    // オーナー決定 2026-12-23。無い契約を案内しないようにする
+    const texts = [pricing, faq].map((src) => src.replaceAll("｜", ""));
+    for (const text of texts) {
+      expect(text).toContain("月額の保守契約はありません。");
+      expect(text).toContain("必要なときだけ、内容をうかがって都度お見積りします。");
+      expect(text).not.toContain("保守・更新プラン");
+      expect(text).not.toContain("月額保守");
+    }
+    // 公開後30日間の無料対応は変えない
+    expect(texts[1]).toContain("公開日から30日間は、当方の実装不具合・表示崩れ・合意仕様との相違・誤字を無料で修正します。");
+  });
+
   it("keeps the pricing CTA analytics hook", () => {
     expect(pricing.match(/data-ga="pricing_cta_click"/g)?.length).toBe(2);
   });
