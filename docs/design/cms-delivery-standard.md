@@ -1,7 +1,7 @@
 # 店舗サイトの納品の標準手順（お客様名義の構成、Sveltia CMS + Additions + Cloudflare Pages）
 
 - 位置づけ: Issue #380（DEV-380）。**社内の標準案**。契約・範囲は案件ごとに決める（この文書は約束ではない）。お客様の名前は書かない。
-- **2026-12-23 オーナー決定: 使う CMS は Sveltia CMS**（[`image-first-production-flow.md`](image-first-production-flow.md) §3.6）。サインインの方式（Additions）と下の手順は、これまでどおり社内の標準案。【未試験】の印は、この決定では消えない。
+- **2026-12-23 オーナー決定: 使う CMS は Sveltia CMS**（[`image-first-production-flow.md`](image-first-production-flow.md) §3.6）。**サインインは ID とパスワード（Additions、2 段階認証なし）**も同じ日のオーナー決定。条件は、契約の前に顧客へ 2 段階認証が無いことを説明する、長いパスワード（4.5）、管理者 2 人（§1）。2 段階認証が必須の顧客には GitHub でのログインを使う（[`cms-auth-choice.md`](cms-auth-choice.md) の案 2。その手順はこの文書に無い）。下の手順の細部は、これまでどおり社内の標準案。【未試験】の印は、この決定では消えない。
 - 状態（2026-11-29）: 架空の店の試験（[`cms-live-trial-results.md`](cms-live-trial-results.md)、以下「記録」）で通った手順と、まだ試していない手順が混ざる。各段に印を付ける。
   - **【試験済】** 記録の行で確かめた（試験はオーナーの Organization `sr-cms-trial` とオーナーの Cloudflare アカウントで行った。**お客様名義の口座での実施はまだ**）。
   - **【未試験】** 文書・ソース・ローカルの試験だけ。
@@ -22,6 +22,7 @@
 | Cloudflare の名義 | お客様のアカウント（お客様が作る） |
 | Google（Search Console・ビジネスプロフィール） | お客様の Google アカウント（[`seo-standard.md`](seo-standard.md) §7・§8） |
 | ドメイン | 使うならお客様の名義（費用は [`cms-running-costs.md`](cms-running-costs.md)） |
+| CMS のログイン | ID とパスワード。**2 段階認証が無いことを契約の前に説明する**（オーナー決定 2026-12-23）。必須と言われたら GitHub でのログインを検討する |
 | 管理者 | **2 人**（互いにパスワードを戻せる）。編集者の人数 |
 | 2FA | GitHub と Cloudflare の持ち主のアカウントで有効にし、復旧用コードを保管（評価書 §7 の 1、[`cms-auth-choice.md`](cms-auth-choice.md) §8 の 3） |
 
