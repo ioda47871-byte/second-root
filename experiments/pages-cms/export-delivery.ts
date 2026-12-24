@@ -34,6 +34,7 @@ export const SITE_FILES = [
   "build.ts",
   "cafe-fixtures.ts",
   "cafe-site.ts",
+  "collection-spec.ts",
   "content-model.ts",
   "csp.ts",
   "fixtures.ts",

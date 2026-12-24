@@ -24,7 +24,7 @@
  */
 import { pagesConfig, toYaml, type PagesOptions } from "./pages-config";
 
-type PField = {
+export type PField = {
   name: string;
   label?: string;
   type: string;
@@ -116,8 +116,12 @@ function field(f: PField, inList = false): Record<string, unknown> {
     }
     case "date":
       return { ...common, widget: "datetime", type: "date", format: "YYYY-MM-DD", input_timezone: "utc", ...req };
-    case "reference":
-      return { ...common, widget: "relation", ...req, collection: f.options?.collection, value_field: "id", search_fields: ["name"], display_fields: ["name"] };
+    case "reference": {
+      // the field shown and searched is the one the reference's label names ("{fields.name}" for a shop's category,
+      // "{fields.title}" for the studio pack's case / concept); "name" when it names none
+      const shown = /^\{fields\.([A-Za-z0-9_]+)\}$/.exec(String(f.options?.label ?? ""))?.[1] ?? "name";
+      return { ...common, widget: "relation", ...req, collection: f.options?.collection, value_field: "id", search_fields: [shown], display_fields: [shown] };
+    }
     case "object":
       return { ...common, widget: "object", ...req, fields: (f.fields ?? []).map((x) => field(x)) };
     default:
@@ -127,8 +131,18 @@ function field(f: PField, inList = false): Record<string, unknown> {
 
 /** The Sveltia configuration as data (what admin/config.yml holds). */
 export function sveltiaConfig(o: PagesOptions = {}, backend: SveltiaBackend = SVELTIA_PLACEHOLDER_BACKEND) {
-  const pages = pagesConfig(o);
-  const collections = pages.content.map((c) => {
+  return sveltiaConfigFor(pagesConfig(o).content as SveltiaEntry[], backend);
+}
+
+/** A collection or file entry in the .pages.yml shape (pages-config.ts) — what a pack passes to sveltiaConfigFor. */
+export type SveltiaEntry = { name: string; label: string; type: "collection" | "file"; path: string; fields: PField[]; view?: { primary?: string; sort?: string[] } };
+
+/**
+ * DEV-380 (2026-12-10): the Sveltia configuration of any pack's entries (the shop's via sveltiaConfig, the studio pack's
+ * via studio/studio-config.ts) — the same field mapping, media settings and image transformations for every pack.
+ */
+export function sveltiaConfigFor(content: readonly SveltiaEntry[], backend: SveltiaBackend = SVELTIA_PLACEHOLDER_BACKEND) {
+  const collections = content.map((c) => {
     const fields = (c.fields as PField[]).map((x) => field(x));
     if (c.type === "file") return { name: c.name, label: c.label, files: [{ name: c.name, label: c.label, file: c.path, fields }] };
     const view = (c as { view?: { primary?: string; sort?: string[] } }).view;

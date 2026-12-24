@@ -11,6 +11,8 @@ import { createHash } from "node:crypto";
 import type { Announcement, Category, ImageKind, MenuItem, ShopInfo, Work } from "./content-model";
 import { PROVENANCE_INDEX, PROVENANCE_SCHEMA, rightsFiles, type ProvenanceB } from "./provenance";
 import { GENERATED_RECORD, generatedRecord } from "./photos";
+import { uuidV5 } from "./uuid";
+import { SHOP_COLLECTION_SPECS as C } from "./collection-spec";
 import { PHOTO_SLOTS_FILE, PHOTO_SLOTS_SCHEMA, SLOT_FRAME_RATIOS, type ApprovedDesign, type PhotoSlots, type SlotView } from "./photo-slots";
 
 /** A solid-colour PNG (synthetic). */
@@ -81,10 +83,18 @@ const SHOP: ShopInfo = {
   hoursNote: "",
   specialClosures: [],
 };
+/**
+ * Step 1 of the trade generalisation (2026-11-30, cms-seo-trade-generalization.md 1a): every fixture entry's id is a
+ * UUID, as Pages CMS's hidden uuid id field requires on save — the deterministic version-5 UUID of
+ * "<collection>/<key>" (key: the earlier readable id, e.g. menu/item-1) — for news the same id migrate-ids.ts gives a
+ * delivered entry that still has the readable one; extending migrate-ids.ts to categories and menu (with the menu's
+ * category references) is the next step, not done yet. A menu item's category is its category's new id.
+ */
+export const entryId = (collection: "categories" | "menu" | "news", key: string) => uuidV5(`${collection}/${key}`);
 const CATEGORIES: Category[] = [
-  { id: "bread", name: "食事パン", displayOrder: 1, visible: true },
-  { id: "sweet", name: "菓子パン", displayOrder: 2, visible: true },
-  { id: "bake", name: "焼き菓子", displayOrder: 3, visible: true },
+  { id: entryId("categories", "bread"), name: "食事パン", displayOrder: 1, visible: true },
+  { id: entryId("categories", "sweet"), name: "菓子パン", displayOrder: 2, visible: true },
+  { id: entryId("categories", "bake"), name: "焼き菓子", displayOrder: 3, visible: true },
 ];
 const SHAPES: [number, number][] = [
   [600, 400],
@@ -105,7 +115,7 @@ function items(n: number): { menu: MenuItem[]; media: Record<string, Buffer> } {
     const file = shape ? `item-${k + 1}.png` : "";
     if (shape) media[file] = solidPng(shape[0], shape[1], uniqueColour(COLOURS[k % 3]!, k));
     return {
-      id: `item-${k + 1}`,
+      id: entryId("menu", `item-${k + 1}`),
       name: `試験の商品 ${k + 1}`,
       category: CATEGORIES[k % 3]!.id,
       description: k % 2 ? "架空の説明です。" : "",
@@ -159,11 +169,11 @@ function makeFixtures(): Record<string, Fixture> {
   };
   f["hours-closures"] = hours;
   const one = base(3);
-  one.news = [{ id: "news-1", title: "冬の限定パンを始めました", body: "試験用のお知らせです。", publishedAt: "2026-11-30", visible: true }];
+  one.news = [{ id: entryId("news", "news-1"), title: "冬の限定パンを始めました", body: "試験用のお知らせです。", publishedAt: "2026-11-30", visible: true }];
   f["news-1"] = one;
   const many = base(3);
   many.news = Array.from({ length: 12 }, (_, k) => ({
-    id: `news-${k + 1}`,
+    id: entryId("news", `news-${k + 1}`),
     title: k === 0 ? `${LONG_NAME}のお知らせ` : `お知らせ ${k + 1}`,
     body: k % 2 ? "" : "試験用の本文です。".repeat(k + 1),
     publishedAt: `2026-11-${String(k + 1).padStart(2, "0")}`,
@@ -228,15 +238,15 @@ export function fictionalRights(bytes: Buffer): ProvenanceB {
 
 /** Writes one fixture as a shop repository (content/ + media/) under `dir`. */
 export async function writeFixture(dir: string, fx: Fixture): Promise<void> {
-  for (const d of ["content/menu", "content/categories", "content/news", "media"]) await mkdir(join(dir, d), { recursive: true });
+  for (const d of [C.menu.path, C.categories.path, C.news.path, "media"]) await mkdir(join(dir, d), { recursive: true });
   const json = (o: unknown) => `${JSON.stringify(o, null, 2)}\n`;
   await writeFile(join(dir, "content", "shop.json"), json(fx.shop));
-  for (const c of fx.categories) await writeFile(join(dir, "content", "categories", `${c.id}.json`), json(c));
-  for (const m of fx.menu) await writeFile(join(dir, "content", "menu", `${m.id}.json`), json(m));
-  for (const n of fx.news) await writeFile(join(dir, "content", "news", `${n.id}.json`), json(n));
+  for (const c of fx.categories) await writeFile(join(dir, C.categories.path, `${c.id}.json`), json(c));
+  for (const m of fx.menu) await writeFile(join(dir, C.menu.path, `${m.id}.json`), json(m));
+  for (const n of fx.news) await writeFile(join(dir, C.news.path, `${n.id}.json`), json(n));
   if (fx.works) {
-    await mkdir(join(dir, "content", "works"), { recursive: true });
-    for (const w of fx.works) await writeFile(join(dir, "content", "works", `${w.id}.json`), json(w));
+    await mkdir(join(dir, C.works.path), { recursive: true });
+    for (const w of fx.works) await writeFile(join(dir, C.works.path, `${w.id}.json`), json(w));
   }
   for (const [name, bytes] of Object.entries(fx.media)) await writeFile(join(dir, "media", name), bytes);
   if (fx.generated) {

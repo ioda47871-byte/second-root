@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildSite } from "@/experiments/pages-cms/build";
 import { ContentError } from "@/experiments/pages-cms/content-model";
-import { FICTIONAL_APPROVAL, FICTIONAL_APPROVED_IMAGE, provenanceDirOf, Q1_TODAY, writeFixture } from "@/experiments/pages-cms/fixtures";
+import { entryId, FICTIONAL_APPROVAL, FICTIONAL_APPROVED_IMAGE, provenanceDirOf, Q1_TODAY, writeFixture } from "@/experiments/pages-cms/fixtures";
+// trade generalisation step 1: fixture menu ids are UUIDs (entryId); the file name is the id
+const M = (key: string) => entryId("menu", key);
 import { GENERATED_RECORD } from "@/experiments/pages-cms/photos";
 import { cmsSchema, pagesYaml } from "@/experiments/pages-cms/pages-config";
 import { checkPhotoSlots, MIRROR, PHOTO_SLOTS_FILE, PhotoSlots, type SlotContext, subjectVisible } from "@/experiments/pages-cms/photo-slots";
@@ -195,7 +197,7 @@ describe("review #372 M1: the delivery build runs the slot check against the app
   /** The photo-slot fixture as Second Root delivers it: no customer picture (item-5 becomes generated), the private folder given. */
   const deliveryRepo = async () => {
     const repo = await repoOf();
-    const file = join(repo, "content", "menu", "item-5.json");
+    const file = join(repo, "content", "menu", `${M("item-5")}.json`);
     writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), imageKind: "generated" }));
     return repo;
   };

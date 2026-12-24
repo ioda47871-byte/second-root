@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildSite } from "@/experiments/pages-cms/build";
 import { ContentError } from "@/experiments/pages-cms/content-model";
-import { Q1_TODAY, q1Fixtures, writeFixture } from "@/experiments/pages-cms/fixtures";
+import { entryId, Q1_TODAY, q1Fixtures, writeFixture } from "@/experiments/pages-cms/fixtures";
+// trade generalisation step 1: fixture menu ids are UUIDs (entryId); the file name is the id
+const M = (key: string) => entryId("menu", key);
 import { imageMeta, isHeif } from "@/experiments/pages-cms/image-meta";
 import { checkPhoto, PHOTO_ADVICE, PHOTO_LIMITS } from "@/experiments/pages-cms/photos";
 
@@ -88,7 +90,7 @@ describe("Issue #380: iPhone photos against today's limits (synthetic)", () => {
   it("in a build: a .HEIC path is refused by the content model (the CMS media settings do not offer it either); HEIC bytes as .jpg and a full-size JPEG stop the build by name (a stopped build writes nothing)", async () => {
     const repo = join(tmp(), "repo");
     await writeFixture(repo, q1Fixtures()["items-3"]!);
-    const item = join(repo, "content", "menu", "item-1.json");
+    const item = join(repo, "content", "menu", `${M("item-1")}.json`);
     const original = readFileSync(item);
     const withImage = async (name: string, bytes: Buffer) => {
       writeFileSync(join(repo, "media", name), bytes);
@@ -102,7 +104,7 @@ describe("Issue #380: iPhone photos against today's limits (synthetic)", () => {
         },
       );
     };
-    expect(await withImage("IMG_0001.HEIC", heic())).toBe("CONTENT_INVALID content/menu/item-1.json");
+    expect(await withImage("IMG_0001.HEIC", heic())).toBe(`CONTENT_INVALID content/menu/${M("item-1")}.json`);
     expect(await withImage("IMG_0001.jpg", heic())).toBe("CONTENT_PHOTO_HEIC IMG_0001.jpg");
     expect(await withImage("IMG_0002.JPG", phoneJpeg(4032, 3024, 4 * MB))).toBe("CONTENT_PHOTO_TOO_LARGE IMG_0002.JPG");
     // #384 review M: a typical 1.5–3 MB HEIC saved as .jpg is named HEIC first (never "make it smaller" first)
