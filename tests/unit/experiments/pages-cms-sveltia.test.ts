@@ -86,9 +86,9 @@ describe("the export: the Sveltia admin page only when asked for", () => {
     expect(html).toBe(sveltiaAdminHtml(backend));
     expect([...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1])).toEqual([`https://unpkg.com/@sveltia/cms@${SVELTIA_VERSION}/dist/sveltia-cms.js`]);
     expect(html).not.toMatch(/type="module"/);
-    // PR #396 review L1: SRI of the exact 5.0.3 bytes and a CSP
+    // PR #396 review L1: SRI of the exact 5.22.0 bytes and a CSP
     expect(html).toContain(`integrity="${SVELTIA_SCRIPT.integrity}" crossorigin="anonymous"`);
-    expect(SVELTIA_SCRIPT.integrity).toBe("sha384-ClP/ghDk7neSgL1qoZLiFf9Bxy24cvfZCdBQXkRLIze2L9C/kU4cETbaYOlKj5O7");
+    expect(SVELTIA_SCRIPT.integrity).toBe("sha384-iYg+W31AMV/XL1BhMTKlgq0VzRGBvRCm3YSD5L7aycYtfCvuabJX/fExPaMZr3WO");
     expect(html).toContain(`<meta http-equiv="Content-Security-Policy" content="${sveltiaCsp(backend)}" />`);
     const without = await exportDelivery({ outDir: join(tmp(), "without"), ...design });
     expect(without.some((f) => f.startsWith("admin/"))).toBe(false);

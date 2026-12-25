@@ -49,13 +49,13 @@ type PField = {
 export type SveltiaBackend = { repo: string; branch?: string; auth_type?: "additions"; base_url?: string };
 export const SVELTIA_PLACEHOLDER_BACKEND: SveltiaBackend = { repo: "OWNER/sr-cms-trial-autocare", branch: "main" };
 /** Pinned Sveltia CMS build the admin page loads (admin/index.html). */
-export const SVELTIA_VERSION = "5.0.3";
+export const SVELTIA_VERSION = "5.22.0";
 /**
  * PR #396 review L1 (the admin page holds a GitHub write token during the trial): Subresource Integrity of the exact
- * bytes of @sveltia/cms@5.0.3/dist/sveltia-cms.js (2,683,653 bytes, from the npm tarball; the browser refuses the
+ * bytes of @sveltia/cms@5.22.0/dist/sveltia-cms.js (3,005,127 bytes, from the npm tarball; the browser refuses the
  * script if unpkg serves anything else).
  */
-export const SVELTIA_SCRIPT = { src: `https://unpkg.com/@sveltia/cms@${SVELTIA_VERSION}/dist/sveltia-cms.js`, integrity: "sha384-ClP/ghDk7neSgL1qoZLiFf9Bxy24cvfZCdBQXkRLIze2L9C/kU4cETbaYOlKj5O7" } as const;
+export const SVELTIA_SCRIPT = { src: `https://unpkg.com/@sveltia/cms@${SVELTIA_VERSION}/dist/sveltia-cms.js`, integrity: "sha384-iYg+W31AMV/XL1BhMTKlgq0VzRGBvRCm3YSD5L7aycYtfCvuabJX/fExPaMZr3WO" } as const;
 /** The in-browser image transformation (owner 2026-11-28: the customer picks the iPhone photo as it is). */
 export const SVELTIA_TRANSFORM = { format: "webp", quality: 85, width: 2560, height: 2560 } as const;
 
@@ -170,9 +170,9 @@ export function sveltiaCsp(backend: SveltiaBackend = SVELTIA_PLACEHOLDER_BACKEND
   return [
     "default-src 'self'",
     // live trial 2026-11-28 ("Load failed" on iPhone): WebKit cannot encode WebP natively, so Sveltia encodes it with
-    // @jsquash/webp — WebAssembly, which a CSP blocks unless script-src has 'wasm-unsafe-eval'. Without it Sveltia falls
-    // back silently to PNG (~13 MB per phone photo; three in one commit ≈ 51 MB of base64). Narrower than 'unsafe-eval'
-    // (WebAssembly only; no eval of strings).
+    // WebAssembly (since 5.19.0 the encoder comes with the pinned package, dist/chunks/webp.js), which a CSP blocks
+    // unless script-src has 'wasm-unsafe-eval'. Without it Sveltia falls back silently to PNG (~13 MB per phone photo;
+    // three in one commit ≈ 51 MB of base64). Narrower than 'unsafe-eval' (WebAssembly only; no eval of strings).
     "script-src 'self' 'wasm-unsafe-eval' https://unpkg.com",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' https://cdn.jsdelivr.net",

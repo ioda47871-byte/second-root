@@ -50,7 +50,7 @@
 |---|---|---|
 | 4.1 | `ADMIN_SECRET` を作る（`openssl rand -base64 32`、32 文字以上）。お客様（店の持ち主）がパスワード管理アプリに保管 | 【試験済】（記録: 案 B の準備） |
 | 4.2 | 公式の setup の頁の Deploy ボタン → Worker・Durable Object・小さな repo がお客様の側にできる。Worker → Domains で `workers.dev` の Production を有効に | 【試験済】（試験手順の前提 B1） |
-| 4.3 | **Deploy の直後、ウィザードの前に、写しの repo の `package.json` の `@sveltia/cms-additions` を最新版に上げる**（2026-11-28 時点 `1.0.2`。テンプレートは `1.0.0` 固定で、1.0.0 は共有の IP から未認証で GitHub に問い合わせ、403 で止まる）。Workers Builds の Deploy の成功を待つ。`wrangler.jsonc` は触らない | 【試験済】（記録: Additions のセットアップ、[`cms-additions-rate-limit.md`](cms-additions-rate-limit.md) §5・§6） |
+| 4.3 | **Deploy の直後、ウィザードの前に、写しの repo の `package.json` の `@sveltia/cms-additions` を最新版に上げる**（2026-12-25 時点 `1.5.0`。2026-11-28 の試験では `1.0.2`。テンプレートは `1.0.0` 固定で、1.0.0 は共有の IP から未認証で GitHub に問い合わせ、403 で止まる）。Workers Builds の Deploy の成功を待つ。`wrangler.jsonc` は触らない | 【試験済】（記録: Additions のセットアップ、[`cms-additions-rate-limit.md`](cms-additions-rate-limit.md) §5・§6） |
 | 4.4 | サイトの repo に、`admin/config.yml`（`auth_type: additions`・`base_url`）と CSP（`wasm-unsafe-eval`、Worker の `https://`・`wss://`、`form-action https://github.com`）が入っていること。`site.config.json`・`site/sveltia-config.ts` と一緒に上げる（構築が照合する） | 【試験済】（記録: 案 B の準備、試験手順 §1） |
 | 4.5 | `https://<サイト>/admin/` を**本番のホスト名で**開き、Use Admin Secret → 最初の admin を作る（パスワードは乱数 16 文字以上） | 【試験済】（記録: 案 B の準備） |
 | 4.6 | ウィザードで GitHub App を作る。作る前に権限を見比べる（Contents R/W・Metadata R・Pull requests R/W・Commit statuses R・Organization Members R）。違えば止まる。Install は **Only select repositories でサイトの repo だけ** | 作成と導入は【試験済】（記録: iPhone の保存の成功はこの App による）。権限の画面の照合の記録は記録に無い |

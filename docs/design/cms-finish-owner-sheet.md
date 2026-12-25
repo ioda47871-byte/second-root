@@ -3,7 +3,7 @@
 - 作成: 2026-12-25。詳しい手順の控えは [`delivery-verification-pack.md`](delivery-verification-pack.md)。
 - **この紙は承認ではありません。** A と C には、始める前にオーナーの承認が要ります。
 - 場所は、架空のお店の試験用サイトだけです。お客様のサイトと secondroot.jp には影響しません。
-- 目安は合計 1 時間〜1 時間半です（A 20 分、B 30 分、C 30 分。見積もりで、まだ計っていません）。別の日に分けても構いません。
+- 目安は合計 1 時間半ほどです（A 30 分、B 30 分、C 30 分。見積もりで、まだ計っていません）。別の日に分けても構いません。
 
 | アドレス | 何か |
 |---|---|
@@ -18,14 +18,29 @@
 
 ## A. 準備（パソコン）
 
-**先に承認が要ります: 試験用サイトの更新**
+**先に承認が要ります: 試験用のログインの部品と、試験用サイトの更新**
 
-1. Claude が渡す更新ファイル（ZIP）を展開します。
-2. GitHub の `sr-cms-trial/sr-cms-trial-autocare` を開き、**Add file → Upload files** を選びます。展開した中身を全部まとめてドラッグします。
-3. 画面のファイルの数が、Claude が伝えた数と同じか見ます。`content` と `media` が**無い**ことも見ます。違えば止めます。
+### A1. ログインの部品を新しくする（1.0.2 → 1.5.0）
+
+1. GitHub の `sr-cms-trial/sveltia-cms-additions` を開き、`package.json` を開きます。
+2. 鉛筆の印（Edit）を押し、`"@sveltia/cms-additions"` の行の `1.0.2` を **`1.5.0`** に変えます。**ほかの行と、ほかのファイルは変えません。**
+3. **Commit changes** を押します（`main` に直接）。
+4. Cloudflare の **Workers & Pages → `sveltia-cms-additions` → Deployments** で、新しい版が成功するのを待ちます。
+5. 試験用サイトの CMS に、管理者（`trial-admin`）で**今までのパスワードのまま**入れるか見ます。入れなければ止めて、写真を送ります。**Start Over は押しません。**
+
+### A2. 試験用サイトを更新する
+
+1. `cms-update-20261225.zip` を展開します。
+2. GitHub の `sr-cms-trial/sr-cms-trial-autocare` を開き、**Add file → Upload files** を選びます。展開した**中身を全部まとめて**ドラッグします。
+   - 中身は `.pages.yml`・`README.md`・`admin`・`build.mjs`・`lastmod.mjs`・`site`・`site.config.json`・`tests` です。
+   - `.pages.yml` が見えないときは、エクスプローラーの「表示」→「隠しファイル」にチェックを入れます。
+3. 画面のファイルの数が **22** か見ます。`content` と `media` が**無い**ことも見ます。違えば止めます。
 4. **Commit directly to the main branch** を選んで **Commit changes** を押します。
 5. Cloudflare の **Workers & Pages → `sr-cms-trial-autocare` → Deployments** で、一番上が **Success** になるのを待ちます。**Failed なら、ここで止めて**写真を送ります。Success になるまで CMS で保存しません。
-6. 試験用サイトの CMS に、管理者（`trial-admin`）で入ります。**Administration → Users → Add User** で、次の 3 人を作ります。GitHub username と Email は空のままにします。仮パスワードは 1 回しか出ないので、すぐにパスワード管理アプリに入れます。
+
+### A3. 試験用の利用者を作る
+
+試験用サイトの CMS に、管理者（`trial-admin`）で入ります。**Administration → Users → Add User** で、次の 3 人を作ります。GitHub username と Email は空のままにします。仮パスワードは 1 回しか出ないので、すぐにパスワード管理アプリに入れます。
 
 | 名前 | 役割（Role） | 何の役か |
 |---|---|---|
@@ -81,6 +96,14 @@
 Claude に「A・B・C の結果」として、合格しなかった番号と画面の写真を送ってください。全部合格なら「全部合格」だけで構いません。Claude が記録に写します。
 
 試験用の利用者を残すか消すかは、その後で決めます。
+
+## 更新ファイルの控え（Claude 用）
+
+- 更新: `cms-update-20261225.zip`（22 ファイル。追加 6・変更 16・削除なし）sha256 `912629243ccc41a14506d4549277a62fff57c2925f27508224a954c307dec3ab`
+- 元に戻す: `cms-rollback-20261225.zip`（16 ファイル）sha256 `08b61904058a45409696de7cc7dd7b82140d77f578130eef6670f9d210f2d2ba`。使うのは、A2 が Failed になって Claude が頼んだときだけ。試験用サイトだけを戻し、ログインの部品は戻さない。
+- 基準は 2026-11-28 の試験用サイトの状態を `acd740b3` から作り直したもの（実物の repo は Claude から読めない）。重ねた状態・戻した状態の両方で、構築と付属の試験 8 件に合格。
+- CMS 本体 5.22.0 をローカルで動かして確かめたこと（iPhone 13 の画面、WebP を自分で作れないブラウザの再現、位置情報つき 4032×3024 の写真）: 3 枚つきの新規、同じ名前で違う写真（両方残る）、編集、非公開、削除、日付の境目 11 件。保存された写真は 1920×2560 の WebP で Exif なし。CSP の違反 0。
+- ログインの部品 1.0.2 → 1.5.0 をローカルの Workers で予行: 管理者・編集者・セッション・許可したアドレスが残り、同じパスワードで入れた。GitHub とのつなぎ、HEIC、実機の Safari、Cloudflare での構築は、この試験で初めて確かめる。
 
 ## この紙に入れていないもの（詳しい控えにあります）
 

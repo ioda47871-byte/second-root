@@ -201,7 +201,7 @@ describe("Chromium loads every page under its policy: zero CSP violations", () =
       const res = await page.goto("http://admin.invalid/admin/", { waitUntil: "load" });
       expect(res!.headers()["content-security-policy"]).toBe(ADMIN_HEADER_CSP);
       await page.waitForTimeout(500);
-      expect(outside).toContain("https://unpkg.com/@sveltia/cms@5.0.3/dist/sveltia-cms.js");
+      expect(outside).toContain("https://unpkg.com/@sveltia/cms@5.22.0/dist/sveltia-cms.js");
       expect(violations).toEqual([]);
     } finally {
       await ctx.close();
