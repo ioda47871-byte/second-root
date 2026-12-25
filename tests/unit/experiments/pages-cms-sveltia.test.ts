@@ -66,7 +66,7 @@ describe("admin/config.yml is generated from the same schema as .pages.yml", () 
     // with Sveltia CMS Additions (username / password on the customer's Worker)
     expect(sveltiaConfig(schema, { repo: "o/r", auth_type: "additions", base_url: "https://auth.example.workers.dev" }).backend).toEqual({ name: "github", repo: "o/r", branch: "main", auth_type: "additions", base_url: "https://auth.example.workers.dev" });
     const news = (s.collections.find((c) => c.name === "news") as unknown as { fields: F[] }).fields;
-    expect(news.find((f) => f.name === "publishedAt")).toMatchObject({ widget: "datetime", type: "date", format: "YYYY-MM-DD", input_timezone: "utc" });
+    expect(news.find((f) => f.name === "publishedAt")).toMatchObject({ widget: "datetime", type: "date", format: "YYYY-MM-DD", input_timezone: "Asia/Tokyo" });
     const yml = sveltiaYaml(schema);
     expect(yml.startsWith("# Generated from the content model")).toBe(true);
     expect(yml).not.toMatch(/generated-materials|provenance|photo-slots|sr-origin|design\//);

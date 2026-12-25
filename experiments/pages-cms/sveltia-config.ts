@@ -18,7 +18,7 @@
  *
  * Mapping (Pages CMS → Sveltia): string / text → string / text, maxlength as a pattern (Sveltia has no maxlength);
  * number → number (int); boolean → boolean; select → select (value = the option's name); image → image; date →
- * datetime (date only, YYYY-MM-DD, UTC); uuid → uuid (shown read-only: Sveltia cannot hide it); object list → list
+ * datetime (date only, YYYY-MM-DD, picked in Japan time — SVELTIA_DATE_TIMEZONE); uuid → uuid (shown read-only: Sveltia cannot hide it); object list → list
  * with fields; string list → list with field; reference → relation. Every field Pages CMS has optional gets
  * `required: false` (the defaults are opposite).
  */
@@ -58,6 +58,12 @@ export const SVELTIA_VERSION = "5.0.3";
 export const SVELTIA_SCRIPT = { src: `https://unpkg.com/@sveltia/cms@${SVELTIA_VERSION}/dist/sveltia-cms.js`, integrity: "sha384-ClP/ghDk7neSgL1qoZLiFf9Bxy24cvfZCdBQXkRLIze2L9C/kU4cETbaYOlKj5O7" } as const;
 /** The in-browser image transformation (owner 2026-11-28: the customer picks the iPhone photo as it is). */
 export const SVELTIA_TRANSFORM = { format: "webp", quality: 85, width: 2560, height: 2560 } as const;
+
+/**
+ * The time zone of 「今日」 in the date fields (news, closures). In UTC, 「今日」 gave the previous day between 00:00 and
+ * 08:59 Japan time. The stored value is the date only (YYYY-MM-DD), so entries already saved stay as they are.
+ */
+export const SVELTIA_DATE_TIMEZONE = "Asia/Tokyo";
 
 export const SVELTIA_PHOTO_HINT = `スマートフォンの写真をそのまま選べます（iPhone の HEIC も可）。アップロードの前にこの画面の中で WebP に変え、長い辺 ${SVELTIA_TRANSFORM.width}px までに縮め、位置情報などの Exif を消します`;
 
@@ -115,7 +121,7 @@ function field(f: PField, inList = false): Record<string, unknown> {
       return { ...common, hint: SVELTIA_PHOTO_HINT, widget: "image", ...(inList || required ? {} : req), accept, choose_url: false };
     }
     case "date":
-      return { ...common, widget: "datetime", type: "date", format: "YYYY-MM-DD", input_timezone: "utc", ...req };
+      return { ...common, widget: "datetime", type: "date", format: "YYYY-MM-DD", input_timezone: SVELTIA_DATE_TIMEZONE, ...req };
     case "reference":
       return { ...common, widget: "relation", ...req, collection: f.options?.collection, value_field: "id", search_fields: ["name"], display_fields: ["name"] };
     case "object":
