@@ -5,10 +5,10 @@ import Jp from "./Jp";
 /**
  * Hero.
  *
- * The visual is built from the real Brot Yanagi site — the desktop
+ * The visual is built from the Brot Yanagi proposal demo — the desktop
  * screenshot in a laptop shell, the mobile screenshot in a phone shell,
- * and a real photograph of the shop as the small floating card. Nothing
- * here is a mocked-up or generated store screen.
+ * and real photographs of the shop as the small floating cards. Do not use
+ * the demo's menu page here: its product photos were generated images.
  */
 export default function Hero() {
   return (
@@ -65,16 +65,16 @@ export default function Hero() {
 
         <div className="hero-visual">
           <div className="mock mock--lg">
-            {/* 公開URLを確認できていないため「公開中」とは書かない */}
-            <span className="mock-tag">実店舗の制作案件</span>
+            {/* 受注・公開した案件ではない。「制作案件」「実績」「公開中」とは書かない */}
+            <span className="mock-tag">提案用に制作したデモ</span>
 
             <div className="mock-laptop">
               <div className="mock-laptop-screen">
                 <Image
-                  src="/screenshots-source/menu-desktop.jpg"
-                  alt="Brot Yanagi の商品ページ(PC表示)"
-                  width={1119}
-                  height={897}
+                  src="/screenshots-source/home-desktop.jpg"
+                  alt="Brot Yanagi 向け提案デモのトップページ(PC表示)"
+                  width={1600}
+                  height={1283}
                   sizes="(max-width:960px) 92vw, 54vw"
                   priority
                 />
@@ -86,7 +86,7 @@ export default function Hero() {
               <div className="mock-phone-screen">
                 <Image
                   src="/screenshots-source/home-mobile.jpeg"
-                  alt="Brot Yanagi のトップページ(スマートフォン表示)"
+                  alt="Brot Yanagi 向け提案デモのトップページ(スマートフォン表示)"
                   width={710}
                   height={1536}
                   sizes="150px"
