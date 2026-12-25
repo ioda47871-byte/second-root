@@ -3,7 +3,7 @@ import { IconCheck, IconLayout, IconRefresh, IconExternal, Dots, LeafBranch } fr
 import Jp from "./Jp";
 
 const BUILT = ["情報設計", "オリジナルデザイン", "スマートフォン対応", "商品管理画面(CMS)"];
-const EDITABLE = ["商品の追加", "商品の編集", "商品の削除", "人気商品の設定", "売り切れ表示", "季節限定表示"];
+const EDITABLE = ["商品の追加", "商品の編集", "商品の削除", "トップに出す商品の設定", "売り切れ表示", "季節限定表示"];
 
 /**
  * A proposal demo made for a real shop. Presented as a single large work
