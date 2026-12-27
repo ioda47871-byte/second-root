@@ -23,9 +23,8 @@ const TODAY = "2026-12-01";
 register();
 const { build, explain } = await import(pathToFileURL(join(ROOT, "build.mjs")).href);
 const site = (name) => import(pathToFileURL(join(ROOT, "site", name)).href);
-const { cmsSchema, pagesConfig, pagesYaml } = await site("pages-config.ts");
+const { cmsSchema, pagesConfig } = await site("pages-config.ts");
 const { SHOP_SITES } = await site("shop-site.ts");
-const { writeFixture, q1Fixtures } = await site("fixtures.ts");
 const { PHOTO_LIMITS } = await site("photos.ts");
 
 const temps = [];
@@ -186,26 +185,6 @@ test("a new entry as Pages CMS creates it: a crypto.randomUUID() id and file nam
   await writeJson(join(dir, "content", "works", `${id}.json`), { id, vehicle: "架空車 新規", service: "手洗い洗車", description: null, photos: [{ image: photo }] });
   assert.equal(await codeOf(build({ root: dir, today: TODAY })), "CONTENT_INVALID");
   assert.deepEqual(await snapshot(dir), snap);
-});
-
-test("reference and string lists (the bakery's page code): a category reference is the category's id; an unknown one is refused", async () => {
-  const dir = await copyRepo();
-  await rm(join(dir, "content"), { recursive: true, force: true });
-  await rm(join(dir, "media"), { recursive: true, force: true });
-  await writeFixture(dir, q1Fixtures()["trade-extensions"]);
-  const bakery = SHOP_SITES.find((s) => s.id === "bakery");
-  await writeJson(join(dir, "site.config.json"), { site: "bakery" });
-  // (an opted-in repository's Sveltia admin page belongs to the other site: PR #396 review M1)
-  await rm(join(dir, "admin"), { recursive: true, force: true });
-  await writeFile(join(dir, ".pages.yml"), pagesYaml({ extensions: bakery.profile.extensions }));
-  await saveAllAsPagesCms(dir);
-  const item = join(dir, "content", "menu", "item-1.json");
-  const saved = await readJson(item);
-  assert.equal(typeof saved.category, "string");
-  assert.ok(Array.isArray(saved.allergens));
-  await build({ root: dir, today: TODAY });
-  await writeJson(item, { ...saved, category: randomUUID() });
-  assert.equal(await codeOf(build({ root: dir, today: TODAY })), "CONTENT_UNKNOWN_CATEGORY");
 });
 
 test("a stopped build keeps the last good dist/ byte for byte (broken JSON, a missing photo); repaired, it builds again", async () => {

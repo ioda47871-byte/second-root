@@ -22,10 +22,13 @@
  * supplied page shows one large pair; 50 works must stay under the render cap) — the large pair layout is kept for the
  * static sample. Everything the content gives is escaped; the content cannot add elements, classes, styles or scripts.
  */
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Announcement, ShopInfo, ShopProfile, Work, WorkPhoto } from "./content-model";
 import { publicAddress, viewOf, worksOf, type ShopContent } from "./content-model";
 import type { InquiryLink } from "./inquiry";
 import { workAlt, type SiteSeo, type TopSeo, type WorkPageContext } from "./seo";
+import type { DesignAssets, ShopPage } from "./site-type";
 
 // owner 2026-11-29: the car-care shop may keep its address private (the CMS shows the 「住所をサイトに表示する」 switch)
 export const AUTO_PROFILE: ShopProfile = { fixedName: "架空のカーケア工房 そらいろ", extensions: [], collections: ["works"], addressPrivacy: true, inquiryLinks: true };
@@ -36,7 +39,7 @@ export const AUTO_DESIGN_PICTURES = [
   { id: "sample-before", file: "sorairo-silver.jpg", alt: "AI生成の施工前イメージ、シルバーの架空SUV" },
   { id: "sample-after", file: "sorairo-matte-black.jpg", alt: "AI生成の施工後イメージ、マットブラックの架空SUV" },
 ] as const;
-export type DesignAssets = Record<string, { src: string; alt: string }>;
+export type { DesignAssets };
 
 const e = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const DAY_LABEL: Record<ShopInfo["hours"][number]["day"], string> = { mon: "月", tue: "火", wed: "水", thu: "木", fri: "金", sat: "土", sun: "日" };
@@ -362,3 +365,8 @@ a:focus-visible{outline:2px solid #c9ba92;outline-offset:5px}
 @media(max-width:1080px){.jobs{grid-template-columns:repeat(2,minmax(0,1fr))}.details{grid-template-columns:1fr 1fr}}
 @media(max-width:800px){.head{flex-wrap:wrap;padding:18px 5%;gap:12px}.head nav{width:100%;justify-content:space-between;gap:12px;font-size:13px}.head nav .link{padding:0 10px;gap:6px}.notice span:last-child{display:none}.hero{padding-bottom:35px}.hero-grid{grid-template-columns:1fr;min-height:0}.intro{padding:24px 0 28px}.intro h1{font-size:40px;margin:14px 0}.intro .lead{max-width:unset}.hero-art{min-height:0;aspect-ratio:4/3}.hero-code{display:none}.photo-note{left:10px;bottom:10px}.bar div{padding:13px 8px 13px 0;display:block;font-size:12px;line-height:1.5}.bar div+div{padding-left:10px}.bar b{display:block;margin-bottom:5px}.section{padding:48px 5%}.section-title{display:block;margin-bottom:22px}.section-title p{margin-top:12px}.jobs{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 10px}.job{padding-top:10px}.role{padding:3px 6px;gap:4px}.role .en{display:none}.job h3{font-size:15px}.desc{font-size:13px}.study{padding:12px 0}.study img{aspect-ratio:4/3}.study figcaption{padding:5px 7px;gap:5px}.study .ai{position:static;display:block;background:none;padding:6px 2px 4px;font-size:12px;line-height:1.4;color:#c0c3c1}.study-meta{grid-template-columns:1fr;gap:9px;padding-top:14px}.study-meta h3{font-size:21px}.service-item{grid-template-columns:72px 1fr;gap:7px 10px;padding:20px 0}.service-item p{grid-column:2}.service-item h3{font-size:19px}.details{grid-template-columns:1fr;gap:30px}.footer{flex-wrap:wrap;padding:24px 5%}.work{padding-top:20px}.work-head h1{font-size:30px}.work-photos{--cap:480px}.work-body{grid-template-columns:1fr;gap:12px}.work-desc{font-size:14px}}
 `;
+
+/** This folder (Second Root runs the page code as CommonJS; the delivery repository's build loads it as an ES module). */
+const HERE = typeof __dirname !== "undefined" ? __dirname : dirname(fileURLToPath(import.meta.url));
+/** Issue #380: 施工実績 instead of a menu, with the SORAIRO design (owner 2026-11-28) and its static pictures. */
+export const AUTO_PAGE: ShopPage = { id: "auto", profile: AUTO_PROFILE, render: renderAuto, spMaxWidth: 800, design: { dir: join(HERE, "design", "sorairo"), pictures: AUTO_DESIGN_PICTURES }, seo: AUTO_SEO };

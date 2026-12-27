@@ -73,7 +73,7 @@ export async function checkPhotos(repo: string, content: ShopContent, profile?: 
     out.push(checkPhoto(n, await readFile(path)));
   }
   // review #365 M1: a delivered generated material stays labelled whatever the item says
-  // Issue #380 (SORAIRO): the site's own static design materials are generated too — their bytes may not be shown as B / C
+  // Issue #380: the site's own static design materials are generated too — their bytes may not be shown as B / C
   const generated = new Set([...(await loadGeneratedRecord(repo, profile?.generatedDelivered === true)), ...designGenerated]);
   const shaOf = new Map(out.map((p) => [p.file, p.sha256]));
   for (const m of shown) if (m.imageKind !== "generated" && generated.has(shaOf.get(m.image.replace(/^\/media\//, ""))!)) throw new ContentError("CONTENT_GENERATED_AS_SHOP", m.ref);
@@ -194,7 +194,7 @@ const GeneratedRecord = z.strictObject({
         // DEV-364 PR 2a: the A provenance (optional, so earlier records stay valid): the material and its approval
         material_id: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/).optional(),
         materials_approval_sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
-        // Issue #380 (SORAIRO, owner 2026-11-28): where a material came from when it was NOT made by Second Root's run
+        // Issue #380 (owner 2026-11-28): where a material came from when it was NOT made by Second Root's run
         // (optional, so earlier records stay valid). Unknown facts are null — never filled in: the owner supplied the
         // picture, made on the ChatGPT side; the model and the prompt were not given to us.
         source: GeneratedSourceSchema.optional(),
@@ -242,7 +242,7 @@ export function generatedRecord(files: Record<string, Buffer>): GeneratedRecord 
 }
 
 /**
- * Issue #380 (SORAIRO, owner 2026-11-28): a site's own STATIC design materials (the page code's pictures, not the
+ * Issue #380 (owner 2026-11-28): a site's own STATIC design materials (the page code's pictures, not the
  * customer's content): files in the site's design folder with their record (the same generated_materials_v1 schema,
  * `generated-materials.json` next to them). Every material the site names must be in the record with exactly its bytes
  * (else CONTENT_GENERATED_RECORD_MISSING), and pass the photo limits. They are class A: the page labels them, works can

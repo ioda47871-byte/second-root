@@ -1,6 +1,6 @@
 /**
  * SEO as a standard feature, first step (owner 2026-11-29): CMS-linked work pages for a site whose page code opts in
- * (ShopSite.seo; today only the car-care site). Pure helpers — the build (build.ts) plans the pages, the site's page code
+ * (ShopSite.seo; today only one site). Pure helpers — the build (build.ts) plans the pages, the site's page code
  * draws them. Nothing here invents a fact: every title, description, alt text and structured-data value is taken from
  * what the shop entered (車種, 施工種別, description, photos, shop info) or from the site's fixed page code.
  *

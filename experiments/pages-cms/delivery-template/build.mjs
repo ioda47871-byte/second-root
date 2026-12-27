@@ -9,7 +9,7 @@
 //      photos — those keep their exact bytes) into the photo limits, upright, without metadata.
 //   4. The site's page code (site/, a copy of Second Root's experiments/pages-cms, generated — do not edit) builds the
 //      page from the working copy with every content and photo check.
-//      A site with SEO (the car-care site) also gets a page per shown work (works/<id>/), 404.html, robots.txt,
+//      A site with SEO also gets a page per shown work (works/<id>/), 404.html, robots.txt,
 //      _headers and, only with site.config.json `seo.indexing: "on"`, sitemap.xml. Absent `seo` = "off" (noindex).
 //      Then the SEO check (site/seo-check.ts) reads the new dist/: any finding stops the build (SEO_CHECK_FAILED, with
 //      a Japanese line per problem).
