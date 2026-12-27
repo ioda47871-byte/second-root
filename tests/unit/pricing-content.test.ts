@@ -35,11 +35,11 @@ describe("pricing section", () => {
     expect(pricing).toContain("制作事例を増やしている");
   });
 
-  it("says right under the cards that domain costs and hosting from year 2 are extra", () => {
+  it("says right under the cards that domain costs are extra", () => {
     // カードの「月額管理費なし」だけを見て、公開後の費用が一切ないと読まれないようにする
     const note = pricing.slice(pricing.indexOf('className="pr-grid-note'), pricing.indexOf('className="pr-detail '));
     expect(note.replaceAll("｜", "")).toContain(
-      "独自ドメイン代などの実費と、2年目以降に公開環境を継続される場合の費用(年1回)は別途かかります",
+      "独自ドメイン代などの実費は別途かかります",
     );
   });
 
@@ -71,13 +71,26 @@ describe("pricing section", () => {
     }
     // 「無料」の直後に「別の費用」が続くと何の費用か分かりにくいので、別の費用の説明を先に置く
     expect(texts[0]).toContain(
-      "CMSの仕組みの更新などで、上記の公開環境管理費とは別の費用です。CMSでご自身が行う更新に、費用はかかりません。公開日から30日間の不具合の修正は無料です。",
+      "CMSの仕組みの更新などで、制作料金とは別の費用です。CMSでご自身が行う更新に、費用はかかりません。公開日から30日間の不具合の修正は無料です。",
     );
     expect(texts[1]).toContain(
-      "都度お見積りします。この費用は、サイトを公開し続けるための公開環境管理費とは別のものです。なお、CMSでご自身が行う更新に、費用はかかりません。",
+      "都度お見積りします。なお、CMSでご自身が行う更新に、費用はかかりません。",
     );
     // 公開後30日間の無料対応は変えない
     expect(texts[1]).toContain("公開日から30日間は、当方の実装不具合・表示崩れ・合意仕様との相違・誤字を無料で修正します。");
+  });
+
+  it("hosting is in the customer's name, with no fee from Second Root and no promise that it stays free", () => {
+    // オーナー決定 2026-12-27。公開環境はお客様名義。提供会社の料金は約束できないので「ずっと無料」とは書かない
+    const texts = [pricing, faq].map((src) => src.replaceAll("｜", ""));
+    for (const text of texts) {
+      expect(text).toContain("お客様名義で用意");
+      expect(text).toContain("無料の範囲に収まるように作ります。");
+      expect(text).not.toContain("Second Rootの公開環境");
+      expect(text).not.toContain("ずっと無料");
+    }
+    expect(texts[0]).toContain("範囲や料金は、提供会社が変えることがあります");
+    expect(texts[1]).toContain("費用がかかることがあります。");
   });
 
   it("keeps the pricing CTA analytics hook", () => {
