@@ -6,9 +6,10 @@
  *   - This module confirms nothing. On the SR6 side the answers must be entered as `derived` with a basis (対面で聞いた答え),
  *     so the customer sees them in the summary and the confirmation makes them 確定. Entered as the operator's note they
  *     stay 提案 even after the customer confirms (tried on SR6 v6.11.5's core).
+ *   - An answer behind a conflict of the brief (§0.1) is asked again, whatever the row (engine.ts unsettledQuestions).
  *   - 未定, hidden and revived answers are never handed over.
  */
-import { clashOf, questionById, questionStates } from "./engine";
+import { questionById, questionStates, unsettledQuestions } from "./engine";
 import type { AnswerValue, Bank, HearingRecord } from "./schema";
 
 export const PREFILL_SCHEMA = "sr_intake_prefill_v1";
@@ -55,12 +56,10 @@ export const INTAKE_MAP: MapRow[] = [
   {
     to: "rn.booking",
     from: ["booking"],
-    how: "電話（と店頭）だけ → 電話、外の予約サービスだけ → 外部、受けていない、サイトの中で予約したい。まざった答え（受けていない＋サイトで受けたい、を含む）は聞き直す",
+    how: "電話（と店頭）だけ → 電話、外の予約サービスだけ → 外部、受けていない は同じ。まざった答えと、サイトの中で予約したい希望（範囲に書いていない）は聞き直す",
     convert: (g) => {
       const v = list(g("booking"));
       if (!v.length) return { ask: NOT_ASKED };
-      if (v.includes("none_needed") && v.length > 1) return { ask: "「受けていない」と、ホームページの中で予約を受けたい希望の両方がある。範囲に書いていない事なので、どうするかを先に聞く" };
-      if (v.includes("want_system")) return { value: "want_system", ...(v.length > 1 ? { dropped: v.filter((x) => x !== "want_system") } : {}) };
       if (v.length === 1 && ["external", "none_needed"].includes(v[0])) return { value: v[0] };
       if (v.includes("phone") && v.every((x) => x === "phone" || x === "in_shop")) return { value: "phone_only", ...(v.length > 1 ? { dropped: ["in_shop"] } : {}) };
       return { ask: "SR6 は受け方を1つだけ選ぶ。いくつかある受け方（LINE・Instagram など）は1つにできない" };
@@ -129,14 +128,15 @@ export function buildPrefill(bank: Bank, record: HearingRecord): Prefill {
   if (!intake_trade) throw new Error(`INTAKE_TRADE_UNKNOWN: ${bank.trade}`);
   const full = (n: string) => (n.startsWith("common.") ? n : `${bank.trade}.${n}`);
   const usable = new Map(questionStates(bank, record).filter((s) => s.visible && !s.revived && s.answer && s.answer.value !== null).map((s) => [s.question.id, s.answer!]));
-  const clashes = (n: string) => usable.has(full(n)) && clashOf(questionById(bank, full(n))!, usable.get(full(n))!.value) !== null;
+  const unsettled = unsettledQuestions(bank, record);
   const get: Get = (n) => usable.get(full(n))?.value;
   const answers: PrefillAnswer[] = [];
   const ask_again: Prefill["ask_again"] = [];
   const handed = new Set<string>();
   for (const row of INTAKE_MAP) {
     if (row.trades && !row.trades.includes(bank.trade)) continue;
-    const r: Out = row.from.some(clashes) ? { ask: "一緒には選べない印が付いている（制作指示書の「先に決める事」）。聞き直す" } : row.convert(get);
+    const open = [...row.from, ...(row.looks_at ?? [])].map(full).filter((id) => usable.has(id) && unsettled.has(id));
+    const r: Out = open.length ? { ask: `先に決める事（制作指示書 §0.1）が残っている答え: ${open.map((id) => `「${questionById(bank, id)!.prompt}」`).join("")}。決めてから聞き直す` } : row.convert(get);
     if ("ask" in r) {
       ask_again.push({ question_id: row.to, why: r.ask });
       continue;

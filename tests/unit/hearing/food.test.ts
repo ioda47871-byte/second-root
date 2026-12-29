@@ -215,10 +215,10 @@ describe("contradictions between the chosen answers", () => {
   const ORDINARY = {
     "common.updater": "shop", "common.address_public": "full", "common.contact_channels": "tel", "common.line_account": "none",
     booking: "phone,in_shop", price_display: "main", tax: "tax_included", allergy: "store_only", payment: "cash,qr", parking: "own", photo_have: "own", photo_ok: "goods,outside,inside", case_consent: "ok",
-    purpose: "new_customers,fewer_wasted_trips",
+    purpose: "new_customers,fewer_calls,tell_story",
   };
   const NOTICES = { change_soldout: "not_shown", change_closed: "sometimes", change_items: "never", change_prices: "never", change_news: "sometimes", cms_one: "notices" };
-  const ITEMS = { change_soldout: "sometimes", soldout_how: "per_item", change_closed: "never", change_items: "weekly", change_prices: "sometimes", change_news: "not_shown", cms_one: "items" };
+  const ITEMS = { purpose: "new_customers,fewer_wasted_trips,more_orders", change_soldout: "sometimes", soldout_how: "per_item", change_closed: "never", change_items: "weekly", change_prices: "sometimes", change_news: "not_shown", cms_one: "items" };
   const OWN = {
     bakery: { errands: "open_today,goods,access,reserve,bulk", items: "bread,sweet", bake_show: "rough" },
     sweets: { errands: "gift,goods,access,shipping,keep", items: "baked,order_made", gift: "box,noshi", shipping: "own_order" },
@@ -272,6 +272,166 @@ describe("contradictions between the chosen answers", () => {
   });
 });
 
+/** One minimal set of answers per conflict: every answer in it takes part (`context`: only there so a question is asked). */
+const NOT_BOOKED = { booking: "none_needed" };
+type Witness = { trades?: readonly string[]; answers: Record<string, string>; context?: string[] };
+const SHOP = { "common.updater": "shop" };
+const WITNESS: Record<string, Witness[]> = {
+  allergy_none: [{ answers: { allergy: "not_mention" } }],
+  case_consent: [{ answers: { case_consent: "talk" } }, { answers: { case_consent: "no" } }],
+  cms_more_than_one: [{ answers: { ...SHOP, change_items: "weekly", change_news: "weekly" } }, { answers: { ...SHOP, change_prices: "sometimes", change_closed: "weekly" } }],
+  soldout_not_in_cms: [{ answers: { ...SHOP, change_soldout: "daily", soldout_how: "per_item", cms_one: "notices" } }],
+  cms_wrong_type: [
+    { answers: { ...SHOP, change_closed: "never", change_news: "not_shown", cms_one: "notices" } },
+    { answers: { ...SHOP, change_soldout: "never", change_items: "never", change_prices: "never", cms_one: "items" } },
+  ],
+  producer_updates_often: [{ answers: { "common.updater": "producer", change_items: "daily" } }],
+  price_hidden: [{ answers: { price_display: "hide", change_prices: "weekly" } }, { answers: { price_display: "hide", errands: "goods" } }],
+  price_not_shown: [{ answers: { price_display: "all", change_prices: "not_shown" } }],
+  items_hidden: [{ trades: ["bakery", "sweets"], answers: { items: "other", change_items: "not_shown" } }, { trades: ["bakery"], answers: { items: "bread", change_items: "not_shown" } }, { trades: ["cafe"], answers: { menu_types: "drink", change_items: "not_shown" } }],
+  open_errand: ["fewer_wasted_trips", "fewer_calls"].map((purpose): Witness => ({ answers: { purpose, change_closed: "not_shown" } })).concat({ answers: { errands: "open_today", change_closed: "not_shown" } }),
+  access_address: [
+    { answers: { errands: "access", "common.address_public": "city" } },
+    { answers: { purpose: "new_customers", "common.address_public": "private" } },
+    { answers: { parking: "own", "common.address_public": "private" } },
+    { answers: { parking: "nearby", "common.address_public": "private" } },
+  ],
+  access_parking: [{ answers: { errands: "access", parking: "not_mention" } }],
+  tax_excluded: [{ answers: { price_display: "main", tax: "excluded_now" }, context: ["price_display"] }],
+  allergy_errand: [{ answers: { errands: "allergy", allergy: "store_only" } }],
+  reserve_errand: [{ answers: { errands: "reserve", ...NOT_BOOKED } }],
+  orders_purpose: [{ trades: ["bakery", "cafe"], answers: { purpose: "more_orders", ...NOT_BOOKED } }, { trades: ["sweets"], answers: { purpose: "more_orders", ...NOT_BOOKED, shipping: "no" } }],
+  booking_system: [{ answers: { booking: "want_system" } }],
+  reserve_tel: [{ answers: { booking: "phone", "common.contact_channels": "email" } }],
+  reserve_line: [{ answers: { booking: "line", "common.line_account": "none" } }, { answers: { booking: "line", "common.contact_channels": "tel" } }],
+  contact_line: [{ answers: { "common.contact_channels": "line", "common.line_account": "none" } }],
+  told_line: [{ answers: { told_where: "line", "common.line_account": "none" } }],
+  told_sns: [{ answers: { told_where: "instagram", "common.existing_site": "none" } }, { answers: { told_where: "other_sns", "common.existing_site": "none" } }, { answers: { booking: "instagram", "common.existing_site": "none" } }],
+  no_photos: [{ answers: { photo_have: "none" } }],
+  photo_ok_none: [{ answers: { photo_ok: "none", photo_have: "own" } }],
+  no_photo_no_picture: [{ answers: { photo_have: "none", illustration: "no" } }],
+  season_not_changed: [{ trades: ["bakery", "sweets"], answers: { items: "seasonal", change_items: "never" } }, { trades: ["cafe"], answers: { menu_types: "seasonal", change_items: "never" } }],
+  soldout_errand: [
+    { answers: { purpose: "fewer_wasted_trips", change_soldout: "not_shown" } },
+    { answers: { purpose: "fewer_wasted_trips", change_soldout: "daily", soldout_how: "note_only" }, context: ["change_soldout"] },
+    { trades: ["bakery"], answers: { errands: "soldout", change_soldout: "never" } },
+    { trades: ["bakery"], answers: { errands: "soldout", change_soldout: "daily", soldout_how: "note_only" }, context: ["change_soldout"] },
+  ],
+  bulk_errand: [{ answers: { errands: "bulk", ...NOT_BOOKED } }],
+  want_shop: [{ answers: { shipping: "want_shop" } }],
+  ship_errand: [{ answers: { errands: "shipping", shipping: "no" } }],
+  gift_errand: [{ answers: { errands: "gift", gift: "none" } }],
+  order_made: [{ answers: { items: "order_made", ...NOT_BOOKED } }],
+  seats_errand: [{ answers: { errands: "seats", seat_topics: "none" } }],
+  seats_topics: [{ answers: { errands: "seats", seat_topics: "nosmoke" } }],
+  together_topics: [{ answers: { errands: "together", seat_topics: "number" } }],
+  takeout_errand: [{ answers: { errands: "takeout", takeout: "no" } }],
+  seat_charter: [{ answers: { seat_topics: "charter", ...NOT_BOOKED } }],
+};
+const conflictKeys = (t: string) => loadBank(t).rules.flatMap((r) => (r.add.conflicts ?? []).map((c) => c.key));
+const witnesses = TRADES.flatMap((t) => conflictKeys(t).flatMap((key) => (WITNESS[key] ?? []).filter((w) => !w.trades || w.trades.includes(t)).map((w) => ({ t, key, w }))));
+
+describe("every contradiction, one by one", () => {
+  it("each conflict rule of each trade has an example", () => {
+    for (const t of TRADES) for (const key of conflictKeys(t)) expect(witnesses.some((x) => x.t === t && x.key === key), `${t} ${key}`).toBe(true);
+    for (const key of Object.keys(WITNESS)) expect(witnesses.some((x) => x.key === key), key).toBe(true);
+  });
+  /** Everything SR6 could take over, confirmed, and nothing contradicting. */
+  const FULL: Record<string, string> = {
+    "common.existing_site": "sns_only", "common.contact_channels": "tel", "common.updater": "shop", "common.address_public": "full", "common.logo": "none", booking: "phone", price_display: "main", tax: "tax_included", allergy: "store_only", purpose: "new_customers",
+    items: "baked", menu_types: "drink", takeout: "yes", seat_topics: "number", shipping: "own_order", gift: "box", change_soldout: "not_shown", change_closed: "weekly", change_items: "never", change_prices: "never", change_news: "weekly", cms_one: "notices", photo_have: "own", photo_ok: "goods", parking: "own", case_consent: "ok",
+  };
+  /** Asked in bank order, so a branch opens before its question is answered; confirmed by the customer. */
+  const confirmedRecord = (t: string, answers: Record<string, string>) => {
+    const bank = loadBank(t);
+    return bank.questions.reduce((r, q) => {
+      const v = answers[q.id.startsWith("common.") ? q.id : q.id.slice(t.length + 1)];
+      if (v === undefined || !questionStates(bank, r).find((s) => s.question.id === q.id)!.visible) return r;
+      return appendAnswer(bank, r, { question_id: q.id, value: parseValue(q, v), status: "confirmed", decided_by: "customer", decided_on: "2026-12-27" }, "owner", "answer", NOW);
+    }, empty(t));
+  };
+  const full = (t: string, q: string) => (q.startsWith("common.") ? q : `${t}.${q}`);
+  it.each(TRADES)("%s: the answers around it are handed over when nothing contradicts", (t) => {
+    const r = confirmedRecord(t, FULL);
+    expect(conflicts(r)).toEqual([]);
+    expect(buildPrefill(loadBank(t), r).answers.map((a) => a.question_id)).toEqual(expect.arrayContaining(["rn.contact_method", "rn.booking", "rn.updater", "rn.news", "rn.update_items"]));
+  });
+  it.each(witnesses)("$t $key $w.answers: raised, and none of its answers is handed over", ({ t, key, w }) => {
+    for (const answers of [w.answers, { ...FULL, ...w.answers }]) {
+      const r = confirmedRecord(t, answers);
+      expect(conflicts(r)).toContain(key);
+      const involved = Object.keys(w.answers).filter((q) => !w.context?.includes(q)).map((q) => full(t, q));
+      const p = buildPrefill(loadBank(t), r);
+      for (const a of p.answers) {
+        const row = INTAKE_MAP.find((m) => m.to === a.question_id)!;
+        for (const q of [...row.from, ...(row.looks_at ?? [])]) expect(involved, a.question_id).not.toContain(full(t, q));
+      }
+      // still in the production spec
+      for (const q of involved) expect(p.stays_in_spec).toContain(q);
+    }
+  });
+  it("two marks of one question that contradict are not handed over either, for every such option", () => {
+    for (const t of TRADES) for (const q of loadBank(t).questions) for (const o of q.options ?? []) {
+      if (!o.alone) continue;
+      const other = q.options!.find((x) => x !== o && !x.alone && !o.goes_with?.includes(x.value))!;
+      const name = q.id.startsWith("common.") ? q.id : q.id.slice(t.length + 1);
+      const r = confirmedRecord(t, { ...FULL, ...(name === "common.keep_from_site" ? { "common.existing_site": "has" } : {}), [name]: `${o.value},${other.value}` });
+      expect(conflicts(r), q.id).toContain(`both_${q.id.split(".").pop()}`);
+      expect(buildPrefill(loadBank(t), r).answers.flatMap((a) => a.from)).not.toContain(q.id);
+    }
+  });
+
+  /**
+   * Each errand and purpose × the questions that answer it (docs/design/hearing-system.md §6.1). A conflict key: the answer that
+   * leaves it unanswered raises that. A sentence: why no choice can contradict it. A new option fails here until it is thought through.
+   */
+  const ERRANDS: Record<string, string[] | string> = {
+    open_today: ["open_errand"], access: ["access_address", "access_parking"], allergy: ["allergy_errand"], goods: ["price_hidden", "items_hidden"], reserve: ["reserve_errand"],
+    other: "お客様の言葉で書かれる。人が読む", soldout: ["soldout_errand"], bulk: ["bulk_errand"], gift: ["gift_errand"], shipping: ["ship_errand"],
+    keep: "日持ちは後でもらう必須の事実。載せないという選び方が無い", seats: ["seats_errand", "seats_topics"], together: ["seats_errand", "together_topics"], takeout: ["takeout_errand"],
+  };
+  const PURPOSES: Record<string, string[] | string> = {
+    new_customers: ["access_address"], fewer_wasted_trips: ["open_errand", "soldout_errand"], fewer_calls: ["open_errand"], more_orders: ["orders_purpose"],
+    tell_story: "この店だけの物は言葉で聞く。写真なしでも文で伝えられる", recruit: "紙に募集の問いが無い。仕事（recruit_facts）として出す", other: "お客様の言葉で確かめる。人が読む",
+  };
+  const NO = { price_display: "hide", change_items: "not_shown", change_closed: "not_shown", change_soldout: "not_shown", "common.address_public": "private", parking: "not_mention", allergy: "store_only", booking: "none_needed", gift: "none", shipping: "no", takeout: "no" };
+  it.each(TRADES)("%s: every errand and purpose is either checked against its questions or has a reason", (t) => {
+    const bank = loadBank(t);
+    const no = Object.fromEntries(Object.entries(NO).filter(([q]) => questionById(bank, q.startsWith("common.") ? q : `${t}.${q}`)));
+    for (const [name, table] of [["errands", ERRANDS], ["purpose", PURPOSES]] as const)
+      for (const o of questionById(bank, `${t}.${name}`)!.options!) {
+        const want = table[o.value];
+        expect(want, `${name} ${o.value}`).toBeTruthy();
+        if (typeof want === "string") continue;
+        const seen = ["none", "nosmoke"].flatMap((seat_topics) => conflicts(one(t, { ...no, ...(t === "cafe" ? { seat_topics } : {}), [name]: o.value })));
+        for (const k of want) {
+          expect(seen, `${name} ${o.value}`).toContain(k);
+          expect(conflicts(one(t, no)), k).not.toContain(k); // it is this option that raises it
+        }
+      }
+    expect(specOf(one(t, { purpose: "recruit" })).tasks.map((x) => x.key)).toContain("recruit_facts");
+  });
+  it("one decision is one line, and says to decide", () => {
+    const r = one("bakery", { purpose: "new_customers,fewer_wasted_trips", errands: "soldout,access", change_soldout: "not_shown", "common.address_public": "private", parking: "own" });
+    expect(conflicts(r).sort()).toEqual(["access_address", "soldout_errand"]);
+    for (const c of specOf(r).brief!.conflicts) expect(c.text).toContain("決める");
+    expect(conflicts(one("sweets", { purpose: "more_orders", ...NOT_BOOKED, shipping: "own_order" }))).toEqual([]);
+    expect(conflicts(one("cafe", { errands: "seats,together", seat_topics: "number,kids" }))).toEqual([]);
+  });
+  it("an earlier version's choice (売り切れ・値段) is compared with that thing alone", () => {
+    const old = (value: string, a: Record<string, string>) => {
+      const r = clone(one("bakery", { ...SHOP, change_closed: "never", change_news: "never", change_items: "weekly", ...a, cms_one: "items" }));
+      r.answers[r.answers.length - 1].value = value;
+      return conflicts(r);
+    };
+    expect(old("soldout", { change_soldout: "not_shown", change_prices: "weekly" })).toEqual(["cms_wrong_type"]);
+    expect(old("soldout", { change_soldout: "daily", soldout_how: "note_only" })).toEqual(["cms_wrong_type"]);
+    expect(old("soldout", { change_soldout: "daily", soldout_how: "per_item" })).toEqual([]);
+    expect(old("prices", { change_prices: "never" })).toEqual(["cms_wrong_type"]);
+    expect(old("prices", { change_prices: "weekly" })).toEqual([]);
+  });
+});
+
 describe("the printable sheet", () => {
   it.each(TRADES)("%s: each row of the table of changes has its own 決まり／まだ", (t) => {
     const html = renderSheetHtml(loadBank(t));
@@ -319,7 +479,7 @@ describe("handing the answers to the customer chat (SR6)", () => {
   });
   it("cafe: unconfirmed answers stay unconfirmed; topics are never turned into what the shop allows; 未定 is not handed over", () => {
     const p = buildPrefill(loadBank("cafe"), fill(FICTIONAL_CAFE));
-    expect(p.answers.length).toBeGreaterThan(2);
+    expect(p.answers.length).toBeGreaterThan(0); // few: most of its answers are behind a contradiction
     for (const a of p.answers) expect(a.status).toBe("unconfirmed");
     expect(p.ask_again.map((a) => a.question_id)).toEqual(expect.arrayContaining(["cafe.seats", "cafe.takeout", "rn.booking"]));
   });
@@ -337,7 +497,8 @@ describe("handing the answers to the customer chat (SR6)", () => {
     expect(ok.v["rn.update_items"]).toEqual(["menu"]);
     expect(conv("cafe", { ...shop, change_items: "weekly", cms_one: "items" }).stays).toContain("cafe.change_items");
     expect(conv("bakery", { booking: "none_needed,want_system" }).ask).toHaveProperty(["rn.booking"]);
-    expect(conv("bakery", { booking: "want_system" }).v["rn.booking"]).toBe("want_system");
+    // a wish outside the published range is decided first
+    expect(conv("bakery", { booking: "want_system" }).ask).toHaveProperty(["rn.booking"]);
     expect(conv("bakery", { change_items: "sometimes" }).ask).toHaveProperty(["bakery.daily_change"]);
     expect(conv("bakery", { change_items: "weekly" }).v["bakery.daily_change"]).toBe("changes");
     // contradicting marks are never handed over

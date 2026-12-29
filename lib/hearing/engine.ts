@@ -374,6 +374,26 @@ export function clashOf(q: Question, v: AnswerValue): { alone: string; others: s
   return null;
 }
 
+/** The questions whose answers made a condition true (of an `any`, only the branches that are true). */
+function causes(c: Condition, values: Map<string, AnswerValue>): string[] {
+  if ("all" in c) return c.all.flatMap((x) => causes(x, values));
+  if ("any" in c) return c.any.filter((x) => evaluate(x, values)).flatMap((x) => causes(x, values));
+  if ("not" in c) return conditionRefs(c.not).map((r) => r.q);
+  return [c.q];
+}
+
+/**
+ * Every question behind something that is still to be decided (the brief's conflicts): the marks that clash inside one
+ * question, and the answers that made a conflict rule true. Nothing is handed on from these until they are settled.
+ */
+export function unsettledQuestions(bank: Bank, record: HearingRecord): Set<string> {
+  const values = effectiveValues(bank, record);
+  return new Set([
+    ...bank.questions.filter((q) => clashOf(q, values.get(q.id) ?? null)).map((q) => q.id),
+    ...bank.rules.filter((r) => r.add.conflicts && r.when && evaluate(r.when, values)).flatMap((r) => causes(r.when!, values)),
+  ]);
+}
+
 // ---------- record rules ----------
 
 /** Validates a record against the schema and the bank. Errors make a record unwritable. */
