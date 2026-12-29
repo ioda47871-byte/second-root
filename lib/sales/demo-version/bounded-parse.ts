@@ -13,7 +13,7 @@
  *    the attributes of one tag), through a Tokenizer subclass;
  *  - every token, element, push and attribute spends from the validation budget (budget.ts).
  *
- * `Parser` is exported by parse5 (marked internal) and pinned at exactly 8.0.1 (package.json); the hooks are covered by
+ * `Parser` is exported by parse5 (marked internal) and pinned at exactly 8.1.1 (package.json); the hooks are covered by
  * tests (review-round-3.test.ts) that fail if a parse5 update renames them (the probes would no longer be refused).
  *
  * Pure: parse5 only.
@@ -62,7 +62,8 @@ class BoundedParser extends Parser<DefaultTreeAdapterMap> {
     this._setContextModes(this.document, this.fragmentContextID);
   }
   override onItemPush(node: DefaultTreeAdapterTypes.ParentNode, tid: number, isTop: boolean): void {
-    if (this.openElements.stackTop + 1 > ARTIFACT_PARSE_LIMITS.depth) throw new ParseLimit("HTML_TOO_DEEP");
+    // `depth`, not `stackTop`: since parse5 8.1 a deep stack keeps free slots, so the top slot can lie above the count
+    if (this.openElements.depth > ARTIFACT_PARSE_LIMITS.depth) throw new ParseLimit("HTML_TOO_DEEP");
     this.budget.spend(1);
     super.onItemPush(node, tid, isTop);
   }

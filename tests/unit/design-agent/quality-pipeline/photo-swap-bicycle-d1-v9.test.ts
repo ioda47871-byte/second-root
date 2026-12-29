@@ -250,7 +250,10 @@ const LAYOUT = String.raw`(() => {
 
 /**
  * Paint check: the pixels the element's text puts on the page (its colour on, then turned off) must lie inside `allowed`
- * (a box or a circle, page coordinates) plus a 2px margin. Returns how many pixels the text paints and how many fall outside.
+ * (a box or a circle, page coordinates) plus a 2px margin. Two screenshots of the same page can differ by themselves: now and
+ * then an antialiased edge elsewhere is drawn about 33/255 lighter (seen 3 times in 176 runs at 600px). So the on/off pair is
+ * taken twice and a pixel counts only when both pairs show it; text really outside its box shows in both.
+ * Returns how many pixels the text paints and how many fall outside.
  */
 async function inkOutside(page: Page, sel: string, allowed: { box: Rect } | { circle: { cx: number; cy: number; rad: number } }, around: Rect) {
   const full = (await page.evaluate("[document.documentElement.scrollWidth, document.documentElement.scrollHeight]")) as [number, number];
@@ -259,20 +262,24 @@ async function inkOutside(page: Page, sel: string, allowed: { box: Rect } | { ci
   clip.width = Math.min(full[0], Math.ceil(around.r + pad)) - clip.x;
   clip.height = Math.min(full[1], Math.ceil(around.b + pad)) - clip.y;
   const shot = () => page.screenshot({ fullPage: true, clip, animations: "disabled" });
-  const on = await shot();
-  await page.evaluate(`(() => { const s = document.createElement("style"); s.id = "ink-off"; s.textContent = ${JSON.stringify(`${sel}, ${sel} * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; }`)}; document.head.appendChild(s); })()`);
-  const off = await shot();
-  await page.evaluate(`document.getElementById("ink-off").remove()`);
-  const a = await sharp(on).raw().toBuffer({ resolveWithObject: true });
-  const b = await sharp(off).raw().toBuffer();
+  const pair = async () => {
+    const on = await shot();
+    await page.evaluate(`(() => { const s = document.createElement("style"); s.id = "ink-off"; s.textContent = ${JSON.stringify(`${sel}, ${sel} * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; }`)}; document.head.appendChild(s); })()`);
+    const off = await shot();
+    await page.evaluate(`document.getElementById("ink-off").remove()`);
+    return { a: await sharp(on).raw().toBuffer({ resolveWithObject: true }), b: await sharp(off).raw().toBuffer() };
+  };
+  const { a, b } = await pair();
+  const again = await pair();
   const ch = a.info.channels;
+  const painted = (p: Buffer, q: Buffer, i: number) => Math.max(Math.abs(p[i]! - q[i]!), Math.abs(p[i + 1]! - q[i + 1]!), Math.abs(p[i + 2]! - q[i + 2]!)) > 32;
   let ink = 0;
   let outside = 0;
   const m = 2;
   for (let y = 0; y < a.info.height; y++)
     for (let x = 0; x < a.info.width; x++) {
       const i = (y * a.info.width + x) * ch;
-      if (Math.max(Math.abs(a.data[i]! - b[i]!), Math.abs(a.data[i + 1]! - b[i + 1]!), Math.abs(a.data[i + 2]! - b[i + 2]!)) <= 32) continue;
+      if (!painted(a.data, b, i) || !painted(again.a.data, again.b, i)) continue;
       ink += 1;
       const px = clip.x + x + 0.5;
       const py = clip.y + y + 0.5;
