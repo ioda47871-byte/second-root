@@ -48,6 +48,18 @@ describe("hand-over needs the contract paid in full", () => {
     const loose = [...docs.slice(0, 3), doc("D-4", "invoice", "paid", label, 16500)];
     expect(why([pay("D-2", "2027-01-15"), pay("D-4", "2027-02-10", 16500)], loose)).toContain("more than the contract D-1");
   });
+  it("stops at a paid invoice without an amount", () =>
+    expect(why([pay("D-2", "2027-01-15"), pay("D-4", "2027-02-10", 16500)], [...docs.slice(0, 3), doc("D-4", "invoice", "sent", null, null)])).toContain("no amount on the paid invoice D-4"));
+  it("does not count what was paid beyond an invoice", () => expect(why([pay("D-2", "2027-01-15", 31500)])).toContain("15000 of 30000"));
+  it("a contract reduced after it was paid does not get stuck", () => {
+    const reduced = [...docs, doc("D-5", "contract", "signed", null, 25000, "D-1")];
+    expect(why(both, reduced)).toBeNull();
+    expect(why([pay("D-2", "2027-01-15")], reduced)).toContain("15000 of 25000");
+  });
+  it("an amended addition replaces the addition only", () => {
+    const amended = [docs[0], doc("D-5", "contract", "signed", "追加 X-0001", 16500, "D-1"), doc("D-6", "contract", "signed", "追加 X-0001 変更後", 20000, "D-5")];
+    expect(currentContracts(amended as never).map((d) => d.id)).toEqual(["D-1", "D-6"]);
+  });
   it("names the rows when two amended contracts point to the same one", () =>
     expect(why(both, [...docs, doc("D-5", "contract", "signed", null, 40000, "D-1"), doc("D-6", "contract", "signed", null, 30000, "D-1")])).toMatch(/of 70000 JPY for D-5, D-6; .*related_doc_id/));
   it("does not count a payment on a rejected invoice; a contract of 0 yen owes nothing", () => {

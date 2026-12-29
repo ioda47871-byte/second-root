@@ -36,11 +36,16 @@ export function unpaidForDelivery(r: Pick<CaseRecord, "documents" | "payments">,
   if (noAmount.length) return `no amount on the signed contract ${ids(noAmount)}`;
   const amount = contracts.reduce((a, d) => a + (d.amount_jpy_tax_included ?? 0), 0);
   const invoices = live.filter((d) => d.kind === "invoice" && !isAddition(d));
+  const paidTo = (id: string) => r.payments.filter((p) => p.invoice_id === id && p.received_on <= on).reduce((a, p) => a + p.amount_jpy, 0);
+  const blank = invoices.filter((d) => d.amount_jpy_tax_included === null && r.payments.some((p) => p.invoice_id === d.id));
+  if (blank.length) return `no amount on the paid invoice ${ids(blank)}`;
+  // the invoices may still follow a contract that was later reduced
+  const cap = Math.max(amount, ...live.filter((d) => d.kind === "contract" && d.status === "signed" && !isAddition(d)).map((d) => d.amount_jpy_tax_included ?? 0));
   const billed = invoices.reduce((a, d) => a + (d.amount_jpy_tax_included ?? 0), 0);
-  if (invoices.length > 1 && billed > amount)
-    return `invoices ${ids(invoices)} add up to ${billed}, more than the contract ${ids(contracts)} (${amount} JPY): label an addition 「追加 X-0001」, or void the invoice that was replaced`;
-  const own = new Set(invoices.map((d) => d.id));
-  const got = r.payments.filter((p) => own.has(p.invoice_id) && p.received_on <= on).reduce((a, p) => a + p.amount_jpy, 0);
+  if (invoices.length > 1 && billed > cap)
+    return `invoices ${ids(invoices)} add up to ${billed}, more than the contract ${ids(contracts)} (${cap} JPY): label an addition 「追加 X-0001」, or void the invoice that was replaced`;
+  // what was paid beyond an invoice (an addition sent along with it) does not count towards the contract
+  const got = invoices.reduce((a, d) => a + Math.min(paidTo(d.id), d.amount_jpy_tax_included ?? 0), 0);
   if (got >= amount) return null;
   const several = contracts.length > 1 ? "; an amended contract must point to the contract it replaces (related_doc_id)" : "";
   return `received ${got} of ${amount} JPY for ${ids(contracts)}${several}`;

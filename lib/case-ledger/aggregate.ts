@@ -19,11 +19,12 @@ export const isAddition = (d: { label: string | null }) => /^追加 X-\d{4}(?!\d
 
 /**
  * Signed contracts in force: one that a later signed contract points to (related_doc_id) is superseded by it (an amendment).
- * An addition does not replace the contract it points to.
+ * An addition replaces another addition, never the main contract it points to.
  */
 export function currentContracts(documents: CaseRecord["documents"]): CaseRecord["documents"] {
   const signed = documents.filter((d) => d.kind === "contract" && d.status === "signed");
-  const superseded = new Set(signed.filter((d) => !isAddition(d)).map((d) => d.related_doc_id));
+  const additions = new Set(signed.filter(isAddition).map((d) => d.id));
+  const superseded = new Set(signed.map((d) => d.related_doc_id).filter((id, i) => id !== null && (!isAddition(signed[i]) || additions.has(id))));
   return signed.filter((d) => !superseded.has(d.id));
 }
 
