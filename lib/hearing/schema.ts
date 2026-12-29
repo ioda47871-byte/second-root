@@ -90,6 +90,23 @@ export const Question = z.strictObject({
   reserved: z.boolean().optional(),
   /** The customer-facing wording used in the material-request message (later collection). Polite, no promises. */
   ask: z.string().trim().min(1).max(200).optional(),
+  /**
+   * 必須: production cannot start well without it. Absent = 後でよい. Independent of `phase` (a must-have fact can still
+   * be collected later). Shown on the printed sheet and in the brief's list of what is still missing.
+   */
+  must: z.boolean().optional(),
+  /** multi only: the order of the chosen options is their rank (first = most frequent). */
+  ranked: z.boolean().optional(),
+  /** multi only: at most this many options. */
+  max: z.number().int().min(1).max(20).optional(),
+  /** Printed sheet: questions of one group (same options) become the rows of one table; `row` is the row's name. */
+  group: Slug.optional(),
+  row: z.string().trim().min(1).max(60).optional(),
+  /** Printed sheet: writing lines for a text question, and the plain wording of `when` for the shop. */
+  lines: z.number().int().min(1).max(8).optional(),
+  when_text: z.string().trim().min(1).max(80).optional(),
+  /** Printed sheet for the shop: the same question in plainer words (the producer's wording stays in `prompt`). */
+  plain: Label.optional(),
   /** Never shown again; answers already given stay valid (question ids are never deleted or reused). */
   retired: z.boolean().optional(),
 });
@@ -98,7 +115,7 @@ export type Question = z.infer<typeof Question>;
 // ---------- generated items (rules) ----------
 
 /** Sections of the spec that rules add to. Every generated item is a producer proposal (提案), never 確定. */
-export const RULE_SECTIONS = ["page_sections", "features", "cms", "photos", "materials", "tasks"] as const;
+export const RULE_SECTIONS = ["page_sections", "features", "cms", "photos", "materials", "tasks", "conflicts", "changes", "photo_use", "not_to_make"] as const;
 export type RuleSection = (typeof RULE_SECTIONS)[number];
 export const RULE_SECTION_LABEL: Record<RuleSection, string> = {
   page_sections: "頁の節",
@@ -107,7 +124,13 @@ export const RULE_SECTION_LABEL: Record<RuleSection, string> = {
   photos: "必要な写真",
   materials: "必要な資料",
   tasks: "制作タスク",
+  // the brief's sections (lib/hearing/brief.ts); a pack without `brief` may not use them
+  conflicts: "食い違い・先に決める事",
+  changes: "店が変える物",
+  photo_use: "使ってよい写真",
+  not_to_make: "作らない物",
 };
+export const BRIEF_SECTIONS: readonly RuleSection[] = ["conflicts", "changes", "photo_use", "not_to_make"];
 
 export const ItemTemplate = z.strictObject({
   key: Slug,
@@ -147,6 +170,30 @@ export const SitemapNode = z.strictObject({
 });
 export type SitemapNode = z.infer<typeof SitemapNode>;
 
+/** How a trade pack uses the common pack: what it leaves out, and which common questions are 必須 for the trade. */
+export const CommonUse = z.strictObject({
+  omit_questions: z.array(QuestionId).max(60).default([]),
+  omit_rules: z.array(Slug).max(60).default([]),
+  omit_sitemap: z.array(Slug).max(60).default([]),
+  must: z.array(QuestionId).max(60).default([]),
+});
+
+/**
+ * The production brief (制作指示, spec.md §0). A pack with a brief has an OPEN structure: the spec proposes no page
+ * skeleton; the producer derives pages and shapes from the customers' errands.
+ */
+export const BriefDef = z.strictObject({
+  /** The ranked multi question: the customers' errands. */
+  errands_q: QuestionId,
+  /** For each errand option: when the customer is done, and the answers it needs. */
+  errands: z.array(z.strictObject({ value: Slug, done_when: z.string().trim().min(1).max(200), needs: z.array(QuestionId).max(10) })).min(1),
+  /** Free-text questions quoted verbatim (labelled) at the top of the brief. */
+  quotes: z.array(QuestionId).min(1).max(8),
+  /** The agreed limits the producer works within. Published wording only. */
+  frame: z.array(z.string().trim().min(1).max(300)).min(1).max(12),
+});
+export type BriefDef = z.infer<typeof BriefDef>;
+
 export const BankPack = z.strictObject({
   schema: z.literal(BANK_SCHEMA),
   /** "common" for the questions every trade shares; otherwise the trade's slug (e.g. automotive). */
@@ -158,6 +205,8 @@ export const BankPack = z.strictObject({
   questions: z.array(Question).max(300),
   rules: z.array(Rule).max(300),
   sitemap: z.array(SitemapNode).max(60),
+  common: CommonUse.optional(),
+  brief: BriefDef.optional(),
 });
 export type BankPack = z.infer<typeof BankPack>;
 
@@ -170,6 +219,7 @@ export type Bank = {
   questions: Question[];
   rules: Rule[];
   sitemap: SitemapNode[];
+  brief?: BriefDef;
 };
 
 // ---------- the per-case answer record (private store only) ----------

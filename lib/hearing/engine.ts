@@ -8,6 +8,7 @@ import { forbiddenWording } from "./wording";
 import {
   Answer,
   BankPack,
+  BRIEF_SECTIONS,
   FIRST_MEETING_AREAS,
   HearingRecord,
   LATER_AREAS,
@@ -40,15 +41,55 @@ function conditionRefs(c: Condition): { q: string; values: string[] }[] {
   return [{ q: c.q, values: [c.is, c.has, ...(c.in ?? []), ...(c.has_any ?? [])].filter((v): v is string => typeof v === "string") }];
 }
 
+/** The common pack as this trade uses it (pack.common): without the omitted parts, with the trade's 必須 marks. */
+function commonFor(common: BankPack, pack: BankPack): BankPack {
+  const u = pack.common;
+  if (!u) return common;
+  return {
+    ...common,
+    questions: common.questions.filter((q) => !u.omit_questions.includes(q.id)).map((q) => (u.must.includes(q.id) ? { ...q, must: true } : q)),
+    rules: common.rules.filter((r) => !u.omit_rules.includes(r.id)),
+    sitemap: common.sitemap.filter((n) => !u.omit_sitemap.includes(n.id)),
+  };
+}
+
+/** Every omitted / marked name exists, and nothing kept in common still refers to something omitted. */
+function commonUseProblems(common: BankPack, pack: BankPack): Finding[] {
+  const u = pack.common;
+  if (!u) return [];
+  const out: Finding[] = [];
+  const unknown = (names: string[], have: string[], path: string) => names.filter((n) => !have.includes(n)).forEach((n) => out.push({ code: "COMMON_NAME_UNKNOWN", path, message: n }));
+  unknown([...u.omit_questions, ...u.must], common.questions.map((q) => q.id), "common.questions");
+  unknown(u.omit_rules, common.rules.map((r) => r.id), "common.rules");
+  unknown(u.omit_sitemap, common.sitemap.map((n) => n.id), "common.sitemap");
+  const kept = commonFor(common, pack);
+  const check = (ids: string[], path: string) => ids.filter((id) => u.omit_questions.includes(id)).forEach((id) => out.push({ code: "COMMON_DEPENDS_ON_OMITTED", path, message: id }));
+  const refs = (c: Condition | undefined) => (c ? conditionRefs(c).map((r) => r.q) : []);
+  for (const q of kept.questions) check(refs(q.when), q.id);
+  for (const r of kept.rules) {
+    check(refs(r.when), r.id);
+    for (const s of RULE_SECTIONS) for (const t of r.add[s] ?? []) {
+      check([...t.text.matchAll(/\{labels:([a-z0-9_.]+)\}/g)].map((m) => m[1]), `${r.id}.${t.key}`);
+      if (t.page && !kept.sitemap.some((n) => n.id === t.page)) out.push({ code: "COMMON_DEPENDS_ON_OMITTED", path: `${r.id}.${t.key}`, message: t.page });
+    }
+  }
+  for (const n of kept.sitemap) {
+    check([...refs(n.when), ...(n.each ? [n.each] : [])], n.id);
+    if (n.parent !== null && !kept.sitemap.some((x) => x.id === n.parent)) out.push({ code: "COMMON_DEPENDS_ON_OMITTED", path: n.id, message: n.parent });
+  }
+  return out;
+}
+
 /**
  * Validates one pack against itself and the packs before it (`earlier`: e.g. common for a trade pack).
  * Returns the problems (empty = valid). The registry refuses a pack with problems.
  */
-export function validatePack(input: unknown, earlier: BankPack[] = []): { pack: BankPack | null; problems: Finding[]; warnings: Finding[] } {
+export function validatePack(input: unknown, earlierIn: BankPack[] = []): { pack: BankPack | null; problems: Finding[]; warnings: Finding[] } {
   const parsed = BankPack.safeParse(input);
   if (!parsed.success) return { pack: null, problems: parsed.error.issues.map((i) => ({ code: "BANK_SCHEMA", path: i.path.join("."), message: i.message })), warnings: [] };
   const pack = parsed.data;
-  const problems: Finding[] = [];
+  const problems: Finding[] = earlierIn.flatMap((e) => (e.trade === "common" ? commonUseProblems(e, pack) : []));
+  const earlier = earlierIn.map((e) => (e.trade === "common" ? commonFor(e, pack) : e));
   const warnings: Finding[] = [];
   const known = new Map<string, Question>();
   for (const e of earlier) for (const q of e.questions) known.set(q.id, q);
@@ -73,6 +114,8 @@ export function validatePack(input: unknown, earlier: BankPack[] = []): { pack: 
     if (q.kind === "text" && q.options) problems.push({ code: "TEXT_WITH_OPTIONS", path: p });
     if (q.kind !== "text" && !q.options) problems.push({ code: "CHOICE_WITHOUT_OPTIONS", path: p });
     if (q.options && new Set(q.options.map((o) => o.value)).size !== q.options.length) problems.push({ code: "OPTION_DUPLICATE", path: p });
+    if ((q.ranked || q.max !== undefined) && q.kind !== "multi") problems.push({ code: "RANK_ON_NON_MULTI", path: p });
+    if (q.group && !q.row) problems.push({ code: "GROUP_WITHOUT_ROW", path: p });
     if (q.phase === "first_meeting" && !(FIRST_MEETING_AREAS as readonly string[]).includes(q.area))
       problems.push({ code: "FIRST_MEETING_AREA", path: p, message: "the first meeting asks purpose / structure / publishing / update only (SR-SALES-002)" });
     if (q.phase === "later_collection" && !(LATER_AREAS as readonly string[]).includes(q.area) && !(FIRST_MEETING_AREAS as readonly string[]).includes(q.area))
@@ -104,6 +147,7 @@ export function validatePack(input: unknown, earlier: BankPack[] = []): { pack: 
     ruleIds.add(r.id);
     checkCond(r.when, `${p}.when`, known);
     for (const s of RULE_SECTIONS) {
+      if (r.add[s] && !pack.brief && BRIEF_SECTIONS.includes(s)) problems.push({ code: "BRIEF_SECTION_WITHOUT_BRIEF", path: `${p}.${s}` });
       for (const t of r.add[s] ?? []) {
         if (keys.has(`${s}:${t.key}`)) problems.push({ code: "ITEM_KEY_DUPLICATE", path: `${p}.${s}`, message: t.key });
         keys.add(`${s}:${t.key}`);
@@ -126,10 +170,21 @@ export function validatePack(input: unknown, earlier: BankPack[] = []): { pack: 
       }
     }
   });
+  if (pack.brief) {
+    const b = pack.brief;
+    const eq = known.get(b.errands_q);
+    if (!eq || eq.kind !== "multi" || !eq.ranked) problems.push({ code: "BRIEF_ERRANDS_QUESTION", path: "brief.errands_q", message: b.errands_q });
+    const values = (eq?.options ?? []).map((o) => o.value);
+    // every errand option has its own end condition, once
+    if ([...values].sort().join() !== b.errands.map((e) => e.value).sort().join()) problems.push({ code: "BRIEF_ERRANDS_MISMATCH", path: "brief.errands" });
+    for (const e of b.errands) for (const id of e.needs) if (!known.has(id)) problems.push({ code: "BRIEF_QUESTION_UNKNOWN", path: `brief.errands.${e.value}`, message: id });
+    for (const id of b.quotes) if (known.get(id)?.kind !== "text") problems.push({ code: "BRIEF_QUOTE_NOT_TEXT", path: "brief.quotes", message: id });
+  }
   return { pack, problems, warnings };
 }
 
-export function mergeBank(common: BankPack, trade: BankPack): Bank {
+export function mergeBank(commonIn: BankPack, trade: BankPack): Bank {
+  const common = commonFor(commonIn, trade);
   return {
     trade: trade.trade,
     label: trade.label,
@@ -138,6 +193,7 @@ export function mergeBank(common: BankPack, trade: BankPack): Bank {
     questions: [...common.questions, ...trade.questions],
     rules: [...common.rules, ...trade.rules],
     sitemap: [...common.sitemap, ...trade.sitemap],
+    ...(trade.brief ? { brief: trade.brief } : {}),
   };
 }
 
@@ -298,7 +354,8 @@ export function valueText(q: Question, v: AnswerValue): string {
   if (v === null) return "未定";
   if (q.kind === "text") return String(v);
   const label = (x: string) => q.options?.find((o) => o.value === x)?.label ?? x;
-  return Array.isArray(v) ? v.map(label).join("、") : label(v);
+  if (Array.isArray(v)) return v.map((x, i) => (q.ranked ? `${i + 1}. ${label(x)}` : label(x))).join("、");
+  return label(v);
 }
 
 // ---------- record rules ----------
@@ -330,6 +387,7 @@ export function checkRecord(input: unknown, bank: Bank): { record: HearingRecord
       if (q.kind === "single" && (typeof a.value !== "string" || !q.options!.some((o) => o.value === a.value))) err("VALUE_OPTION_UNKNOWN", p);
       if (q.kind === "multi" && (!Array.isArray(a.value) || a.value.some((v) => !q.options!.some((o) => o.value === v)))) err("VALUE_OPTION_UNKNOWN", p);
     }
+    if (q.max !== undefined && Array.isArray(a.value) && a.value.length > q.max) err("VALUE_TOO_MANY", p, `at most ${q.max}`);
     // the case ledger's hearing rules, the same codes (lib/case-ledger/check.ts)
     if (a.status === "confirmed") {
       if (!a.decided_by || !a.decided_on) err("CONFIRMED_WITHOUT_DECIDER", p, "a confirmed answer needs decided_by (customer/owner) and decided_on");

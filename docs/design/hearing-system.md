@@ -1,7 +1,7 @@
 # ヒアリングの仕組み（P0-A）と、回答から作る制作仕様（P0-B）
 
 - 位置づけ: 2026-11-30 のオーナー方針（見込み客 → ヒアリング → 仕様 → 素材 → 制作 → 納品 → 請求 → 入金 → 利益 を標準にする）のうち、**ヒアリング → 仕様**の部分。`cms-seo-trade-generalization.md` §9 の「ヒアリングの結果（事実）→ 制作仕様」を、コードとして最初に形にしたもの。
-- 範囲: **自動車（コーティング・フィルム・板金塗装）**だけを通しで作った。ほかの業種は対象外で、足す場所（§6）だけを用意した。
+- 範囲: **自動車（コーティング・フィルム・板金塗装）**を通しで作り、2026-12-27 に**パン屋・焼菓子店・カフェ**を足した（§6.1）。ほかの業種は足す場所（§6）だけを用意した。どの業種も、実案件ではまだ使っていない。
 - 事前承認の範囲: 架空のデータとローカルのコード、テスト、feature ブランチへの push。**承認されていないもの**: 実案件での利用の開始、お客様への送付、価格・契約条件の決定。この文書は承認でも約束でもない。
 - 実装: `lib/hearing/`（schema・engine・spec・documents・wording・store・banks）、中立のファイル部品 `lib/private-store/fs.ts`、台帳の関所つきの API `appendHearingRows`（`lib/case-ledger/store.ts`）、CLI `scripts/hearing/cli.ts`、テスト `tests/unit/hearing/`（架空の案件 `CASEF-202612-001` だけ）。
 - 正本の研究: `docs/design/info-structure-research/README.md`・`automotive.md`（質問の【初回】／【後日の回収】、構成案、CMS の collection）。
@@ -147,16 +147,27 @@
 |---|---|---|
 | 美容 | 人物写真の同意、予約ポータルとの関係、体調の質問 | salon |
 | 外構・工務店 | 施主の特定を防ぐ実績の欄、段階別の流れ | builder |
-| 飲食 | 営業時間・季節の品・外部予約 | bakery・cafe・restaurant |
+| 飲食（パン屋・焼菓子店・カフェは §6.1 で済み。残りはレストラン） | 営業時間・季節の品・外部予約 | restaurant |
 | 専門加工 | 何が作れるか、図面と形式、守秘 | （台帳の trade に無い。足すなら台帳の変更） |
 
 注意: 業種の規則で新しい CMS の欄や collection を出すときは、`cms-seo-trade-generalization.md` §9 のとおり、profile の既にある鍵に対応するものだけを仕様に書き、新しい欄はコードの変更（試験つき）として扱う。
+
+### 6.1 パン屋・焼菓子店・カフェ（`banks/food.ts`、2026-12-27）
+
+- 業種の名前は `bakery`・`sweets`（台帳の trade は `baked_goods`）・`cafe`。1 つのファイルの部品から 3 つの束を作る。
+- **骨組みを決めない**: サイトマップの節点を持たず、仕様の先頭に「§0 制作指示」（`lib/hearing/brief.ts`）を書く。中身は、食い違い・足りない必須・お客様の言葉（そのまま引用、印つき）・客の用事（多い順、終わりの条件、要る事実の状態）・店が変える物・使ってよい写真・作らない物・公開頁の枠。押す回数と形は制作担当が書く空欄。§0.3 の引用は、自由記述がヒアリングの結果の表の外に出る唯一の場所（`pack.brief.quotes` に書いた質問だけ。生成した文には混ぜない）。
+- 質問の束に足した任意の欄: `must`（必須）・`ranked`／`max`（順番のある複数選択、上限）・`group`／`row`（紙では 1 つの表）・`lines`・`when_text`・`plain`（紙の言い方）。束には `common`（共通の束のうち使わない質問・規則・節点と、必須にする共通の質問）と `brief`。自動車の束はどれも使わず、仕様は前と同じ。
+- 規則の節に `conflicts`・`changes`・`photo_use`・`not_to_make` を足した（`brief` のある束だけ）。食い違いは、選択の答えどうしだけを見る。言葉の中の食い違いは人が読む。
+- 紙: `sheet --trade bakery --format html`（`lib/hearing/sheet-html.ts`。A4・書く欄つき・JS なし。最後の 1 枚は記録する人の控えで、お店に渡さない）。
+- 客のスマートフォンで答えるチャット（SR6）との役目: こちらは対面で聞く紙と制作指示書、SR6 は成約後の答え・確認。同じ事を聞く質問は名前と値をそろえ、`intake-prefill` が同じ意味の答えだけを書き出す（`lib/hearing/intake-map.ts`）。意味のちがう物は「聞き直す」に理由つきで出す。SR6 側の取り込み口はまだ無い。
 
 ## 7. CLI
 
 ```
 npx tsx scripts/hearing/cli.ts trades
 npx tsx scripts/hearing/cli.ts sheet --trade automotive [--phase first_meeting|later_collection]  > sheet.md
+npx tsx scripts/hearing/cli.ts sheet --trade bakery --format html  > sheet.html
+npx tsx scripts/hearing/cli.ts intake-prefill --case ID   # 客のチャットへ渡せる答え（JSON。お客様の言葉を含む）
 npx tsx scripts/hearing/cli.ts start --case CASE-202612-001 --trade automotive --on 2026-12-05 --by owner
 npx tsx scripts/hearing/cli.ts next --case ID [--phase later_collection] [--limit 5]
 npx tsx scripts/hearing/cli.ts answer --case ID --q automotive.services --value "coating,板金塗装" \
@@ -185,7 +196,7 @@ npx tsx scripts/hearing/cli.ts sync-ledger --case ID --by owner
 
 ## 9. 限界と、まだしていないこと
 
-- 自動車だけ。共通の質問が他の業種でもそのまま使えるかは、次の業種を足すときに確かめる。
+- 共通の質問は、飲食では 9 問をそのまま使えなかった（目的・スタッフ・お客様の声・価格・税・LINE の用途と作り方・更新したいもの・頻度）。飲食の束は `common.omit_questions` で外し、業種の言葉で聞く。
 - **実案件ではまだ使っていない**。質問の言い回し・数・初回の長さは、オーナーが実際の商談で 1 回使ってから直す前提。
 - 規則は「足す」だけで、項目どうしの矛盾は検出しない（例外: 価格を事例ごとに出すのに実績の欄に金額が無いときは確認のタスクを出す）。
 - 仕様 → trade profile（`ShopProfile`・`SiteSeo`）→ CMS の設定への自動の変換は、まだ作っていない（§1 の次の段）。

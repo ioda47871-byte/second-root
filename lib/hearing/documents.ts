@@ -34,7 +34,7 @@ export function buildRequestMessage(spec: Spec): string {
     ...block("ご用意いただきたい写真", photos),
     ...block("お教えいただきたいこと", facts),
   ];
-  if (photos.length) lines.push("写真に人やほかの方のお車が写っている場合は、掲載してよいかを先にご確認いただけますと幸いです。", "");
+  if (photos.length) lines.push(`写真に${spec.brief ? "人" : "人やほかの方のお車"}が写っている場合は、掲載してよいかを先にご確認いただけますと幸いです。`, "");
   lines.push(
     "まだ決まっていないことや、お分かりにならないことは、そのままお知らせください。こちらで「未確認」として控え、改めてご相談させてください。",
     "お送りいただく方法は、ご都合のよい方法をお知らせください。",
@@ -48,7 +48,7 @@ export function buildRequestMessage(spec: Spec): string {
 
 // ---------- the printable question sheet ----------
 
-function describeCondition(c: Condition, bank: Bank, num: Map<string, number>): string {
+export function describeCondition(c: Condition, bank: Bank, num: Map<string, number>): string {
   if ("all" in c) return c.all.map((x) => describeCondition(x, bank, num)).join(" かつ ");
   if ("any" in c) return c.any.map((x) => describeCondition(x, bank, num)).join(" または ");
   if ("not" in c) return `「${describeCondition(c.not, bank, num)}」でない`;

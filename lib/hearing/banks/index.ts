@@ -12,12 +12,15 @@ import { HearingError, mergeBank, validatePack, type Finding } from "../engine";
 import type { Bank, BankPack } from "../schema";
 import { AUTOMOTIVE_PACK } from "./automotive";
 import { COMMON_PACK } from "./common";
+import { BAKERY_PACK, CAFE_PACK, SWEETS_PACK } from "./food";
 
 export const TRADE_PACKS: Record<string, unknown> = {
   automotive: AUTOMOTIVE_PACK,
+  bakery: BAKERY_PACK,
+  cafe: CAFE_PACK,
+  sweets: SWEETS_PACK, // 焼菓子店・菓子店 (the case ledger's trade: baked_goods)
   // beauty: BEAUTY_PACK,              (not yet: info-structure-research/beauty.md)
   // exterior_builder: EXTERIOR_PACK,  (not yet)
-  // food: FOOD_PACK,                  (not yet)
 };
 
 function loadCommon(): BankPack {

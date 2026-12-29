@@ -12,7 +12,7 @@ export const COMMON_PACK = {
   trade: "common",
   label: "全業種共通",
   ledger_trade: null,
-  version: "2026-11-30.1",
+  version: "2026-12-27.1",
   questions: [
     // ---- 目的 ----
     {
@@ -41,6 +41,7 @@ export const COMMON_PACK = {
       reserved: true,
       kind: "text",
       prompt: "主に来てほしいお客様はどんな方ですか（お客様の言葉のまま）",
+      plain: "おもに、どんな方に来てほしいですか",
       help: "地域・用途・年代など。制作側が言い換えない。",
     },
     {
@@ -51,6 +52,7 @@ export const COMMON_PACK = {
       reserved: true,
       kind: "text",
       prompt: "公開の時期について、ご希望はありますか",
+      plain: "いつごろ公開したい、というご希望はありますか",
       help: "ご希望を聞くだけ。制作側はその場で日程を約束しない（日程は契約の条件としてオーナーが決める）。",
     },
     {
@@ -73,6 +75,7 @@ export const COMMON_PACK = {
       topic: "content",
       kind: "multi",
       prompt: "今のホームページから残したいものは何ですか",
+      when_text: "今ホームページがあるお店だけ",
       when: { q: "common.existing_site", is: "has" },
       options: [
         { value: "domain", label: "アドレス（ドメイン）" },
@@ -92,6 +95,7 @@ export const COMMON_PACK = {
       reserved: true,
       kind: "text",
       prompt: "今のホームページや SNS で困っていることはありますか",
+      when_text: "今ホームページかSNSがあるお店だけ",
       when: { q: "common.existing_site", in: ["has", "sns_only"] },
     },
     // ---- 情報構造 ----
@@ -102,6 +106,7 @@ export const COMMON_PACK = {
       topic: "other",
       kind: "multi",
       prompt: "お客様からの連絡は、どの方法で受けたいですか",
+      plain: "お客さまからの連絡は、どの方法で受けたいですか（いくつでも）",
       options: [
         { value: "tel", label: "電話" },
         { value: "form", label: "問い合わせフォーム" },
@@ -117,6 +122,7 @@ export const COMMON_PACK = {
       topic: "other",
       kind: "single",
       prompt: "LINE 公式アカウントはありますか",
+      plain: "お店のLINE公式アカウントはありますか",
       options: [
         { value: "none", label: "ない（使わない）" },
         { value: "has", label: "ある" },
@@ -193,6 +199,7 @@ export const COMMON_PACK = {
       topic: "hours_access",
       kind: "single",
       prompt: "住所はどこまで載せますか",
+      plain: "ホームページに、住所はどこまで載せますか",
       options: [
         { value: "full", label: "番地まで載せる" },
         { value: "city", label: "市区町村まで" },
@@ -232,6 +239,7 @@ export const COMMON_PACK = {
       topic: "cms",
       kind: "single",
       prompt: "公開した後、情報を更新するのはどなたですか",
+      plain: "できあがったあと、中身を直すのはどなたですか",
       options: [
         { value: "shop", label: "お店が自分で" },
         { value: "producer", label: "制作側に頼む" },
@@ -278,6 +286,7 @@ export const COMMON_PACK = {
       topic: "hours_access",
       kind: "text",
       prompt: "営業時間・定休日・電話を受けられる時間",
+      plain: "営業時間・お休みの日・電話に出られる時間",
       ask: "営業時間・定休日と、お電話を受けられる時間帯",
     },
     {
@@ -287,6 +296,8 @@ export const COMMON_PACK = {
       topic: "domain",
       kind: "single",
       prompt: "使いたいアドレス（ドメイン）はありますか",
+      plain: "使いたいホームページの住所（ドメイン。○○.com など）はありますか",
+      when_text: "今の住所をそのまま使うお店は書かなくてよい",
       when: { not: { q: "common.keep_from_site", has: "domain" } },
       ask: "ホームページのアドレス（ドメイン）について、お持ちのもの・ご希望があればその内容",
       options: [
@@ -302,6 +313,8 @@ export const COMMON_PACK = {
       topic: "domain",
       kind: "single",
       prompt: "今のホームページのドメイン・サーバーの契約者",
+      plain: "今のホームページの契約をしているのはどなたですか",
+      when_text: "今ホームページがあるお店だけ",
       when: { q: "common.existing_site", is: "has" },
       ask: "今のホームページのドメイン・サーバーをどなたが契約しているか（お分かりの範囲で）",
       options: [
@@ -317,6 +330,8 @@ export const COMMON_PACK = {
       topic: "other",
       kind: "text",
       prompt: "LINE 公式アカウントの友だち追加用の ID（@ から始まるもの）",
+      plain: "LINE公式アカウントのID（@から始まるもの）",
+      when_text: "LINE公式アカウントがあるお店だけ",
       when: { q: "common.line_account", is: "has" },
       ask: "LINE 公式アカウントの友だち追加用の ID（@ から始まるもの）",
     },
@@ -341,6 +356,8 @@ export const COMMON_PACK = {
       topic: "cms",
       kind: "text",
       prompt: "更新の画面を使う方の人数と役割",
+      plain: "ホームページを直す方は何人ですか。使うのはスマートフォンですか、パソコンですか",
+      when_text: "お店が自分で直す場合だけ",
       when: { q: "common.updater", in: ["shop", "both"] },
       ask: "更新の画面を使う方の人数と、それぞれの役割",
     },
