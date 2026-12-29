@@ -14,6 +14,20 @@
  */
 import { parseCaseId, TIME_KINDS, TIME_PURPOSES, type CaseRecord } from "./schema";
 
+/** An addition ordered after the contract (「追加 X-0001」 + the change row's id): priced and invoiced apart from the contract. */
+export const isAddition = (d: { label: string | null }) => /^追加 X-\d{4}(?!\d)/.test(d.label ?? "");
+
+/**
+ * Signed contracts in force: one that a later signed contract points to (related_doc_id) is superseded by it (an amendment).
+ * An addition replaces another addition, never the main contract it points to.
+ */
+export function currentContracts(documents: CaseRecord["documents"]): CaseRecord["documents"] {
+  const signed = documents.filter((d) => d.kind === "contract" && d.status === "signed");
+  const additions = new Set(signed.filter(isAddition).map((d) => d.id));
+  const superseded = new Set(signed.map((d) => d.related_doc_id).filter((id, i) => id !== null && (!isAddition(signed[i]) || additions.has(id))));
+  return signed.filter((d) => !superseded.has(d.id));
+}
+
 type Kind = (typeof TIME_KINDS)[number];
 type Purpose = (typeof TIME_PURPOSES)[number];
 export type Basis = "measured" | "estimated" | "mixed" | "none";
@@ -90,10 +104,7 @@ export function summarizeCase(r: CaseRecord): CaseSummary {
     else costE += e.amount_jpy;
   }
 
-  // a signed contract that a later signed contract points to (related_doc_id) is superseded by it (an amendment)
-  const signedAll = r.documents.filter((d) => d.kind === "contract" && d.status === "signed");
-  const superseded = new Set(signedAll.map((d) => d.related_doc_id).filter((x): x is string => x !== null));
-  const signed = signedAll.filter((d) => !superseded.has(d.id) && d.amount_jpy_tax_included !== null);
+  const signed = currentContracts(r.documents).filter((d) => d.amount_jpy_tax_included !== null);
   const contracted = signed.length > 0 ? signed.reduce((s, d) => s + (d.amount_jpy_tax_included ?? 0), 0) : null;
   const invoiced = r.documents
     .filter((d) => d.kind === "invoice" && !["void", "not_started", "drafted", "rejected"].includes(d.status))

@@ -87,7 +87,7 @@
 | 作業時間 | `date`・`minutes`・**`kind`（誰の時間）×`purpose`（何のため）**・`stage`（S1〜S7・D1〜D10・OTHER）・`actor`・`basis`・`started_at` / `ended_at`・`ai_pool`・`ai_runs` | §4.3 |
 | 経費 | `amount_jpy`・`category`・`paid_by`（second_root / customer）・`reimbursable`・`basis`・`receipt_ref`・`entered_by` | Claude が入れるのは領収書があるときだけ（`EXPENSE_WITHOUT_RECEIPT`）。お客様が払ったものは費用に入れないが、忘れないように記録する |
 | 書類（見積・契約・請求・領収） | `kind`・**`status`**（not_started / drafted / sent / accepted / signed / rejected / void / paid）・`label`（着手金・残金など）・`amount_jpy_tax_included`・`entered_by`・`issued_on`・`due_on`・`related_doc_id`・`doc_ref` | **状態だけを持ち、条件は持たない**。条件の文面は `doc_ref` が指す非公開の書類にある。金額はオーナーだけ（`AMOUNT_NOT_OWNER_ENTERED`）。お客様の判断の記録（見積の accepted・契約の signed・請求の paid、契約は下書き not_started / drafted より先の状態全て）も Claude は記録しない（`CUSTOMER_APPROVAL_BY_CLAUDE`）。期日と名目（着手金など）も条件なので、Claude の行では `doc_ref` が要る（`CONTRACT_JUDGEMENT_WITHOUT_EVIDENCE`）。送付以降は発行日が要る |
-| 入金 | `invoice_id`・`received_on`・`amount_jpy`・`method`・`confirmed_by`（owner だけ） | 請求書を指す（`PAYMENT_INVOICE_UNKNOWN`）。請求額を超えると注意 |
+| 入金 | `invoice_id`・`received_on`・`amount_jpy`・`method`・`confirmed_by`（owner だけ） | 請求書を指す（`PAYMENT_INVOICE_UNKNOWN`）。請求額を超えると注意。**段階を delivered（引き渡し）にするには、今の契約の金額ぶんの入金がその日までに要る**（`DELIVERED_BEFORE_PAYMENT`、オーナー決定 2026-12-29。後払いの例外は無い）。契約後の追加は、契約も請求も名目を「追加 X-0001」（仕様変更の行の ID）で始める。どちらの側にも数えず、元の契約を置き換えない。「追加」を含むのにこの形でない名目や、本体の請求の合計が契約額（減額した時は前の契約額）を超える時、入金のある請求の金額が空の時は、直すまで引き渡せない。無効・断られた請求への入金と、請求額を超えた分は数えない。**限界**: 名目に「追加」と書かない追加が残金と同じ額以下で、残金の請求も記録していないと、見分けられない。返金の欄は無いので、返金した案件は人が見る。先の日付の引き渡し（`DELIVERED_IN_FUTURE`）と、引き渡しの無い closed（`CLOSED_WITHOUT_DELIVERY`）も断る。前から delivered の案件はそのまま書ける。paid への段階は、入金の合計とは照らさない |
 | 改善メモ | `area`・`observation`・`proposal`・`private_detail`（非公開）・`public_summary`（匿名）・`publishable` | 公開してよい行には匿名の要約が要り、名前・連絡先・URL・金額・住所が入っていると拒否（`LEARNING_NOT_ANONYMOUS`、§7） |
 
 ### 4.3 作業時間: 誰の時間 × 何のため
@@ -176,7 +176,7 @@
 | オーナーの時間 | 案件分 = 営業 + この案件の制作。研究開発込み = 案件分 + 初回の研究開発 + 再利用できる資産 |
 | AI | 時間・実行回数・利用枠ごとの分と回数。現金の費用は常に 0（現金は経費の表） |
 | 費用 | Second Root が払った経費（実測と見積を分ける）。お客様が払ったものは別に表示 |
-| 売上 | **入金の合計（実測）**。契約額（署名済みの契約の金額。後の署名済みの契約が `related_doc_id` で指す契約は、変更契約で置き換えられたものとして数えない）と請求額（下書き・無効・断られた請求は除く）は別に表示。入金が無ければ「不明」 |
+| 売上 | **入金の合計（実測）**。契約額（署名済みの契約の金額。後の署名済みの契約が `related_doc_id` で指す契約は、変更契約で置き換えられたものとして数えない。名目が「追加 X-0001」の契約は、本体を置き換えずに足し、追加どうしだけ置き換える）と請求額（下書き・無効・断られた請求は除く）は別に表示。入金が無ければ「不明」 |
 | 利益 | 入金 −（課税事業者なら、入金に含まれる消費税 = 入金 × 10/110 の切り捨て、`output_tax_in_revenue_jpy`）− 費用。**固定費の前**。課税事業者のときも費用は税込のままで、仕入税額控除は入れない（注意 `COSTS_TAX_INCLUDED_NO_INPUT_CREDIT`）。**これは納める消費税の額ではない**（それはオーナー・税理士が計算する）。消費税の扱いが unknown なら税込のままで計算して注意を出す |
 | 時間あたり | 利益 ÷ オーナーの時間（案件分 / 研究開発込み の 2 つ）。AI の時間とお客様待ちは割る数に入れない |
 | その他 | 使った修正回数（承認・完了で修正に数えるもの）、ヒアリングの確定 / 提案 / 未確定 の数（置き換えられた行は除く）、素材の状態と権利の未確認の数 |

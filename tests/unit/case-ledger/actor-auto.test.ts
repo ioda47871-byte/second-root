@@ -171,10 +171,17 @@ describe("store: owner-only writes go through the gate; nothing is written when 
     fictional(root);
     expect(() => setStage(root, ID, "meeting", "2026-12-03", "owner", null, { ownerGate: noTty })).toThrow("OWNER_CONFIRMATION_NEEDS_TTY");
     expect(setStage(root, ID, "meeting", "2026-12-03", "owner", null, { ownerGate: tty() }).record.stage).toBe("meeting");
-    for (const s of ["contracted", "paid", "closed", "lost", "cancelled"] as const) {
+    for (const s of ["contracted", "paid", "lost", "cancelled"] as const) {
       expect(() => setStage(root, ID, s, "2026-12-04", "owner", null, { ownerGate: noTty })).toThrow("OWNER_CONFIRMATION_NEEDS_TTY");
     }
     expect(loadCase(root, ID).stage).toBe("meeting");
+    // closing needs a hand-over first (CLOSED_WITHOUT_DELIVERY): the same confirmation, on a case already handed over
+    const other = tmpRoot();
+    const rec = fictional(other).record;
+    const delivered = { ...rec, stage: "delivered", stage_history: [...rec.stage_history, { stage: "delivered", on: "2026-12-03", by: "owner", note: null }] };
+    writeFileSync(join(other, "cases", ID, "case.json"), JSON.stringify(delivered, null, 2));
+    expect(() => setStage(other, ID, "closed", "2026-12-04", "owner", null, { ownerGate: noTty })).toThrow("OWNER_CONFIRMATION_NEEDS_TTY");
+    expect(loadCase(other, ID).stage).toBe("delivered");
     expect(setStage(root, ID, "contracted", "2026-12-04", "owner", null, { ownerGate: makeOwnerGate(io([ID])) }).record.stage).toBe("contracted");
   });
   it("terms: a change is gated", () => {

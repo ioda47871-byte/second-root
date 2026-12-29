@@ -91,7 +91,7 @@
 | `add change`（仕様変更） | 提案の記録 | **承認**はオーナー | 仕様 §4.2 |
 | `add doc`（見積・契約・請求の状態） | 状態の記録。期日（`due_on`）か名目（`label`、着手金など）を Claude が入れるときだけ `doc_ref` が要る | **金額**はオーナーだけ | 仕様 §4.2 |
 | `add payment`（入金） | **できない** | オーナーだけ | 仕様 §4.4 |
-| `stage`（段階） | lead・meeting・proposal・production・delivered・invoiced | contracted・paid・closed・lost・cancelled はオーナーだけ | Claude の contracted は `STAGE_BY_CLAUDE_ACTOR` で拒否 |
+| `stage`（段階） | lead・meeting・proposal・production・invoiced・delivered（delivered は契約の全額の入金が済んでから） | contracted・paid・closed・lost・cancelled はオーナーだけ | Claude の contracted は `STAGE_BY_CLAUDE_ACTOR` で拒否 |
 | `to-xlsx`・`validate`・`aggregate`・`export-csv`・`learnings` | できる（読む・作り直す） | できる | 通る |
 | `from-xlsx --dry-run` | できる（形の誤りを先に見つける。オーナーの行は拒否と出るのが正しい） | できる | — |
 | `from-xlsx`（ブックの取り込み） | Claude 自身が書いたブックだけ取り込む（中身は普通の行: 作業時間・経費・未確定のヒアリングなど） | オーナーが書いたブックは**オーナー**が取り込む（記録者を正しく残すため） | — |
@@ -215,7 +215,7 @@
 
 ### 3.7 段階・書類・入金
 
-- 段階: Claude が `lead → meeting → proposal`、`production → delivered → invoiced` を `L stage --case CASE-202612-001 --to meeting --on 2026-12-05 --by claude` で。**contracted・paid・closed・lost・cancelled はオーナー**（例、1 行）:
+- 段階: Claude が `lead → meeting → proposal`、`production → invoiced`、オーナーが paid を記録した後に `delivered` を `L stage --case CASE-202612-001 --to meeting --on 2026-12-05 --by claude` で。**contracted・paid・closed・lost・cancelled はオーナー**（例、1 行）:
 
   ```bash
   sudo -u sr-designgen -H bash -lc 'cd /home/sr-designgen/work/sr-ledger-cli && npx tsx scripts/case-ledger/cli.ts stage --case CASE-202612-001 --to contracted --on 2026-12-10 --by owner'
