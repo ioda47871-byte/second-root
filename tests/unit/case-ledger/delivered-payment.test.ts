@@ -50,7 +50,7 @@ describe("hand-over needs the contract paid in full", () => {
   });
   it("stops at a paid invoice without an amount", () =>
     expect(why([pay("D-2", "2027-01-15"), pay("D-4", "2027-02-10", 16500)], [...docs.slice(0, 3), doc("D-4", "invoice", "sent", null, null)])).toContain("no amount on the paid invoice D-4"));
-  it("does not count what was paid beyond an invoice", () => expect(why([pay("D-2", "2027-01-15", 31500)])).toContain("15000 of 30000"));
+  it("does not count what was paid beyond an invoice", () => expect(why([pay("D-2", "2027-01-15", 31500)])).toMatch(/15000 of 30000 .*D-2 than invoiced: record one payment per invoice/));
   it("a contract reduced after it was paid does not get stuck", () => {
     const reduced = [...docs, doc("D-5", "contract", "signed", null, 25000, "D-1")];
     expect(why(both, reduced)).toBeNull();

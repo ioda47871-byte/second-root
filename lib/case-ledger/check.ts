@@ -48,7 +48,9 @@ export function unpaidForDelivery(r: Pick<CaseRecord, "documents" | "payments">,
   const got = invoices.reduce((a, d) => a + Math.min(paidTo(d.id), d.amount_jpy_tax_included ?? 0), 0);
   if (got >= amount) return null;
   const several = contracts.length > 1 ? "; an amended contract must point to the contract it replaces (related_doc_id)" : "";
-  return `received ${got} of ${amount} JPY for ${ids(contracts)}${several}`;
+  const over = invoices.filter((d) => paidTo(d.id) > (d.amount_jpy_tax_included ?? 0));
+  const split = over.length ? `; more was paid on ${ids(over)} than invoiced: record one payment per invoice` : "";
+  return `received ${got} of ${amount} JPY for ${ids(contracts)}${several}${split}`;
 }
 const ids = (rows: { id: string }[]) => rows.map((d) => d.id).join(", ");
 
