@@ -13,7 +13,7 @@
  * terms and the customer's wishes are never generated.
  */
 import { buildBrief, renderBrief, type Brief } from "./brief";
-import { effectiveValues, evaluate, questionById, questionStates, valueText } from "./engine";
+import { clashOf, effectiveValues, evaluate, questionById, questionStates, valueText } from "./engine";
 import {
   AREAS,
   AREA_LABEL,
@@ -124,11 +124,16 @@ export function generateSpec(bank: Bank, record: HearingRecord, opts: { now: str
     const s = stateOf.get(qid);
     return !!s && s.visible && !s.revived && s.answer?.status === "confirmed" && s.answer.value !== null;
   };
+  // food packs (brief): marks that cannot both be true are asked again, and until then nothing is made or left out on them
+  const clashes = bank.brief ? states.flatMap((s) => (s.visible && s.answer && clashOf(s.question, s.answer.value) ? [{ question: s.question, ...clashOf(s.question, s.answer.value)! }] : [])) : [];
+  const clashing = new Set(clashes.map((c) => c.question.id));
+  const settled = new Map([...values].map(([id, v]) => [id, clashing.has(id) ? null : v]));
   const render = (text: string) =>
     text.replace(/\{labels:([a-z0-9_.]+)\}/g, (_, qid: string) => {
       const s = stateOf.get(qid);
       if (!s || !s.visible) return "（対象外）";
       if (!s.answer || s.answer.value === null) return "（未確認）";
+      if (clashing.has(qid)) return "（印が食い違っている。聞き直す）";
       return valueText(s.question, s.answer.value);
     });
   const templateRefs = (text: string) => [...text.matchAll(/\{labels:([a-z0-9_.]+)\}/g)].map((m) => m[1]);
@@ -156,10 +161,15 @@ export function generateSpec(bank: Bank, record: HearingRecord, opts: { now: str
     }));
 
   // rules
-  const fired = bank.rules.filter((r) => evaluate(r.when, values));
   const bySection = Object.fromEntries(RULE_SECTIONS.map((s) => [s, [] as { item: GenItem; page?: string; only?: string[] }[]])) as Record<RuleSection, { item: GenItem; page?: string; only?: string[] }[]>;
-  for (const r of fired) {
+  for (const { question: q, alone, others } of clashes) {
+    const labels = (vs: string[]) => vs.map((v) => `「${valueText({ ...q, ranked: false }, [v])}」`).join("");
+    const text = `「${q.prompt}」の答えで、${labels([alone])}と${labels(others)}の両方に印がある。どちらが本当かを聞き直す。それまでは、どちらの形でも作らない`;
+    bySection.conflicts.push({ item: item(`both_${q.id.split(".").pop()}`, text, [q.id]) });
+  }
+  for (const r of bank.rules) {
     for (const s of RULE_SECTIONS) {
+      if (!r.add[s] || !evaluate(r.when, s === "conflicts" ? values : settled)) continue;
       for (const t of r.add[s] ?? []) bySection[s].push({ item: item(t.key, t.text, refs(r.when), { note: t.note, ask: t.ask }), page: t.page, only: t.only });
     }
   }

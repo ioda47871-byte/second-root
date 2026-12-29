@@ -10,9 +10,9 @@
  * same option values, so an answer given in person is not asked again (lib/hearing/intake-map.ts).
  * DATA ONLY: validated by lib/hearing/engine.ts validatePack when registered (banks/index.ts).
  */
-import type { BankPack, BriefDef, Question, Rule } from "../schema";
+import type { BankPack, BriefDef, Condition, Question, Rule } from "../schema";
 
-type Opt = { value: string; label: string };
+type Opt = NonNullable<Question["options"]>[number];
 type Trade = {
   trade: "bakery" | "sweets" | "cafe";
   label: string;
@@ -26,6 +26,8 @@ type Trade = {
   first: Question[];
   later: Question[];
   rules: Rule[];
+  /** Choices that only make sense when the shop takes orders ahead (question name, option, conflict key). */
+  needs_order: { q: string; value: string; key: string; what: string }[];
 };
 
 const OFTEN = ["daily", "weekly"];
@@ -166,7 +168,7 @@ function foodPack(t: Trade): BankPack {
         { value: "line", label: "LINE" },
         { value: "instagram", label: "Instagramなどのメッセージ" },
         { value: "external", label: "外の予約サービス" },
-        { value: "none_needed", label: "受けていない" },
+        { value: "none_needed", label: "受けていない", alone: true, goes_with: ["want_system"] },
         { value: "want_system", label: "ホームページの中で予約できるようにしたい" },
       ],
     },
@@ -242,8 +244,8 @@ function foodPack(t: Trade): BankPack {
         { value: "card", label: "クレジットカード" },
         { value: "qr", label: "スマホ決済（QRコード）" },
         { value: "e_money", label: "電子マネー・交通系" },
-        { value: "cash_only", label: "現金だけ（カードは使えないと書く）" },
-        { value: "not_mention", label: "支払いのことは載せない" },
+        { value: "cash_only", label: "現金だけ（カードは使えないと書く）", alone: true, goes_with: ["cash"] },
+        { value: "not_mention", label: "支払いのことは載せない", alone: true },
       ],
     },
     {
@@ -275,7 +277,7 @@ function foodPack(t: Trade): BankPack {
         { value: "pro", label: "写真屋さん・知り合いに撮ってもらった写真がある" },
         { value: "customers", label: "お客さまや取材の人が撮った写真がある" },
         { value: "will_take", label: "これからお店で撮る" },
-        { value: "none", label: "無い" },
+        { value: "none", label: "無い", alone: true, goes_with: ["will_take"] },
       ],
     },
     {
@@ -293,6 +295,7 @@ function foodPack(t: Trade): BankPack {
         { value: "making", label: "作っているところ・道具" },
         { value: "hands", label: "働く人の手や後ろ姿" },
         { value: "faces", label: "働く人の顔（本人がよいと言った人だけ）" },
+        { value: "none", label: "どれも無い（写真は載せない）", alone: true },
       ],
     },
     {
@@ -343,13 +346,14 @@ function foodPack(t: Trade): BankPack {
       kind: "single",
       when: { q: "common.updater", in: ["shop", "both"] },
       when_text: "お店が自分で直す場合だけ",
-      prompt: "お店で直せるものを1種類だけ選ぶなら、どれがいちばん助かりますか",
+      prompt: "お店で直せるものを1種類だけ選ぶなら、どちらが助かりますか",
       help: "実績協力プランは「1種類の情報を更新できるCMS付き」（公開頁）。品の案内は、名前・値段・写真・売り切れまでで1種類、お休みとお知らせはまとめて1種類と数える（品のまとめ方はオーナー決定 2026-12-29）。",
       options: [
-        { value: "items", label: `${t.goods}の案内` },
+        { value: "items", label: `${t.goods}の案内（名前・値段・写真・売り切れ）` },
         { value: "notices", label: "お休み・お知らせ" },
-        { value: "soldout", label: "売り切れ" },
-        { value: "prices", label: "値段" },
+        // offered until 2026-12-27.1; both are now part of `items` (オーナー決定 2026-12-29)
+        { value: "soldout", label: "売り切れ", retired: true },
+        { value: "prices", label: "値段", retired: true },
       ],
     },
     // ---- あとでよい（初回に時間が余ったら） ----
@@ -367,7 +371,7 @@ function foodPack(t: Trade): BankPack {
         { value: "line", label: "LINE" },
         { value: "poster", label: "店先の貼り紙" },
         { value: "other_sns", label: "ほかのSNS" },
-        { value: "nowhere", label: "特に知らせていない" },
+        { value: "nowhere", label: "特に知らせていない", alone: true },
       ],
     },
     {
@@ -483,7 +487,14 @@ function foodPack(t: Trade): BankPack {
   ];
 
   const c = (q: string) => id(q);
-  const itemsType = { any: [{ q: c("change_soldout"), in: OFTEN }, { q: c("change_items"), in: CHANGES }, { q: c("change_prices"), in: CHANGES }] };
+  // what really changes in each of the two kinds the shop can choose from (cms_one)
+  const soldoutChanges: Condition = { all: [{ q: c("change_soldout"), in: CHANGES }, { not: { q: c("soldout_how"), is: "note_only" } }] };
+  const itemsType: Condition = { any: [soldoutChanges, { q: c("change_items"), in: CHANGES }, { all: [{ q: c("change_prices"), in: CHANGES }, { not: { q: c("price_display"), is: "hide" } }] }] };
+  const allAnswered = (...names: string[]): Condition[] => names.map((n) => ({ q: c(n), answered: true }));
+  const choseItems: Condition = { q: c("cms_one"), in: ["items", "soldout", "prices"] };
+  const WAYS = ["phone", "in_shop", "line", "instagram", "external"];
+  const noBooking: Condition = { all: [{ q: c("booking"), has: "none_needed" }, { not: { q: c("booking"), has_any: WAYS } }] };
+  const contactWithout = (v: string): Condition => ({ all: [{ q: "common.contact_channels", answered: true }, { not: { q: "common.contact_channels", has: v } }] });
   const noticeType = { any: [{ q: c("change_closed"), in: CHANGES }, { q: c("change_news"), in: CHANGES }] };
   const shopUpdates = { q: "common.updater", in: ["shop", "both"] };
   const rules: Rule[] = [
@@ -492,7 +503,7 @@ function foodPack(t: Trade): BankPack {
       add: {
         features: [
           { key: "one_source", text: "営業時間・休み・電話・住所は 1 か所に置き、出る所すべてへ流す（画像の中に書かない）" },
-          { key: "open_state", text: "休み・臨時の休み・閉店後・年末年始を、営業時間から正しく計算する。分からない時は「開いている」と言い切らない" },
+          { key: "open_state", text: "決まった休み・閉店後・年末年始を、営業時間から正しく計算する。分からない時は「開いている」と言い切らない" },
           { key: "seo_baseline", text: "検索の初期設定（seo-standard.md。公開前は indexing off）。店の種類・時間・住所は、確定した事実だけを入れる" },
           { key: "no_js", text: "JavaScript が動かなくても、営業時間・休み・場所・電話・品が読める" },
         ],
@@ -515,7 +526,7 @@ function foodPack(t: Trade): BankPack {
     // ---- 使ってよい写真 ----
     {
       id: "photo_listed",
-      when: { q: c("photo_ok"), answered: true },
+      when: { all: [{ q: c("photo_ok"), answered: true }, { not: { q: c("photo_ok"), has: "none" } }] },
       add: {
         photo_use: [
           { key: "allowed_subjects", text: `写ってよいもの: {labels:${c("photo_ok")}}。ここに無いものが写った写真は使わない` },
@@ -523,6 +534,7 @@ function foodPack(t: Trade): BankPack {
         ],
       },
     },
+    { id: "photo_none", when: { q: c("photo_ok"), has: "none" }, add: { photo_use: [{ key: "no_photos_allowed", text: "写真は使わない（写ってよいものは無い、という答え）" }], not_to_make: [{ key: "no_photos_at_all", text: "お店・品・人の写真を載せる所。本物に見える作った画像も置かない" }] } },
     { id: "photo_goods", when: { q: c("photo_ok"), has: "goods" }, add: { photos: [{ key: "goods", text: `${t.goods}の写真（品の名前と一緒に受け取る。別の品の写真で代えない）`, ask: `${t.goods}の写真（どの品か分かるように、お名前を添えてください）` }] } },
     { id: "photo_outside", when: { q: c("photo_ok"), has: "outside" }, add: { photos: [{ key: "outside", text: "お店の外の写真（はじめての人が見つけられる向き。通る人・車の番号が写らない物）", ask: "お店の外の写真（入口や看板が分かるもの）" }] } },
     { id: "photo_inside", when: { q: c("photo_ok"), has: "inside" }, add: { photos: [{ key: "inside", text: "お店の中の写真（お客さまの顔が写らない物）", ask: "お店の中の写真（お客さまのお顔が写っていないもの）" }] } },
@@ -553,7 +565,8 @@ function foodPack(t: Trade): BankPack {
       when: { q: c("change_soldout"), in: CHANGES },
       add: { changes: [{ key: "soldout", text: `売り切れ: {labels:${c("change_soldout")}}。伝え方＝{labels:${c("soldout_how")}}。出した翌日にどう戻るか（自動か手か）を決める` }] },
     },
-    { id: "closed", when: { q: c("change_closed"), in: [...CHANGES, "never"] }, add: { changes: [{ key: "closed", text: `お休み: {labels:${c("change_closed")}}。決まった休みと臨時の休みを分け、過ぎた日は自動で消す` }] } },
+    { id: "closed", when: { q: c("change_closed"), in: [...CHANGES, "never"] }, add: { features: [{ key: "closed_days", text: "臨時の休みも、開いているかどうかの計算に入れる" }], changes: [{ key: "closed", text: `お休み: {labels:${c("change_closed")}}。決まった休みと臨時の休みを分け、過ぎた日は自動で消す` }] } },
+    { id: "closed_note", when: { q: c("change_closed"), is: "not_shown" }, add: { not_to_make: [{ key: "no_closed_notice", text: "お休み・臨時の休みの知らせ（載せないという答え）。決まった休みを営業時間と一緒に書くかは、読み合わせで確かめる" }] } },
     { id: "items", when: { q: c("change_items"), in: [...CHANGES, "never"] }, add: { changes: [{ key: "items", text: `品: {labels:${c("change_items")}}（ふだんの種類: {labels:${c("item_count")}}）。終わった品の消し方と、写真が無い品の姿を決める` }] } },
     { id: "prices", when: { all: [{ q: c("change_prices"), in: [...CHANGES, "never"] }, { q: c("price_display"), in: ["all", "main"] }] }, add: { changes: [{ key: "prices", text: `値段: {labels:${c("change_prices")}}。1 か所を直せば、出る所が全部変わる` }] } },
     { id: "news", when: { q: c("change_news"), in: [...CHANGES, "never"] }, add: { changes: [{ key: "news", text: `お知らせ: {labels:${c("change_news")}}。日付を付け、古い物が残って見えない決まりを作る。0 件の時の姿も決める` }] } },
@@ -590,16 +603,31 @@ function foodPack(t: Trade): BankPack {
     { id: "allergy_none", when: { q: c("allergy"), is: "not_mention" }, add: { conflicts: [{ key: "allergy_none", text: "アレルギーのことを何も書かない、という答え。聞かれた時の案内（お店に聞いてください）だけでも載せるかを、もう一度お客様に聞く" }] } },
     { id: "payment_on", when: { q: c("payment"), has_any: ["cash", "card", "qr", "e_money", "cash_only"] }, add: { features: [{ key: "payment", text: `支払い方法の案内（{labels:${c("payment")}}）。ブランド名やマークは、お店から聞いた物だけ` }] } },
     { id: "parking_on", when: { q: c("parking"), in: ["own", "nearby", "none"] }, add: { features: [{ key: "parking", text: `車で来る人への案内（{labels:${c("parking")}}）` }] } },
-    { id: "reserve_on", when: { q: c("booking"), has_any: ["phone", "in_shop", "line", "instagram", "external"] }, add: { features: [{ key: "reserve", text: `予約・取り置きの案内（受け方: {labels:${c("booking")}}）。外部のサービスはリンクだけ。決まりは文字で書く` }] } },
-    { id: "reserve_off", when: { q: c("booking"), has: "none_needed" }, add: { not_to_make: [{ key: "no_reserve", text: "予約・取り置きの入口（受けていないという答え）" }] } },
+    { id: "reserve_on", when: { q: c("booking"), has_any: WAYS }, add: { features: [{ key: "reserve", text: `予約・取り置きの案内（受け方: {labels:${c("booking")}}）。外部のサービスはリンクだけ。決まりは文字で書く` }] } },
+    { id: "reserve_off", when: { all: [{ q: c("booking"), has: "none_needed" }, { not: { q: c("booking"), has: "want_system" } }] }, add: { not_to_make: [{ key: "no_reserve", text: "予約・取り置きの入口（受けていないという答え）" }] } },
     { id: "consent_ok", when: { q: c("case_consent"), is: "ok" }, add: { tasks: [{ key: "case_consent", text: "制作事例の掲載の同意（店名・画像・URL など）を契約の書面で取る。お客様の声・制作過程の紹介は任意なので分けて聞く" }] } },
     // ---- 食い違い・先に決める事 ----
     { id: "x_consent", when: { q: c("case_consent"), in: ["talk", "no"] }, add: { conflicts: [{ key: "case_consent", text: `制作事例の掲載への答えが「{labels:${c("case_consent")}}」。掲載の同意は実績協力プランの条件。断られたら通常のプランを案内する（オーナー決定 2026-12-29）。迷っている時は、載せる項目を説明して返事を待つ` }] } },
-    { id: "x_cms_types", when: { all: [shopUpdates, itemsType, noticeType] }, add: { conflicts: [{ key: "cms_more_than_one", text: `お店が変えたい物が、品（品・売り切れ・値段）と知らせ（休み・お知らせ）の両方にある。お店が直せる画面は 1 種類なので、どちらにするか（今の答え: {labels:${c("cms_one")}}）と、残りをどう直すかを先に決める` }] } },
+    { id: "x_cms_types", when: { all: [shopUpdates, itemsType, noticeType] }, add: { conflicts: [{ key: "cms_more_than_one", text: `お店が変えたい物が、品の案内（名前・値段・写真・売り切れ）と、お休み・お知らせの両方にある。お店が直せる画面は 1 種類なので、どちらにするか（今の答え: {labels:${c("cms_one")}}）と、残りをどう直すかを先に決める` }] } },
     {
       id: "x_soldout_type",
-      when: { all: [{ q: c("change_soldout"), in: OFTEN }, { q: c("soldout_how"), in: ["per_item", "whole_day"] }, { q: "common.updater", in: ["shop", "both"] }, { q: c("cms_one"), is: "notices" }] },
-      add: { conflicts: [{ key: "soldout_not_in_cms", text: `売り切れをよく変えたいのに、お店が直す 1 種類は「{labels:${c("cms_one")}}」。このままでは売り切れを直せない` }] },
+      when: { all: [{ q: c("change_soldout"), in: CHANGES }, { q: c("soldout_how"), in: ["per_item", "whole_day"] }, shopUpdates, { q: c("cms_one"), is: "notices" }] },
+      add: { conflicts: [{ key: "soldout_not_in_cms", text: `売り切れを出したいのに、お店が直す 1 種類は「{labels:${c("cms_one")}}」。このままでは売り切れを直せない` }] },
+    },
+    {
+      id: "x_cms_wrong",
+      when: {
+        all: [
+          shopUpdates,
+          {
+            any: [
+              { all: [choseItems, ...allAnswered("change_soldout", "change_items", "change_prices"), { not: itemsType }] },
+              { all: [{ q: c("cms_one"), is: "notices" }, ...allAnswered("change_closed", "change_news"), { not: noticeType }] },
+            ],
+          },
+        ],
+      },
+      add: { conflicts: [{ key: "cms_wrong_type", text: `お店が直す 1 種類に「{labels:${c("cms_one")}}」を選んだが、変わる物の表では、その中によく変わる物・ときどき変わる物が無い。どちらを直せるようにするか（または、直す画面が要るか）を聞き直す` }] },
     },
     {
       id: "x_producer_updates",
@@ -607,18 +635,25 @@ function foodPack(t: Trade): BankPack {
       add: { conflicts: [{ key: "producer_updates_often", text: "毎日・毎週変わる物があるのに、直すのは制作側に頼む、という答え。公開後の修正は都度の見積もりなので、お店で直すか、変わる物を載せないかを決める" }] },
     },
     { id: "x_price", when: { all: [{ q: c("price_display"), is: "hide" }, { any: [{ q: c("change_prices"), in: CHANGES }, { q: c("errands"), has: "goods" }, { q: c("cms_one"), is: "prices" }] }] }, add: { conflicts: [{ key: "price_hidden", text: "値段は載せない、という答えだが、値段を変える・値段を知りたい用事がある。載せない物を先に確かめる" }] } },
+    { id: "x_price_not_shown", when: { all: [{ q: c("price_display"), in: ["all", "main"] }, { q: c("change_prices"), is: "not_shown" }] }, add: { conflicts: [{ key: "price_not_shown", text: `値段は「{labels:${c("price_display")}}」という答えだが、変わる物の表では、値段は「載せない」。載せるのかを聞き直す` }] } },
+    { id: "x_items_hidden", when: { all: [{ q: c("change_items"), is: "not_shown" }, { any: [{ q: c(t.items_id), answered: true }, { q: c("errands"), has: "goods" }, { q: c("cms_one"), is: "items" }] }] }, add: { conflicts: [{ key: "items_hidden", text: `載せたい${t.goods}を選んでいる（または、${t.goods}を見に来る人がいる）のに、変わる物の表では、品は「載せない」。載せるのか、季節や新しい物だけ載せないのかを聞き直す` }] } },
+    { id: "x_open", when: { all: [{ q: c("change_closed"), is: "not_shown" }, { any: [{ q: c("errands"), has: "open_today" }, { q: c("purpose"), has: "fewer_wasted_trips" }] }] }, add: { conflicts: [{ key: "open_errand", text: "今日やっているかを知りたい人がいる（または「来たのに休み」を減らしたい）のに、お休みは載せない、という答え。決まった休みだけでも載せるか、どこを見れば分かるかを決める" }] } },
+    { id: "x_access_address", when: { all: [{ q: c("errands"), has: "access" }, { q: "common.address_public", in: ["city", "private"] }] }, add: { conflicts: [{ key: "access_address", text: "場所・行き方を調べに来る人がいるのに、住所は「{labels:common.address_public}」。どうやって着いてもらうか（電話で聞く、目印だけ書く、住所を載せる）を決める" }] } },
+    { id: "x_access_parking", when: { all: [{ q: c("errands"), has: "access" }, { q: c("parking"), is: "not_mention" }] }, add: { conflicts: [{ key: "access_parking", text: "車を停める所を調べに来る人がいるのに、車のことは載せない、という答え。「駐車場はありません」だけでも書くかを聞く" }] } },
     { id: "x_tax", when: { q: c("tax"), is: "excluded_now" }, add: { conflicts: [{ key: "tax_excluded", text: "お店の値札が税抜きだけ。ホームページには税込みの値段が要るので、税込みの表をもらう（制作側で計算して載せない）" }] } },
     { id: "x_allergy", when: { all: [{ q: c("errands"), has: "allergy" }, { not: { q: c("allergy"), is: "show" } }] }, add: { conflicts: [{ key: "allergy_errand", text: `アレルギーを調べに来る人がいるのに、品ごとには載せない（今の答え: {labels:${c("allergy")}}）。どこへ・いつ聞けばよいかで用事が終わるようにするか、載せるかを決める` }] } },
-    { id: "x_reserve", when: { all: [{ q: c("errands"), has: "reserve" }, { q: c("booking"), has: "none_needed" }] }, add: { conflicts: [{ key: "reserve_errand", text: "予約したい人が多いのに、予約は受けていない、という答え。受けていないと書くか、受け方を決める" }] } },
-    { id: "x_reserve_none", when: { all: [{ q: c("booking"), has: "none_needed" }, { q: c("booking"), has_any: ["phone", "in_shop", "line", "instagram", "external"] }] }, add: { conflicts: [{ key: "reserve_both", text: "予約の受け方に「受けていない」と、ほかの受け方の両方に印がある。どちらかを聞き直す" }] } },
+    { id: "x_reserve", when: { all: [{ q: c("errands"), has: "reserve" }, noBooking] }, add: { conflicts: [{ key: "reserve_errand", text: "予約したい人が多いのに、予約は受けていない、という答え。受けていないと書くか、受け方を決める" }] } },
     { id: "x_booking_system", when: { q: c("booking"), has: "want_system" }, add: { conflicts: [{ key: "booking_system", text: "ホームページの中で予約を受けたい、という希望。公開頁の範囲に書いていないので、できる・できないと費用をオーナーが別に答える（今の受け方の案内と、外部のサービスへのリンクは作れる）" }] } },
     { id: "x_reserve_tel", when: { all: [{ q: c("booking"), has: "phone" }, { q: "common.contact_channels", answered: true }, { not: { q: "common.contact_channels", has: "tel" } }] }, add: { conflicts: [{ key: "reserve_tel", text: "予約は電話で受けるのに、連絡の方法に電話が無い。電話を載せてよいかを聞く" }] } },
-    { id: "x_payment", when: { all: [{ q: c("payment"), has_any: ["cash_only", "not_mention"] }, { q: c("payment"), has_any: ["card", "qr", "e_money"] }] }, add: { conflicts: [{ key: "payment_both", text: `支払い方法の印が食い違っている（{labels:${c("payment")}}）。カードなどが使えるのか、載せてよいのかを聞き直す` }] } },
-    { id: "x_photo_none", when: { all: [{ q: c("photo_have"), has: "none" }, { q: c("photo_have"), has_any: ["own", "pro", "customers"] }] }, add: { conflicts: [{ key: "photo_both", text: "写真が「ある」と「無い」の両方に印がある。使える写真を実物で確かめる" }] } },
-    { id: "x_no_photos", when: { all: [{ q: c("photo_have"), has: "none" }, { not: { q: c("photo_have"), has: "will_take" } }] }, add: { conflicts: [{ key: "no_photos", text: "使える写真が無く、撮る予定も無い。だれが撮るか、写真なしで作るかを先に決める（撮影は料金に含まれない）" }] } },
+    { id: "x_reserve_line", when: { all: [{ q: c("booking"), has: "line" }, { any: [{ q: "common.line_account", is: "none" }, contactWithout("line")] }] }, add: { conflicts: [{ key: "reserve_line", text: "予約は LINE で受けるのに、お店の LINE が無い、または連絡の方法に LINE が無い（LINE公式アカウント: {labels:common.line_account}、連絡の方法: {labels:common.contact_channels}）。どの LINE で受けているか、載せてよいかを聞く" }] } },
+    { id: "x_contact_line", when: { all: [{ q: "common.contact_channels", has: "line" }, { q: "common.line_account", is: "none" }] }, add: { conflicts: [{ key: "contact_line", text: "連絡の方法に LINE があるのに、LINE公式アカウントは「ない（使わない）」。作るのか、LINE を外すのかを聞く" }] } },
+    { id: "x_no_photos", when: { all: [{ q: c("photo_have"), has: "none" }, { not: { q: c("photo_have"), has_any: ["own", "pro", "customers", "will_take"] } }] }, add: { conflicts: [{ key: "no_photos", text: "使える写真が無く、撮る予定も無い。だれが撮るか、写真なしで作るかを先に決める（撮影は料金に含まれない）" }] } },
+    { id: "x_photo_ok_none", when: { all: [{ q: c("photo_ok"), has: "none" }, { q: c("photo_have"), has_any: ["own", "pro", "customers", "will_take"] }] }, add: { conflicts: [{ key: "photo_ok_none", text: `写真の用意は「{labels:${c("photo_have")}}」なのに、写ってよいものは「どれも無い」、という答え。写真を載せないのか、載せてよい物があるのかを聞き直す` }] } },
     { id: "x_illustration", when: { all: [{ q: c("illustration"), is: "no" }, { q: c("photo_have"), has: "none" }, { not: { q: c("photo_have"), has: "will_take" } }] }, add: { conflicts: [{ key: "no_photo_no_picture", text: "写真は無いが、絵も使いたくない、という答え。文字だけで作るか、撮るかを決める" }] } },
-    { id: "x_season", when: { all: [{ q: c(t.items_id), has: "seasonal" }, { q: c("change_items"), in: ["never", "not_shown"] }] }, add: { conflicts: [{ key: "season_not_changed", text: "季節の品を載せたいのに、品はほとんど変わらない・載せない、という答え。季節が終わった品をだれが消すかを決める" }] } },
+    { id: "x_season", when: { all: [{ q: c(t.items_id), has: "seasonal" }, { q: c("change_items"), is: "never" }] }, add: { conflicts: [{ key: "season_not_changed", text: "季節の品を載せたいのに、品はほとんど変わらない、という答え。季節が終わった品をだれが消すかを決める" }] } },
     ...t.rules,
+    // asked for something that needs an order in advance, while no order is taken
+    ...t.needs_order.map((n): Rule => ({ id: `x_${n.key}`, when: { all: [{ q: c(n.q), has: n.value }, noBooking] }, add: { conflicts: [{ key: n.key, text: `${n.what}のに、予約は「受けていない」という答え。どうやってたのんでもらうか、載せないかを聞き直す` }] } })),
   ];
 
   const brief: BriefDef = {
@@ -636,7 +671,7 @@ function foodPack(t: Trade): BankPack {
     trade: t.trade,
     label: t.label,
     ledger_trade: t.ledger_trade,
-    version: "2026-12-27.1",
+    version: "2026-12-29.1",
     questions: questions,
     rules,
     sitemap: [],
@@ -661,6 +696,7 @@ export const BAKERY_PACK = foodPack({
   trade: "bakery",
   label: "パン屋",
   ledger_trade: "bakery",
+  needs_order: [{ q: "errands", value: "bulk", key: "bulk_errand", what: "手みやげ・まとめ買いをたのみたい人がいる" }],
   goods: "パン",
   items_id: "items",
   groups: [
@@ -734,6 +770,7 @@ export const SWEETS_PACK = foodPack({
   trade: "sweets",
   label: "焼菓子店・菓子店",
   ledger_trade: "baked_goods",
+  needs_order: [{ q: "items", value: "order_made", key: "order_made", what: "「注文で作るお菓子」を載せたい" }],
   goods: "お菓子",
   items_id: "items",
   groups: [
@@ -769,7 +806,7 @@ export const SWEETS_PACK = foodPack({
         { value: "noshi", label: "のし" },
         { value: "bag", label: "手さげ袋・包み紙" },
         { value: "message", label: "名入れ・メッセージ" },
-        { value: "none", label: "贈り物のことは載せない" },
+        { value: "none", label: "贈り物のことは載せない", alone: true },
       ],
     },
     {
@@ -829,6 +866,7 @@ export const CAFE_PACK = foodPack({
   trade: "cafe",
   label: "カフェ・喫茶店",
   ledger_trade: "cafe",
+  needs_order: [{ q: "seat_topics", value: "charter", key: "seat_charter", what: "席のことで「貸し切り」を載せたい" }],
   goods: "メニュー",
   items_id: "menu_types",
   groups: [
@@ -881,7 +919,7 @@ export const CAFE_PACK = foodPack({
         { value: "wifi", label: "仕事・勉強、電源、Wi-Fi" },
         { value: "nosmoke", label: "たばこ" },
         { value: "charter", label: "貸し切り" },
-        { value: "none", label: "席のことは載せない" },
+        { value: "none", label: "席のことは載せない", alone: true },
       ],
     },
   ],

@@ -118,7 +118,7 @@ describe("the production brief", () => {
     const spec = specOf(fill(FICTIONAL_CAFE));
     const b = spec.brief!;
     expect(spec.counts.hearing.確定).toBe(0);
-    expect(b.conflicts.map((c) => c.key)).toEqual(expect.arrayContaining(["seats_errand", "reserve_both", "price_hidden", "payment_both", "producer_updates_often", "case_consent"]));
+    expect(b.conflicts.map((c) => c.key)).toEqual(expect.arrayContaining(["seats_errand", "both_booking", "price_hidden", "both_payment", "producer_updates_often", "case_consent"]));
     expect(b.missing.map((m) => m.question_id)).toEqual(expect.arrayContaining(["cafe.allergy", "cafe.takeout", "cafe.photo_ok", "cafe.shop_facts", "cafe.photo_rights", "common.target"]));
     expect(b.read_back.length).toBeGreaterThan(10);
     expect(renderSpecMarkdown(spec, buildRequestMessage(spec))).toContain("まだ全部はそろっていない");
@@ -151,7 +151,149 @@ describe("the production brief", () => {
   });
 });
 
+describe("contradictions between the chosen answers", () => {
+  // [trade, answers, the conflict that must be raised]
+  const PAIRS: [(typeof TRADES)[number], Record<string, string>, string][] = [
+    ["bakery", { price_display: "all", change_prices: "not_shown" }, "price_not_shown"],
+    ["bakery", { payment: "cash,not_mention" }, "both_payment"],
+    ["cafe", { payment: "cash_only,card" }, "both_payment"],
+    ["bakery", { errands: "open_today", change_closed: "not_shown" }, "open_errand"],
+    ["cafe", { purpose: "fewer_wasted_trips", change_closed: "not_shown" }, "open_errand"],
+    ["bakery", { errands: "access", "common.address_public": "private" }, "access_address"],
+    ["bakery", { errands: "access", "common.address_public": "city" }, "access_address"],
+    ["sweets", { errands: "access", parking: "not_mention" }, "access_parking"],
+    ["cafe", { seat_topics: "none,pets" }, "both_seat_topics"],
+    ["sweets", { gift: "none,box" }, "both_gift"],
+    ["bakery", { booking: "phone,none_needed" }, "both_booking"],
+    ["bakery", { photo_have: "own,none" }, "both_photo_have"],
+    ["bakery", { photo_ok: "none,goods" }, "both_photo_ok"],
+    ["bakery", { "common.contact_channels": "tel,visit" }, "both_contact_channels"],
+    ["bakery", { booking: "line", "common.line_account": "none" }, "reserve_line"],
+    ["bakery", { booking: "phone,line", "common.contact_channels": "tel" }, "reserve_line"],
+    ["bakery", { "common.contact_channels": "line,tel", "common.line_account": "none" }, "contact_line"],
+    ["sweets", { items: "order_made", booking: "none_needed" }, "order_made"],
+    ["cafe", { seat_topics: "charter", booking: "none_needed" }, "seat_charter"],
+    ["bakery", { errands: "bulk", booking: "none_needed" }, "bulk_errand"],
+    ["bakery", { items: "bread", change_items: "not_shown" }, "items_hidden"],
+    ["cafe", { menu_types: "drink", change_items: "not_shown" }, "items_hidden"],
+    ["bakery", { photo_ok: "none", photo_have: "own" }, "photo_ok_none"],
+  ];
+  it.each(PAIRS)("%s %j -> %s", (trade, answers, key) => {
+    const r = one(trade, answers);
+    // raised as something to ask again; the record itself stays valid
+    expect(checkRecord(r, loadBank(trade)).errors).toEqual([]);
+    const spec = specOf(r);
+    expect(spec.brief!.conflicts.map((c) => c.key)).toContain(key);
+    expect(renderSpecMarkdown(spec, buildRequestMessage(spec))).not.toContain("作り始めてよい。");
+  });
+  it("while the marks of one question contradict, nothing is made or left out because of them", () => {
+    const all = (r: HearingRecord) => [...specOf(r).features, ...specOf(r).photos, ...specOf(r).brief!.not_to_make, ...specOf(r).brief!.photo_use].map((x) => x.key);
+    const expectNone = (r: HearingRecord, keys: string[]) => keys.forEach((k) => expect(all(r), k).not.toContain(k));
+    expectNone(one("cafe", { seat_topics: "none,pets" }), ["seats", "no_seats"]);
+    expectNone(one("sweets", { gift: "none,box" }), ["gift"]);
+    expectNone(one("bakery", { booking: "phone,none_needed" }), ["reserve", "no_reserve"]);
+    expectNone(one("bakery", { payment: "cash,not_mention" }), ["payment"]);
+    expectNone(one("bakery", { photo_ok: "goods,none" }), ["goods", "allowed_subjects", "no_photos_at_all"]);
+    // the two sides alone still work
+    expect(all(one("cafe", { seat_topics: "pets" }))).toContain("seats");
+    expect(all(one("cafe", { seat_topics: "none" }))).toContain("no_seats");
+  });
+  it("marks that go together are not a contradiction", () => {
+    for (const a of [{ payment: "cash,cash_only" }, { payment: "cash,card,qr" }, { photo_have: "none,will_take" }, { booking: "phone,in_shop,line" }] as Record<string, string>[]) expect(conflicts(one("bakery", a)), JSON.stringify(a)).toEqual([]);
+    expect(conflicts(one("bakery", { booking: "none_needed,want_system" }))).toEqual(["booking_system"]);
+    expect(specOf(one("bakery", { booking: "none_needed,want_system" })).brief!.not_to_make.map((x) => x.key)).not.toContain("no_reserve");
+    expect(conflicts(one("bakery", { booking: "line", "common.contact_channels": "line,tel", "common.line_account": "has" }))).toEqual([]);
+  });
+  it("what is not shown is written down, not dropped", () => {
+    expect(specOf(one("bakery", { change_closed: "not_shown" })).brief!.not_to_make.map((x) => x.key)).toContain("no_closed_notice");
+    const b = specOf(one("bakery", { photo_ok: "none" })).brief!;
+    expect(b.not_to_make.map((x) => x.key)).toContain("no_photos_at_all");
+    expect(b.photo_use.map((x) => x.key)).not.toContain("allowed_subjects");
+  });
+
+  /** An ordinary shop: nothing to decide first. */
+  const ORDINARY = {
+    "common.updater": "shop", "common.address_public": "full", "common.contact_channels": "tel", "common.line_account": "none",
+    booking: "phone,in_shop", price_display: "main", tax: "tax_included", allergy: "store_only", payment: "cash,qr", parking: "own", photo_have: "own", photo_ok: "goods,outside,inside", case_consent: "ok",
+    purpose: "new_customers,fewer_wasted_trips",
+  };
+  const NOTICES = { change_soldout: "not_shown", change_closed: "sometimes", change_items: "never", change_prices: "never", change_news: "sometimes", cms_one: "notices" };
+  const ITEMS = { change_soldout: "sometimes", soldout_how: "per_item", change_closed: "never", change_items: "weekly", change_prices: "sometimes", change_news: "not_shown", cms_one: "items" };
+  const OWN = {
+    bakery: { errands: "open_today,goods,access,reserve,bulk", items: "bread,sweet", bake_show: "rough" },
+    sweets: { errands: "gift,goods,access,shipping,keep", items: "baked,order_made", gift: "box,noshi", shipping: "own_order" },
+    cafe: { errands: "open_today,seats,together,access,takeout", menu_types: "drink,lunch", takeout: "some", seat_topics: "number,pets,charter" },
+  };
+  it.each(TRADES)("%s: ordinary answers raise nothing", (t) => {
+    expect(conflicts(one(t, { ...ORDINARY, ...OWN[t], ...NOTICES }))).toEqual([]);
+    expect(conflicts(one(t, { ...ORDINARY, ...OWN[t], ...ITEMS }))).toEqual([]);
+    expect(conflicts(one(t, { ...ORDINARY, ...OWN[t], ...ITEMS, "common.contact_channels": "tel,line", "common.line_account": "has", booking: "phone,line" }))).toEqual([]);
+    // no parking and no price are ordinary answers too
+    expect(conflicts(one(t, { ...ORDINARY, ...OWN[t], ...NOTICES, parking: "none", price_display: "all" }))).toEqual([]);
+  });
+
+  describe("one kind of information the shop can edit", () => {
+    const base = { "common.updater": "shop", change_soldout: "never", change_closed: "never", change_items: "never", change_prices: "never", change_news: "never" };
+    it("offers two kinds; the earlier choices stay valid in saved records but are not offered", () => {
+      for (const t of TRADES) {
+        const q = questionById(loadBank(t), `${t}.cms_one`)!;
+        expect(q.options!.filter((o) => !o.retired).map((o) => o.value)).toEqual(["items", "notices"]);
+        expect(q.options![0].label).toContain("（名前・値段・写真・売り切れ）");
+        const old = clone(one(t, { "common.updater": "shop", cms_one: "items" }));
+        old.answers[1].value = "prices";
+        expect(checkRecord(old, loadBank(t)).errors).toEqual([]);
+        expect(() => parseValue(q, "prices")).toThrow("VALUE_OPTION_UNKNOWN");
+        expect(renderSheetHtml(loadBank(t))).not.toContain("<span>値段</span>");
+      }
+    });
+    it("counts sold-out even when it is only sometimes, but not 「なくなりしだい終わり」", () => {
+      const s = { ...base, change_soldout: "sometimes", change_news: "sometimes" };
+      expect(conflicts(one("bakery", { ...s, soldout_how: "per_item", cms_one: "items" }))).toEqual(["cms_more_than_one"]);
+      expect(conflicts(one("bakery", { ...s, soldout_how: "whole_day", cms_one: "notices" }))).toEqual(expect.arrayContaining(["cms_more_than_one", "soldout_not_in_cms"]));
+      expect(conflicts(one("bakery", { ...s, soldout_how: "note_only", cms_one: "notices" }))).toEqual([]);
+      expect(conflicts(one("bakery", { ...s, change_soldout: "daily", soldout_how: "note_only", cms_one: "notices" }))).toEqual([]);
+    });
+    it("compares the chosen kind with what really changes", () => {
+      expect(conflicts(one("bakery", { ...base, change_news: "weekly", cms_one: "items" }))).toEqual(["cms_wrong_type"]);
+      expect(conflicts(one("bakery", { ...base, change_items: "weekly", cms_one: "notices" }))).toEqual(["cms_wrong_type"]);
+      expect(conflicts(one("bakery", { ...base, change_soldout: "daily", soldout_how: "note_only", cms_one: "items" }))).toEqual(["cms_wrong_type"]);
+      expect(conflicts(one("bakery", { ...base, change_items: "weekly", cms_one: "items" }))).toEqual([]);
+      // not asked yet is not a contradiction
+      expect(conflicts(one("bakery", { "common.updater": "shop", change_news: "weekly", cms_one: "items" }))).toEqual([]);
+    });
+  });
+  it("validatePack refuses a stand-alone mark on a single choice, or one that goes with an unknown option", () => {
+    const common = validatePack(COMMON_PACK).pack!;
+    const bad = clone(BAKERY_PACK);
+    bad.questions.find((q) => q.id === "bakery.parking")!.options![0].alone = true;
+    bad.questions.find((q) => q.id === "bakery.payment")!.options!.find((o) => o.alone)!.goes_with = ["nothing_like_this"];
+    const codes = validatePack(bad, [common]).problems.map((p) => p.code);
+    expect(codes).toEqual(expect.arrayContaining(["ALONE_ON_NON_MULTI", "GOES_WITH_UNKNOWN"]));
+  });
+});
+
 describe("the printable sheet", () => {
+  it.each(TRADES)("%s: each row of the table of changes has its own 決まり／まだ", (t) => {
+    const html = renderSheetHtml(loadBank(t));
+    const table = html.slice(html.indexOf('<table class="t">'), html.indexOf("</table>"));
+    const [head, ...rows] = table.split("<tr>").slice(1);
+    expect(head).toContain("決まり");
+    expect(head).toContain("まだ");
+    expect(rows.length).toBe(5);
+    for (const r of rows) expect(r.match(/class="b"/g)!.length).toBe(7);
+    const before = html.slice(0, html.indexOf('<table class="t">'));
+    expect(before.slice(before.lastIndexOf("<section"))).not.toContain("決まり");
+  });
+  it("offers 「どれも無い」 for what may be photographed, and asks who holds the domain", () => {
+    for (const t of TRADES) {
+      expect(renderSheetHtml(loadBank(t))).toContain("どれも無い");
+      expect(questionById(loadBank(t), "common.site_admin")!.plain).toContain("ドメイン");
+    }
+  });
+  it("says it has no shop sheet for a trade without must-have questions, instead of crashing", () => {
+    expect(() => renderSheetHtml(loadBank("automotive"))).toThrow(/SHEET_HTML_UNSUPPORTED.*自動車/);
+  });
+
   it.each(TRADES)("%s: every question once, no JS, no outside file, no price or promise in the shop's wording", (t) => {
     const bank = loadBank(t);
     const html = renderSheetHtml(bank);
@@ -181,8 +323,28 @@ describe("handing the answers to the customer chat (SR6)", () => {
     for (const a of p.answers) expect(a.status).toBe("unconfirmed");
     expect(p.ask_again.map((a) => a.question_id)).toEqual(expect.arrayContaining(["cafe.seats", "cafe.takeout", "rn.booking"]));
   });
+  it("what the shop does not show is not handed over, and an unclear booking or frequency is asked again", () => {
+    const conv = (trade: string, a: Record<string, string>) => {
+      const p = buildPrefill(loadBank(trade), one(trade, a));
+      return { v: Object.fromEntries(p.answers.map((x) => [x.question_id, x.value])), ask: Object.fromEntries(p.ask_again.map((x) => [x.question_id, x.why])), stays: p.stays_in_spec };
+    };
+    const shop = { "common.updater": "shop" };
+    expect(conv("bakery", { ...shop, change_closed: "sometimes", change_news: "not_shown", cms_one: "notices" }).v["rn.update_items"]).toEqual(["hours"]);
+    expect(conv("bakery", { ...shop, change_closed: "not_shown", change_news: "weekly", cms_one: "notices" }).v["rn.update_items"]).toEqual(["news"]);
+    expect(conv("bakery", { ...shop, change_closed: "not_shown", change_news: "not_shown", cms_one: "notices" }).ask).toHaveProperty(["rn.update_items"]);
+    expect(conv("bakery", { ...shop, change_items: "not_shown", cms_one: "items" }).ask).toHaveProperty(["rn.update_items"]);
+    const ok = conv("bakery", { ...shop, change_items: "weekly", cms_one: "items" });
+    expect(ok.v["rn.update_items"]).toEqual(["menu"]);
+    expect(conv("cafe", { ...shop, change_items: "weekly", cms_one: "items" }).stays).toContain("cafe.change_items");
+    expect(conv("bakery", { booking: "none_needed,want_system" }).ask).toHaveProperty(["rn.booking"]);
+    expect(conv("bakery", { booking: "want_system" }).v["rn.booking"]).toBe("want_system");
+    expect(conv("bakery", { change_items: "sometimes" }).ask).toHaveProperty(["bakery.daily_change"]);
+    expect(conv("bakery", { change_items: "weekly" }).v["bakery.daily_change"]).toBe("changes");
+    // contradicting marks are never handed over
+    expect(conv("bakery", { "common.contact_channels": "tel,visit" }).ask).toHaveProperty(["rn.contact_method"]);
+  });
   it("the map names only questions that exist, and never hands over a hidden answer", () => {
-    for (const t of Object.keys(INTAKE_TRADE)) for (const row of INTAKE_MAP) if (!row.trades || row.trades.includes(t)) for (const f of row.from) expect(questionById(loadBank(t), f.startsWith("common.") ? f : `${t}.${f}`), `${t} ${f}`).toBeTruthy();
+    for (const t of Object.keys(INTAKE_TRADE)) for (const row of INTAKE_MAP) if (!row.trades || row.trades.includes(t)) for (const f of [...row.from, ...(row.looks_at ?? [])]) expect(questionById(loadBank(t), f.startsWith("common.") ? f : `${t}.${f}`), `${t} ${f}`).toBeTruthy();
     const bank = loadBank("bakery");
     let r = one("bakery", { "common.updater": "shop", cms_one: "items" });
     r = appendAnswer(bank, r, { question_id: "common.updater", value: "producer", reason: "言い直し（架空）" }, "owner", "edit", NOW);

@@ -12,7 +12,7 @@ export const COMMON_PACK = {
   trade: "common",
   label: "全業種共通",
   ledger_trade: null,
-  version: "2026-12-27.1",
+  version: "2026-12-29.1",
   questions: [
     // ---- 目的 ----
     {
@@ -84,7 +84,7 @@ export const COMMON_PACK = {
         { value: "works", label: "実績・事例" },
         { value: "news", label: "ブログ・お知らせ" },
         { value: "structure", label: "頁の構成" },
-        { value: "nothing", label: "特になし（作り直す）" },
+        { value: "nothing", label: "特になし（作り直す）", alone: true },
       ],
     },
     {
@@ -112,7 +112,7 @@ export const COMMON_PACK = {
         { value: "form", label: "問い合わせフォーム" },
         { value: "line", label: "LINE" },
         { value: "email", label: "メール" },
-        { value: "visit", label: "来店のみ" },
+        { value: "visit", label: "来店のみ", alone: true },
       ],
     },
     {
@@ -313,7 +313,7 @@ export const COMMON_PACK = {
       topic: "domain",
       kind: "single",
       prompt: "今のホームページのドメイン・サーバーの契約者",
-      plain: "今のホームページの契約をしているのはどなたですか",
+      plain: "今のホームページのドメイン（アドレス）とサーバーは、どなたの契約ですか",
       when_text: "今ホームページがあるお店だけ",
       when: { q: "common.existing_site", is: "has" },
       ask: "今のホームページのドメイン・サーバーをどなたが契約しているか（お分かりの範囲で）",

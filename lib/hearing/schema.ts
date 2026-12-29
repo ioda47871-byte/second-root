@@ -68,7 +68,19 @@ export const ConditionSchema: z.ZodType<Condition> = z.lazy(() =>
 
 // ---------- questions ----------
 
-export const Option = z.strictObject({ value: Slug, label: Label });
+export const Option = z.strictObject({
+  value: Slug,
+  label: Label,
+  /**
+   * multi only: 「無い」「載せない」「受けていない」 — means nothing else applies. Marked together with another option, the
+   * brief raises one contradiction (engine.ts clashOf); the answer itself is accepted and stays valid.
+   */
+  alone: z.boolean().optional(),
+  /** With `alone`: the options that may still be marked with it. */
+  goes_with: z.array(Slug).min(1).optional(),
+  /** No longer offered (sheet, CLI input); answers already recorded with it stay valid. */
+  retired: z.boolean().optional(),
+});
 export const QUESTION_KINDS = ["single", "multi", "text"] as const;
 
 export const Question = z.strictObject({

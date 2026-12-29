@@ -64,6 +64,7 @@
 |---|---|
 | `trade`・`label`・`ledger_trade`・`version` | 業種の名前、案件台帳の `trade`（自動車は `auto`。違う案件では始められない）、版 |
 | `questions[]` | `id`（`<業種>.<名前>`、一度使った ID の意味を変えない。消さずに `retired`）・`phase`（first_meeting／later_collection）・`area`（purpose／structure／publishing／update／facts／materials）・`topic`（案件台帳のヒアリングの話題）・`kind`（single／multi／text）・`prompt`・`help`・`options[]`・`when`（分岐）・`reserved`・`ask`（お客様向けの言い方。依頼文に使う） |
+| `options[]` の印 | `alone`・`goes_with`（一緒には選べない選択肢。§6.1）・`retired`（もう出さないが、保存した記録では有効） |
 | `when` | `{q, is}`・`{q, in}`・`{q, has}`・`{q, has_any}`・`{q, answered}`、`all`／`any`／`not` で組む。**前の質問だけ**を指せる（1 回で見える・見えないが決まる） |
 | `sitemap[]` | 節点（`id`・`parent`・`title`・`role`・`sections`・`when`）。`each` で「選んだ作業ごとに 1 頁」 |
 | `rules[]` | `when` が真なら、頁の節・機能・CMS・写真・資料・タスクに項目を足す。文の中の `{labels:<質問ID>}` は選んだ選択肢の名前になる（自由記述は入らない） |
@@ -158,15 +159,17 @@
 - **骨組みを決めない**: サイトマップの節点を持たず、仕様の先頭に「§0 制作指示」（`lib/hearing/brief.ts`）を書く。中身は、食い違い・足りない必須・お客様の言葉（そのまま引用、印つき）・客の用事（多い順、終わりの条件、要る事実の状態）・店が変える物・使ってよい写真・作らない物・公開頁の枠。押す回数と形は制作担当が書く空欄。§0.3 の引用は、自由記述がヒアリングの結果の表の外に出る唯一の場所（`pack.brief.quotes` に書いた質問だけ。生成した文には混ぜない）。
 - 質問の束に足した任意の欄: `must`（必須）・`ranked`／`max`（順番のある複数選択、上限）・`group`／`row`（紙では 1 つの表）・`lines`・`when_text`・`plain`（紙の言い方）。束には `common`（共通の束のうち使わない質問・規則・節点と、必須にする共通の質問）と `brief`。自動車の束はどれも使わず、仕様は前と同じ。
 - 規則の節に `conflicts`・`changes`・`photo_use`・`not_to_make` を足した（`brief` のある束だけ）。食い違いは、選択の答えどうしだけを見る。言葉の中の食い違いは人が読む。
-- 紙: `sheet --trade bakery --format html`（`lib/hearing/sheet-html.ts`。A4・書く欄つき・JS なし。最後の 1 枚は記録する人の控えで、お店に渡さない）。
-- 客のスマートフォンで答えるチャット（SR6）との役目: こちらは対面で聞く紙と制作指示書、SR6 は成約後の答え・確認。同じ事を聞く質問は名前と値をそろえ、`intake-prefill` が同じ意味の答えだけを書き出す（`lib/hearing/intake-map.ts`）。意味のちがう物は「聞き直す」に理由つきで出す。SR6 側の取り込み口はまだ無い。
+- **一緒には選べない選択肢**: 「無い」「載せない」「受けていない」などに `alone`（一緒に付けてよい物があれば `goes_with`）を付ける。ほかの選択肢と両方に印があれば、質問ごとの規則を書かなくても、食い違い（`both_<質問の名前>`）が 1 件出る。回答は拒否しない（保存した記録は有効のまま）。聞き直すまで、その質問の答えからは「作る物」も「作らない物」も出さない。`brief` のある束だけで働く。
+- **店が直せる「1 種類」**（オーナー決定 2026-12-29）: 選択肢は「品の案内（名前・値段・写真・売り切れ）」と「お休み・お知らせ」の 2 つ。選んだ方と、変わる物の表の答えを突き合わせる（両方が変わる・選んだ方に変わる物が無い）。売り切れは「ときどき」も数え、「なくなりしだい終わり」と書くだけなら数えない。前の版の選択肢（売り切れ・値段）は `retired` で、紙と CLI には出ず、保存した記録では有効。
+- 紙: `sheet --trade bakery --format html`（`lib/hearing/sheet-html.ts`。A4・書く欄つき・JS なし。変わる物の表は、1 行ごとに「決まり／まだ」。最後の 1 枚は記録する人の控えで、お店に渡さない）。必須の質問が無い業種（自動車）は未対応で、`SHEET_HTML_UNSUPPORTED` で断る。
+- 客のスマートフォンで答えるチャット（SR6）との役目: こちらは対面で聞く紙と制作指示書、SR6 は成約後の答え・確認。同じ事を聞く質問は名前と値をそろえ、`intake-prefill` が同じ意味の答えだけを書き出す（`lib/hearing/intake-map.ts`）。意味のちがう物、「載せない」と答えた物、一緒には選べない印が付いた答えは渡さず、「聞き直す」に理由つきで出す。SR6 側の取り込み口はまだ無い。
 
 ## 7. CLI
 
 ```
 npx tsx scripts/hearing/cli.ts trades
 npx tsx scripts/hearing/cli.ts sheet --trade automotive [--phase first_meeting|later_collection]  > sheet.md
-npx tsx scripts/hearing/cli.ts sheet --trade bakery --format html  > sheet.html
+npx tsx scripts/hearing/cli.ts sheet --trade bakery --format html  > sheet.html   # パン屋・焼菓子店・カフェだけ
 npx tsx scripts/hearing/cli.ts intake-prefill --case ID   # 客のチャットへ渡せる答え（JSON。お客様の言葉を含む）
 npx tsx scripts/hearing/cli.ts start --case CASE-202612-001 --trade automotive --on 2026-12-05 --by owner
 npx tsx scripts/hearing/cli.ts next --case ID [--phase later_collection] [--limit 5]
@@ -198,7 +201,7 @@ npx tsx scripts/hearing/cli.ts sync-ledger --case ID --by owner
 
 - 共通の質問は、飲食では 9 問をそのまま使えなかった（目的・スタッフ・お客様の声・価格・税・LINE の用途と作り方・更新したいもの・頻度）。飲食の束は `common.omit_questions` で外し、業種の言葉で聞く。
 - **実案件ではまだ使っていない**。質問の言い回し・数・初回の長さは、オーナーが実際の商談で 1 回使ってから直す前提。
-- 規則は「足す」だけで、項目どうしの矛盾は検出しない（例外: 価格を事例ごとに出すのに実績の欄に金額が無いときは確認のタスクを出す）。
+- 規則は「足す」だけ。答えどうしの食い違いを見るのは飲食の 3 業種（§6.1）で、規則に書いた組と `alone` の印だけ。書いていない組は見つからないので、「食い違いは見つからなかった」は食い違いが無い保証ではない。自動車では検出しない（例外: 価格を事例ごとに出すのに実績の欄に金額が無いときは確認のタスクを出す）。
 - 仕様 → trade profile（`ShopProfile`・`SiteSeo`）→ CMS の設定への自動の変換は、まだ作っていない（§1 の次の段）。
 - 依頼文の検査は語の一覧による見張りで、言い換えた約束は拾えないことがある。
 - `sync-ledger` は台帳の関所つきの API `appendHearingRows` だけを使い、派生の行（`evidence_ref = notes/hearing.json`）を足し、置き換える行の `superseded_by` を設定する。派生の行はブックから直せない（`DERIVED_ROW_EDIT`）し、`add hearing` で作れない（`DERIVED_ROW_VIA_ADD`）。Claude は確定の回答と、オーナーが記録した行の置き換えを飛ばして名前を出す（オーナーが実行する）。

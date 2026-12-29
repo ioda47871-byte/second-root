@@ -4,6 +4,7 @@
  * page is for the producer only (question ids to record with, what to be careful about) and is not given to the shop.
  */
 import { describeCondition } from "./documents";
+import { HearingError } from "./engine";
 import { type Bank, type Question } from "./schema";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -77,7 +78,9 @@ table{border-collapse:collapse;width:100%}
 .t{margin:0 0 0 9.5mm;width:calc(100% - 9.5mm)}
 th,td{border:.25mm solid #555;padding:1mm 1.6mm;text-align:center;font-size:10pt;line-height:1.35;font-weight:400}
 th[scope=row]{text-align:left}
+th[scope=col]{white-space:nowrap}
 .t .b{margin:0;vertical-align:middle}
+.t .s{border-left:.7mm solid #111}
 .part + .part{margin-top:6mm}
 .free i{display:block;height:9mm;border-bottom:.25mm solid #666}
 .staff{break-before:page}
@@ -87,14 +90,18 @@ th[scope=row]{text-align:left}
 .staff .k li{font-size:8pt;line-height:1.35;break-inside:avoid;padding:.5mm 0;border-bottom:.15mm solid #999;margin:0}
 .k code{font-size:8pt}
 @media screen{body{padding:16px}.staff{margin-top:40px}}
-@media screen and (max-width:560px){h1{font-size:15pt}.l,.o,.t{margin-left:0;padding-left:0}.t{width:100%}th,td{padding:4px 2px;font-size:12px}.p b{flex-basis:auto}}
+@media screen and (max-width:560px){h1{font-size:15pt}.l,.o,.t{margin-left:0;padding-left:0}.t{width:100%}th,td{padding:4px 2px;font-size:12px}th[scope=col]{white-space:normal}.p b{flex-basis:auto}}
 `;
 
+const offered = (q: Question) => q.options!.filter((o) => !o.retired);
 const BOX = `<span class="b"></span>`;
 const MARKS = `<span class="m">${BOX}<span>決まり</span>${BOX}<span>まだ</span></span>`;
 
 export function renderSheetHtml(bank: Bank): string {
   const parts = sheetParts(bank);
+  // the shop's sheet is built from the 必須 marks; a trade without them (automotive) has only the Markdown sheet
+  if (!parts[0].questions.length)
+    throw new HearingError("SHEET_HTML_UNSUPPORTED", [{ code: "SHEET_HTML_UNSUPPORTED", path: bank.trade, message: `「${bank.label}」は、お店に書いてもらう紙（--format html）に未対応。必須の質問が決まっていないため。--format を付けずに出す質問シートを使う` }]);
   const num = new Map<string, number>();
   let n = 0;
   for (const p of parts) for (const b of blocksOf(p.questions)) {
@@ -106,9 +113,9 @@ export function renderSheetHtml(bank: Bank): string {
     const q = b.questions[0];
     const no = num.get(q.id);
     if (q.group) {
-      const head = q.options!.map((o) => `<th scope="col">${esc(o.label)}</th>`).join("");
-      const rows = b.questions.map((r) => `<tr><th scope="row">${esc(r.row!)}</th>${r.options!.map(() => `<td>${BOX}</td>`).join("")}</tr>`).join("");
-      return `<section class="q"><p class="p"><b>${no}</b><span>次のものは、どのくらい変わりますか（それぞれ1つ）</span>${MARKS}</p><table class="t"><tr><td></td>${head}</tr>${rows}</table></section>`;
+      const head = [...offered(q).map((o) => `<th scope="col">${esc(o.label)}</th>`), `<th scope="col" class="s">決まり</th>`, `<th scope="col">まだ</th>`].join("");
+      const rows = b.questions.map((r) => `<tr><th scope="row">${esc(r.row!)}</th>${offered(r).map(() => `<td>${BOX}</td>`).join("")}<td class="s">${BOX}</td><td>${BOX}</td></tr>`).join("");
+      return `<section class="q"><p class="p"><b>${no}</b><span>次のものは、どのくらい変わりますか（それぞれ1つ）</span></p><table class="t"><tr><td></td>${head}</tr>${rows}</table></section>`;
     }
     const text = q.plain ?? q.prompt;
     const many = q.kind === "multi" && !q.ranked && !text.includes("いくつでも") ? "（いくつでも）" : "";
@@ -116,7 +123,7 @@ export function renderSheetHtml(bank: Bank): string {
     const body =
       q.kind === "text"
         ? `<div class="l">${"<i></i>".repeat(q.lines ?? 2)}</div>`
-        : `<ul class="o${q.ranked ? " n" : ""}">${q.options!.map((o) => `<li>${BOX}<span>${esc(o.label)}</span></li>`).join("")}</ul>`;
+        : `<ul class="o${q.ranked ? " n" : ""}">${offered(q).map((o) => `<li>${BOX}<span>${esc(o.label)}</span></li>`).join("")}</ul>`;
     return `<section class="q"><p class="p"><b>${no}</b><span>${w ? `<span class="w">【${esc(w)}】</span>` : ""}${esc(text)}${many}</span>${MARKS}</p>${body}</section>`;
   };
   const minutes = estimateMeetingMinutes(bank);
@@ -135,7 +142,7 @@ export function renderSheetHtml(bank: Bank): string {
 <body>
 <main>
 <h1>ホームページのための質問シート</h1>
-<p class="lead">${esc(bank.label)}の方へ。きょううかがうのは${n ? `1〜${num.get(parts[0].questions[parts[0].questions.length - 1].id)}番` : ""}で、${minutes <= 20 ? "15〜20分くらい" : `${minutes}分くらい`}の見込みです。答えにくいことは、とばしてかまいません。</p>
+<p class="lead">${esc(bank.label)}の方へ。きょううかがうのは1〜${num.get(parts[0].questions[parts[0].questions.length - 1].id)}番で、${minutes <= 20 ? "15〜20分くらい" : `${minutes}分くらい`}の見込みです。答えにくいことは、とばしてかまいません。</p>
 <div class="who"><span>お店の名前</span><span>お話しした方</span><span>日付　　　　年　　月　　日</span></div>
 ${parts.map((p) => `<div class="part"><h2>${p.title}</h2><p class="lead">${p.lead}</p>${blocksOf(p.questions).map(block).join("\n")}</div>`).join("\n")}
 <section class="q free"><p class="p"><span>ほかに、話しておきたいこと</span></p>${"<i></i>".repeat(3)}</section>

@@ -8,7 +8,7 @@
  *     stay 提案 even after the customer confirms (tried on SR6 v6.11.5's core).
  *   - 未定, hidden and revived answers are never handed over.
  */
-import { questionStates } from "./engine";
+import { clashOf, questionById, questionStates } from "./engine";
 import type { AnswerValue, Bank, HearingRecord } from "./schema";
 
 export const PREFILL_SCHEMA = "sr_intake_prefill_v1";
@@ -31,7 +31,7 @@ export type Prefill = {
 type Get = (name: string) => AnswerValue | undefined;
 type Out = { value: string | string[]; dropped?: string[] } | { ask: string };
 /** `from`: our question names (without the trade prefix unless common.*). */
-export type MapRow = { to: string; from: string[]; trades?: string[]; how: string; convert: (get: Get) => Out };
+export type MapRow = { to: string; from: string[]; trades?: string[]; how: string; /** Looked at to decide, but not handed over (it stays in the spec). */ looks_at?: string[]; convert: (get: Get) => Out };
 
 const list = (v: AnswerValue | undefined): string[] => (Array.isArray(v) ? v : typeof v === "string" ? [v] : []);
 const NOT_ASKED = "まだ聞けていない";
@@ -55,10 +55,11 @@ export const INTAKE_MAP: MapRow[] = [
   {
     to: "rn.booking",
     from: ["booking"],
-    how: "電話（と店頭）だけ → 電話、外の予約サービスだけ → 外部、受けていない、サイトの中で予約したい。まざった答えは聞き直す",
+    how: "電話（と店頭）だけ → 電話、外の予約サービスだけ → 外部、受けていない、サイトの中で予約したい。まざった答え（受けていない＋サイトで受けたい、を含む）は聞き直す",
     convert: (g) => {
       const v = list(g("booking"));
       if (!v.length) return { ask: NOT_ASKED };
+      if (v.includes("none_needed") && v.length > 1) return { ask: "「受けていない」と、ホームページの中で予約を受けたい希望の両方がある。範囲に書いていない事なので、どうするかを先に聞く" };
       if (v.includes("want_system")) return { value: "want_system", ...(v.length > 1 ? { dropped: v.filter((x) => x !== "want_system") } : {}) };
       if (v.length === 1 && ["external", "none_needed"].includes(v[0])) return { value: v[0] };
       if (v.includes("phone") && v.every((x) => x === "phone" || x === "in_shop")) return { value: "phone_only", ...(v.length > 1 ? { dropped: ["in_shop"] } : {}) };
@@ -71,11 +72,20 @@ export const INTAKE_MAP: MapRow[] = [
   {
     to: "rn.update_items",
     from: ["cms_one", "common.updater"],
-    how: "1種類に選んだ物だけを渡す（品・値段 → メニュー・商品、お休み・お知らせ → 営業時間・休み＋お知らせ）",
+    looks_at: ["change_closed", "change_news", "change_items", "change_prices", "price_display"],
+    how: "1種類に選んだ物だけを渡す（品 → メニュー・商品、お休み・お知らせ → 営業時間・休み＋お知らせ）。「載せない」物は渡さない",
     convert: (g) => {
       if (g("common.updater") !== "shop") return { ask: "お店が自分で直す、と決まったときだけの質問" };
       const v = g("cms_one");
-      return v === "notices" ? { value: ["hours", "news"] } : pick(v, { items: "menu", prices: "menu" });
+      const shown = (q: string) => g(q) !== "not_shown";
+      if (v === "notices") {
+        const value = [...(shown("change_closed") ? ["hours"] : []), ...(shown("change_news") ? ["news"] : [])];
+        return value.length ? { value } : { ask: "お休み・お知らせを選んだが、どちらも載せない、という答え" };
+      }
+      if (v === "items" && !shown("change_items")) return { ask: "品の案内を選んだが、品は載せない、という答え" };
+      // 値段: an earlier version's choice
+      if (v === "prices" && (!shown("change_prices") || g("price_display") === "hide")) return { ask: "値段を選んだが、値段は載せない、という答え" };
+      return pick(v, { items: "menu", prices: "menu" });
     },
   },
   { to: "rn.domain", from: ["common.keep_from_site"], how: "残したい物に「アドレス」がある → そのまま使う", convert: (g) => (list(g("common.keep_from_site")).includes("domain") ? { value: "keep" } : { ask: "今のアドレスを使い続けるかを聞いていない（今ホームページが無い店では要らない質問）" }) },
@@ -93,7 +103,7 @@ export const INTAKE_MAP: MapRow[] = [
     },
   },
   { to: "bakery.items", from: ["items"], trades: ["bakery"], how: "同じ名前・同じ値。惣菜パン・季節・そのほかは SR6 に無い", convert: (g) => pick(g("items"), same("bread", "sweet", "sandwich", "baked", "gift")) },
-  { to: "bakery.daily_change", from: ["change_items"], trades: ["bakery"], how: "毎日・毎週・ときどき → 変わる、ほとんど変わらない → だいたい同じ", convert: (g) => one(g("change_items"), { daily: "changes", weekly: "changes", sometimes: "changes", never: "fixed" }, "載せない、という答え") },
+  { to: "bakery.daily_change", from: ["change_items"], trades: ["bakery"], how: "毎日・毎週 → 変わる、ほとんど変わらない → だいたい同じ。「ときどき」「載せない」は聞き直す", convert: (g) => one(g("change_items"), { daily: "changes", weekly: "changes", never: "fixed" }, g("change_items") === "sometimes" ? "「ときどき変わる」は、SR6 の「変わる」「だいたい同じ」のどちらとも言えない" : "載せない、という答え") },
   { to: "bakery.allergy", from: ["allergy"], trades: ["bakery"], how: "同じ名前・同じ値。「何も書かない」は聞き直す", convert: (g) => one(g("allergy"), same("show", "store_only"), "「何も書かない」は SR6 に無い") },
   { to: "cafe.menu_types", from: ["menu_types"], trades: ["cafe"], how: "同じ名前・同じ値。豆・季節・そのほかは SR6 に無い", convert: (g) => pick(g("menu_types"), same("drink", "food", "dessert", "lunch")) },
   { to: "cafe.takeout", from: ["takeout"], trades: ["cafe"], how: "同じ名前・同じ値", convert: (g) => one(g("takeout"), same("yes", "some", "no"), NOT_ASKED) },
@@ -119,13 +129,14 @@ export function buildPrefill(bank: Bank, record: HearingRecord): Prefill {
   if (!intake_trade) throw new Error(`INTAKE_TRADE_UNKNOWN: ${bank.trade}`);
   const full = (n: string) => (n.startsWith("common.") ? n : `${bank.trade}.${n}`);
   const usable = new Map(questionStates(bank, record).filter((s) => s.visible && !s.revived && s.answer && s.answer.value !== null).map((s) => [s.question.id, s.answer!]));
+  const clashes = (n: string) => usable.has(full(n)) && clashOf(questionById(bank, full(n))!, usable.get(full(n))!.value) !== null;
   const get: Get = (n) => usable.get(full(n))?.value;
   const answers: PrefillAnswer[] = [];
   const ask_again: Prefill["ask_again"] = [];
   const handed = new Set<string>();
   for (const row of INTAKE_MAP) {
     if (row.trades && !row.trades.includes(bank.trade)) continue;
-    const r = row.convert(get);
+    const r: Out = row.from.some(clashes) ? { ask: "一緒には選べない印が付いている（制作指示書の「先に決める事」）。聞き直す" } : row.convert(get);
     if ("ask" in r) {
       ask_again.push({ question_id: row.to, why: r.ask });
       continue;

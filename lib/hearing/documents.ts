@@ -108,7 +108,7 @@ function renderSheetQuestion(q: Question, bank: Bank, num: Map<string, number>):
   lines.push(`\`${q.id}\`${q.kind === "multi" ? "　いくつでも" : q.kind === "single" ? "　1 つ" : "　自由に"}${q.reserved ? "　※お客様の言葉で記録（制作側が提案しない）" : ""}`);
   if (q.help) lines.push("", `> ${q.help}`);
   lines.push("");
-  if (q.options) for (const o of q.options) lines.push(`- [ ] ${o.label}`);
+  if (q.options) for (const o of q.options.filter((x) => !x.retired)) lines.push(`- [ ] ${o.label}`);
   else lines.push("- 回答: ______________________________________________");
   lines.push("- 状態: ［ ］未定　［ ］決定（お客様が決めた）");
   lines.push("- メモ: ______________________________________________");

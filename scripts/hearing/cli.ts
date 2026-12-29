@@ -151,7 +151,7 @@ function printQuestions(qs: ReturnType<typeof nextQuestions>) {
   for (const q of qs) {
     console.log(`[${PHASE_LABEL[q.phase]}] ${q.id}  ${q.prompt}${q.kind === "multi" && !q.prompt.includes("いくつでも") ? "（いくつでも）" : ""}`);
     if (q.help) console.log(`    ※ ${q.help}`);
-    if (q.options) console.log(`    ${q.options.map((o) => `${o.value}=${o.label}`).join(" / ")}`);
+    if (q.options) console.log(`    ${q.options.filter((o) => !o.retired).map((o) => `${o.value}=${o.label}`).join(" / ")}`);
     else console.log("    (free text)");
     if (q.reserved) console.log("    お客様の言葉で記録（AI は提案しない）");
   }

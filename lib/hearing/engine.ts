@@ -114,6 +114,11 @@ export function validatePack(input: unknown, earlierIn: BankPack[] = []): { pack
     if (q.kind === "text" && q.options) problems.push({ code: "TEXT_WITH_OPTIONS", path: p });
     if (q.kind !== "text" && !q.options) problems.push({ code: "CHOICE_WITHOUT_OPTIONS", path: p });
     if (q.options && new Set(q.options.map((o) => o.value)).size !== q.options.length) problems.push({ code: "OPTION_DUPLICATE", path: p });
+    for (const o of q.options ?? []) {
+      if (o.alone && q.kind !== "multi") problems.push({ code: "ALONE_ON_NON_MULTI", path: p, message: o.value });
+      if (o.goes_with && !o.alone) problems.push({ code: "GOES_WITH_WITHOUT_ALONE", path: p, message: o.value });
+      for (const v of o.goes_with ?? []) if (!q.options!.some((x) => x.value === v)) problems.push({ code: "GOES_WITH_UNKNOWN", path: p, message: v });
+    }
     if ((q.ranked || q.max !== undefined) && q.kind !== "multi") problems.push({ code: "RANK_ON_NON_MULTI", path: p });
     if (q.group && !q.row) problems.push({ code: "GROUP_WITHOUT_ROW", path: p });
     if (q.phase === "first_meeting" && !(FIRST_MEETING_AREAS as readonly string[]).includes(q.area))
@@ -339,7 +344,7 @@ export function parseValue(q: Question, raw: string): AnswerValue {
   const s = raw.trim();
   if (s === "-" || s === "未定") return null;
   if (q.kind === "text") return s;
-  const opts = q.options ?? [];
+  const opts = (q.options ?? []).filter((o) => !o.retired);
   const one = (t: string) => {
     const o = opts.find((x) => x.value === t || x.label === t);
     if (!o) throw new HearingError("VALUE_OPTION_UNKNOWN", [{ code: "VALUE_OPTION_UNKNOWN", path: q.id, message: `${t}; options: ${opts.map((x) => x.value).join(" ")}` }]);
@@ -356,6 +361,17 @@ export function valueText(q: Question, v: AnswerValue): string {
   const label = (x: string) => q.options?.find((o) => o.value === x)?.label ?? x;
   if (Array.isArray(v)) return v.map((x, i) => (q.ranked ? `${i + 1}. ${label(x)}` : label(x))).join("、");
   return label(v);
+}
+
+/** The marks of one multi answer that cannot both be true: an `alone` option and the others marked with it. */
+export function clashOf(q: Question, v: AnswerValue): { alone: string; others: string[] } | null {
+  if (!Array.isArray(v)) return null;
+  for (const o of q.options ?? []) {
+    if (!o.alone || !v.includes(o.value)) continue;
+    const others = v.filter((x) => x !== o.value && !(o.goes_with ?? []).includes(x));
+    if (others.length) return { alone: o.value, others };
+  }
+  return null;
 }
 
 // ---------- record rules ----------
