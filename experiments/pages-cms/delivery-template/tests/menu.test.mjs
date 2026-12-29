@@ -85,9 +85,9 @@ test("a category reference is the category's id; an unknown one, broken JSON and
   await writeJson(item, { ...saved, category: randomUUID() });
   assert.equal(await codeOf(build({ root: dir, today: TODAY })), "CONTENT_UNKNOWN_CATEGORY");
   await writeFile(item, "{");
-  assert.notEqual(await codeOf(build({ root: dir, today: TODAY })), "ok");
+  assert.equal(await codeOf(build({ root: dir, today: TODAY })), "CONTENT_INVALID");
   await writeJson(item, { ...saved, visible: true, image: "/media/no-such-photo.png" });
-  assert.notEqual(await codeOf(build({ root: dir, today: TODAY })), "ok");
+  assert.equal(await codeOf(build({ root: dir, today: TODAY })), "CONTENT_PHOTO_MISSING");
   assert.equal(await readFile(join(dir, "dist", "index.html"), "utf8"), good);
   await writeJson(item, saved);
   await build({ root: dir, today: TODAY });

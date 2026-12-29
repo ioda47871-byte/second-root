@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { exportDelivery } from "@/experiments/pages-cms/export-delivery";
+import { exportDelivery, SHOP_FILES } from "@/experiments/pages-cms/export-delivery";
+import { SHOP_SITES } from "@/experiments/pages-cms/shop-site";
 import { writeSyntheticDesign } from "./synthetic-design";
 
 // PR #396 review M1: the delivered repository's OWN test suite (delivery-template/tests/template.test.mjs, node --test)
@@ -55,7 +56,7 @@ describe("the delivery repository's own tests pass on every export", () => {
   }, 420_000);
 
   // 2026-12-27: each delivery holds one shop's code only, so its tests must pass without any other shop's
-  it.each(["bakery", "cafe"])("the %s export (its own tests: a shop with a menu)", async (site) => {
+  it.each(SHOP_SITES.map((s) => s.id).filter((id) => SHOP_FILES[id]?.test === "tests/menu.test.mjs"))("the %s export (its own tests: a shop with a menu)", async (site) => {
     expect(await runSuite({ repo: "sr-cms-trial/sr-cms-trial-menu", branch: "main" }, site)).toEqual({ status: 0, pass: 3, fail: 0, failed: [] });
   }, 420_000);
 });

@@ -89,7 +89,7 @@
 | ☐ | 手順 | 合格の目安 |
 |---|---|---|
 | ☐ | ZIP の sha256 が `f85e9d3a4eb819968558a32fb0057ae098d89f7d192d84bb2b025f013b13caa5`、`manifest.json` の各ファイルの sha256 と一致 | 一致 |
-| ☐ | `.pages.yml`・`admin/config.yml`・`admin/index.html`・`site.config.json`・`site/*`・`build.mjs`・`lastmod.mjs` を**1 つの commit で**上げる（片方だけだと構築が止まり前の公開が残る） | 構築の記録の最後が `build ok` |
+| ☐ | `.pages.yml`・`admin/config.yml`・`admin/index.html`・`site.config.json`・`site/*`・`build.mjs`・`lastmod.mjs` を**1 つの commit で**上げ、**新しい ZIP の `site/` に無い古いファイル（ほかの店の `*-site.ts`・`*-fixtures.ts`・`fixtures.ts` など）は同じ commit で消す**（上書きだけだと残る。片方だけだと構築が止まり前の公開が残る） | 構築の記録の最後が `build ok` |
 | ☐ | CMS で保存済みの施工実績と写真（例: 79c1a7d9 と WebP 3 枚）が残っている | 頁と GitHub に残る（ZIP は `content/`・`media/` を含まない） |
 | ☐ | 頁の数と `/works/<ID>/`、404.html | 表示中の実績だけに頁、消した実績は 404 |
 | ☐ | ヘッダ: `curl -sI URL`（トップ）、`curl -sI URL/works/<ID>/`、`curl -sI URL/admin/`、`curl -sI URL/media/<写真>`、`curl -sI URL/robots.txt` | 店の頁と写真に `content-security-policy: default-src 'none'; script-src 'none'; …; frame-ancestors 'none'` と `x-robots-tag: noindex, nofollow`。`/admin/` は CSP が `frame-ancestors 'none'` だけ（店の CSP が付かない）＋ noindex。CSP が 2 つ重なって付かないこと |

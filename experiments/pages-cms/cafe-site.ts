@@ -1,7 +1,7 @@
 /**
- * PR (3): a SECOND fictional shop's own page code (「架空のカフェ 木洩れ日珈琲」, invented for this experiment; no real
- * shop), deliberately unlike the first one: a narrow header instead of a dark hero, the menu as a price list (rows with a
- * small square picture, sizes with their own price texts) instead of a card grid, and on PC a side column for news,
+ * PR (3): a fictional shop's own page code (「架空のカフェ 木洩れ日珈琲」, invented for this experiment; no real
+ * shop): a narrow header, the menu as a price list (rows with a
+ * small square picture, sizes with their own price texts), and on PC a side column for news,
  * hours and closures next to the menu. It reads the same shared content model (content-model.ts viewOf) and only
  * fills its own slots with escaped text and the customer's pictures; the content cannot add elements, classes, styles
  * or scripts. It turns on the `sizes` extension (a café's S / M / L), not allergens / shelf life.
