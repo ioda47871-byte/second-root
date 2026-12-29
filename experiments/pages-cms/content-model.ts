@@ -126,7 +126,7 @@ export const MenuItem = z.strictObject({
   soldOut: z.boolean().default(false),
   displayOrder: z.number().int().min(0).max(9999).default(0),
   // ---- optional trade extensions (absent unless the shop turns them on) ----
-  /** sizes: e.g. a cafe's S / M / L, each with its own price text (free text, never computed). */
+  /** sizes: e.g. S / M / L, each with its own price text (free text, never computed). */
   sizes: z
     .array(z.strictObject({ label: Line(20).refine((s) => s.trim().length > 0, "empty"), priceDisplay: Line(40).default("") }))
     .max(6)
@@ -136,7 +136,7 @@ export const MenuItem = z.strictObject({
     .array(Line(20).refine((s) => s.trim().length > 0, "empty"))
     .max(10)
     .optional(),
-  /** shelfLife: e.g. a bakery's 「当日中」 (free text). */
+  /** shelfLife: e.g. 「当日中」 (free text). */
   shelfLife: Line(40).optional(),
 });
 export type MenuItem = z.infer<typeof MenuItem>;
@@ -246,7 +246,7 @@ export const Work = z.strictObject({
 });
 export type Work = z.infer<typeof Work>;
 
-/** works: absent unless the shop's profile turns the collection on (the bakery and the café never carry it). */
+/** works: absent unless the shop's profile turns the collection on. */
 export type ShopContent = { shop: ShopInfo; categories: Category[]; menu: MenuItem[]; news: Announcement[]; works?: Work[] };
 
 export class ContentError extends Error {

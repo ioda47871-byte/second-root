@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { exportDelivery, listFiles, NODE_VERSION, SITE_DIRS, SITE_FILES, TEMPLATE_FILES } from "@/experiments/pages-cms/export-delivery";
+import { exportDelivery, listFiles, NODE_VERSION, SHOP_FILES, shopFilesOf, shopSiteOf, SITE_FILES, TEMPLATE_FILES } from "@/experiments/pages-cms/export-delivery";
 import { cmsSchema, pagesYaml } from "@/experiments/pages-cms/pages-config";
-import { AUTO_SITE } from "@/experiments/pages-cms/shop-site";
+import { AUTO_SITE, SHOP_SITES } from "@/experiments/pages-cms/shop-site";
 import { writeSyntheticDesign } from "./synthetic-design";
 
 // Issue #380 PR 3: the standalone delivery-repo template, written by export-delivery.ts. No install and no build here
@@ -44,13 +44,15 @@ describe("Issue #380 PR 3: the standalone delivery repository (export)", () => {
     const out = join(tmp(), "repo");
     const files = await exportDelivery({ outDir: out, ...DESIGN });
     for (const f of [".gitignore", ".node-version", ".pages.yml", "README.md", "build.mjs", "package-lock.json", "package.json", "photo-prep.mjs", "site.config.json", "tests/template.test.mjs"]) expect(files, f).toContain(f);
-    for (const f of SITE_FILES) expect(readFileSync(join(out, "site", f), "utf8"), f).toBe(readFileSync(join(HERE, f), "utf8"));
+    for (const f of [...SITE_FILES, SHOP_FILES.auto!.code]) expect(readFileSync(join(out, "site", f), "utf8"), f).toBe(readFileSync(join(HERE, f), "utf8"));
     // the page code, plus its static design folder (Issue #380 SORAIRO), copied byte for byte
     // the design folder: Second Root holds its record only; the export adds the pictures from the outside folder,
     // under the record's names, and the record it checked them against
-    expect((await Promise.all(SITE_DIRS.map(async (d) => listFiles(join(HERE, d))))).flat()).toEqual(["sorairo/generated-materials.json"]);
+    expect(await listFiles(join(HERE, "design"))).toEqual(["sorairo/generated-materials.json"]);
     const designFiles = ["site/design/sorairo/generated-materials.json", "site/design/sorairo/sorairo-matte-black.jpg", "site/design/sorairo/sorairo-silver.jpg"];
-    expect(files.filter((f) => f.startsWith("site/"))).toEqual([...SITE_FILES.map((f) => `site/${f}`), ...designFiles].sort());
+    expect(files.filter((f) => f.startsWith("site/"))).toEqual([...SITE_FILES, SHOP_FILES.auto!.code, "shop-site.ts"].map((f) => `site/${f}`).concat(designFiles).sort());
+    expect(readFileSync(join(out, "site", "shop-site.ts"), "utf8")).toBe(shopSiteOf("auto"));
+    expect(shaOf(join(out, "tests", "template.test.mjs"))).toBe(shaOf(join(HERE, "delivery-template", SHOP_FILES.auto!.test)));
     for (const f of designFiles) expect(shaOf(join(out, f)), f).toBe(shaOf(join(DESIGN.designDir, f.replace(/^site\/design\/sorairo\//, ""))));
     expect(readFileSync(join(out, ".pages.yml"), "utf8")).toBe(pagesYaml(cmsSchema(AUTO_SITE.profile)));
     // SEO step 1: a site with SEO starts with indexing off (noindex everywhere) until a real customer site is approved
@@ -63,6 +65,51 @@ describe("Issue #380 PR 3: the standalone delivery repository (export)", () => {
     expect(readFileSync(join(out, "content", "shop.json"), "utf8")).toContain("架空のカーケア工房 そらいろ");
     // the template files are copied as they are
     for (const [from, to] of Object.entries(TEMPLATE_FILES)) expect(shaOf(join(out, to)), to).toBe(shaOf(join(HERE, "delivery-template", from)));
+  });
+
+  // 2026-12-27: every trade's page code used to go into every delivery — with real shops, shop A's code would reach shop B
+  it.each([
+    ["bakery", /autocare|カフェ|珈琲|木洩れ|カーケア|洗車|そらいろ|sorairo|caf[eé]|car-care|auto-(site|fixtures)/i],
+    ["cafe", /autocare|パン屋|こむぎ|カーケア|洗車|そらいろ|sorairo|bakery|car-care|auto-(site|fixtures)/i],
+    ["auto", /パン屋|こむぎ|カフェ|珈琲|木洩れ|bakery|caf[eé]/i],
+  ])("the %s delivery holds no other shop's or trade's page code, sample or name", async (site, others) => {
+    const out = join(tmp(), site);
+    const files = await exportDelivery({ outDir: out, site, ...DESIGN });
+    expect(files.filter((f) => others.test(f))).toEqual([]);
+    expect(files.filter((f) => /^site\/.*-(site|fixtures)\.ts$/.test(f)).sort()).toEqual([`site/${SHOP_FILES[site]!.code}`, "site/shop-site.ts"].sort());
+    const found = files.filter((f) => !f.startsWith("media/") && !f.endsWith(".jpg")).flatMap((f) => readFileSync(join(out, f), "utf8").split("\n").flatMap((l, k) => (others.test(l) ? [`${f}:${k + 1} ${l.trim().slice(0, 100)}`] : [])));
+    expect(found).toEqual([]);
+  });
+
+  // the same for every shop of the list, a new one too: its words come from the list itself, not from this file
+  it("lists every shop exactly once, and no delivery names another shop, its page code or its design folder", async () => {
+    expect(Object.keys(SHOP_FILES).sort()).toEqual(SHOP_SITES.map((s) => s.id).sort());
+    expect(new Set(Object.values(SHOP_FILES).map((f) => f.code)).size).toBe(SHOP_SITES.length);
+    const wordsOf = (s: (typeof SHOP_SITES)[number]) => {
+      const { code, page } = SHOP_FILES[s.id]!;
+      return [s.profile.fixedName, code.replace(/\.ts$/, ""), page, s.design && basename(s.design.dir)].filter((w): w is string => !!w);
+    };
+    for (const site of SHOP_SITES) {
+      const out = join(tmp(), site.id);
+      const files = await exportDelivery({ outDir: out, site: site.id, ...DESIGN });
+      const others = SHOP_SITES.filter((s) => s.id !== site.id).flatMap(wordsOf);
+      expect(files.filter((f) => others.some((w) => f.includes(w)))).toEqual([]);
+      for (const f of files.filter((f) => !f.startsWith("media/") && !f.endsWith(".jpg"))) {
+        const text = readFileSync(join(out, f), "utf8");
+        expect(others.filter((w) => text.includes(w)), `${site.id} ${f}`).toEqual([]);
+      }
+    }
+  });
+
+  it("refuses a shop registered with another shop's file or page, a shared file, or none", async () => {
+    const menu = "tests/menu.test.mjs";
+    await expect(shopFilesOf("bakery")).resolves.toEqual(SHOP_FILES.bakery);
+    // a new shop whose line was copied from the bakery's: the shared file, and the same without the bakery's own line
+    await expect(shopFilesOf("yoga", { ...SHOP_FILES, yoga: SHOP_FILES.bakery! })).rejects.toMatchObject({ code: "EXPORT_SITE_MISREGISTERED" });
+    await expect(shopFilesOf("yoga", { yoga: SHOP_FILES.bakery! })).rejects.toMatchObject({ code: "EXPORT_SITE_MISREGISTERED" });
+    await expect(shopFilesOf("bakery", { bakery: { code: "cafe-site.ts", page: "BAKERY_PAGE", test: menu } })).rejects.toMatchObject({ code: "EXPORT_SITE_MISREGISTERED" });
+    await expect(shopFilesOf("bakery", { bakery: { code: "no-such-site.ts", page: "BAKERY_PAGE", test: menu } })).rejects.toMatchObject({ code: "EXPORT_SITE_MISREGISTERED" });
+    await expect(shopFilesOf("yoga")).rejects.toMatchObject({ code: "EXPORT_SITE_UNKNOWN" });
   });
 
   it("pins every dependency exactly in its own package.json and lockfile (none added to Second Root); no secret, no network call, no model in the build", async () => {

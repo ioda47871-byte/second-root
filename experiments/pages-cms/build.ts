@@ -1,7 +1,7 @@
 /**
  * DEV-303 §6.1 row 12, first experiment: the static build of a shop repository (what Cloudflare Pages would run on
- * each commit; here only locally). It reads content/ (content-model.ts), renders the shop's own page code (a ShopSite,
- * shop-site.ts: the bakery unless another site is given), copies the pictures the page shows from media/ and writes
+ * each commit; here only locally). It reads content/ (content-model.ts), renders the shop's own page code (a ShopPage,
+ * site-type.ts: the first of shop-site.ts unless another site is given), copies the pictures the page shows from media/ and writes
  * dist/ (index.html, style.css, media/) plus the generated .pages.yml next to the content. No server, no network, no
  * script on the page.
  *
@@ -20,7 +20,8 @@ import { checkAnalytics, withBeacon } from "./analytics";
 import { shopCsp } from "./csp";
 import { inquiryLinks } from "./inquiry";
 import { breadcrumbs, checkSeoSettings, checkUnique, headersFile, headTags, localBusiness, relatedWorks, robotsTxt, SeoError, serviceLink, sitemapXml, workAlt, workDescription, workGates, workPath, workTitles, type SeoPage, type SeoSettings, type TopSeo } from "./seo";
-import { BAKERY_SITE, type ShopSite } from "./shop-site";
+import { SHOP_SITES } from "./shop-site";
+import type { ShopPage } from "./site-type";
 
 export class BuildError extends Error {
   constructor(
@@ -48,7 +49,7 @@ export type BuildResult = { html: string; css: string; media: string[]; photos: 
  * object-position to the pictures of its materials (data-slot + the appended CSS); without a spec the output is unchanged.
  * Review #372 M1: a delivery build of a repository with a spec needs slotContext (the approval, the approved materials,
  * the approved image sizes) and runs checkPhotoSlots (CONTENT_SLOTS_*), or stops (CONTENT_DELIVERY_SLOT_CONTEXT_MISSING).
- * Issue #380 (SORAIRO): a site with static design pictures (site.design) — they are checked against their record
+ * Issue #380: a site with static design pictures (site.design) — they are checked against their record
  * (photos.ts loadDesignMaterials), their bytes count as generated for the content checks, they are listed as class A in
  * the provenance (with the record's `source`), copied to dist/design/ and passed to the page. Only the pictures the
  * shown content references (media/) and the site's recorded design pictures are ever published.
@@ -57,9 +58,9 @@ export type BuildResult = { html: string; css: string; media: string[]; photos: 
  * refused for a site without `seo`); `lastmod` maps a work id to its last change (YYYY-MM-DD, e.g. from git), optional.
  * `analytics` is site.config.json's raw `analytics` (analytics.ts: off when absent; refused without consent, on a
  * fictional site or a site without `seo`); when on, every page gets the Cloudflare Web Analytics beacon before </body>. */
-export async function buildSite(o: { repo: string; outDir: string; today: string; site?: ShopSite; provenanceDir?: string; delivery?: boolean; slotContext?: SlotContext; seo?: unknown; lastmod?: Readonly<Record<string, string>>; analytics?: unknown }): Promise<BuildResult> {
+export async function buildSite(o: { repo: string; outDir: string; today: string; site?: ShopPage; provenanceDir?: string; delivery?: boolean; slotContext?: SlotContext; seo?: unknown; lastmod?: Readonly<Record<string, string>>; analytics?: unknown }): Promise<BuildResult> {
   if (o.delivery && !o.provenanceDir) throw new ContentError("CONTENT_DELIVERY_RIGHTS_DIR_MISSING", "provenanceDir");
-  const site = o.site ?? BAKERY_SITE;
+  const site = o.site ?? SHOP_SITES[0]!;
   if (!site.seo && o.seo !== undefined) throw new SeoError("SEO_UNSUPPORTED_SITE", "seo");
   const settings = site.seo ? checkSeoSettings(o.seo, site) : null;
   // Cloudflare Web Analytics (analytics.ts): off unless site.config.json turns it on with the customer's consent
@@ -103,7 +104,7 @@ export async function buildSite(o: { repo: string; outDir: string; today: string
  * SEO step 1: the pages of a site that opts in (pure; build.ts writes them). One page per SHOWN work (a hidden or removed
  * work has none, so its URL answers 404 from the next build); each indexable only with indexing "on" and past the gate.
  */
-function planSeo(site: ShopSite, settings: SeoSettings, content: Awaited<ReturnType<typeof loadContent>>, photos: readonly PhotoCheck[], lastmod: Readonly<Record<string, string>>, analyticsOn: boolean): { top: TopSeo; pages: SeoPage[]; files: Record<string, string>; css: string } {
+function planSeo(site: ShopPage, settings: SeoSettings, content: Awaited<ReturnType<typeof loadContent>>, photos: readonly PhotoCheck[], lastmod: Readonly<Record<string, string>>, analyticsOn: boolean): { top: TopSeo; pages: SeoPage[]; files: Record<string, string>; css: string } {
   const seo = site.seo!;
   const on = settings.indexing === "on";
   const shopName = content.shop.name;
@@ -158,7 +159,7 @@ function planSeo(site: ShopSite, settings: SeoSettings, content: Awaited<ReturnT
 }
 
 /** Writes the generated .pages.yml at the repository root (the CMS configuration, derived from the content model). */
-export async function writePagesYaml(repo: string, site: ShopSite = BAKERY_SITE): Promise<string> {
+export async function writePagesYaml(repo: string, site: ShopPage = SHOP_SITES[0]!): Promise<string> {
   const text = pagesYaml(cmsSchema(site.profile));
   await writeFile(join(repo, ".pages.yml"), text);
   return text;

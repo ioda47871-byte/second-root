@@ -1,13 +1,14 @@
 /**
- * PR (3): a SECOND fictional shop's own page code (「架空のカフェ 木洩れ日珈琲」, invented for this experiment; no real
- * shop), deliberately unlike the bakery: a narrow header instead of a dark hero, the menu as a price list (rows with a
- * small square picture, sizes with their own price texts) instead of a card grid, and on PC a side column for news,
+ * PR (3): a fictional shop's own page code (「架空のカフェ 木洩れ日珈琲」, invented for this experiment; no real
+ * shop): a narrow header, the menu as a price list (rows with a
+ * small square picture, sizes with their own price texts), and on PC a side column for news,
  * hours and closures next to the menu. It reads the same shared content model (content-model.ts viewOf) and only
  * fills its own slots with escaped text and the customer's pictures; the content cannot add elements, classes, styles
- * or scripts. It turns on the `sizes` extension (a café's S / M / L), not the bakery's allergens / shelf life.
+ * or scripts. It turns on the `sizes` extension (a café's S / M / L), not allergens / shelf life.
  */
 import type { Announcement, MenuItem, ShopInfo, ShopProfile } from "./content-model";
 import { publicAddress, shownGenerated, viewOf, type ShopContent } from "./content-model";
+import type { ShopPage } from "./site-type";
 
 export const CAFE_PROFILE: ShopProfile = { fixedName: "架空のカフェ 木洩れ日珈琲", extensions: ["sizes"] };
 
@@ -104,3 +105,5 @@ footer{margin-top:56px;padding:24px 5vw;background:#2f5d46;color:#f3f1e8;font-si
 footer .note{color:#d9e4dc}
 @media (max-width:760px){.page{grid-template-columns:1fr;gap:8px;padding:12px 16px 0}.bar{padding:10px 16px}.bar .demo{margin:0;width:100%}.row{grid-template-columns:64px minmax(0,1fr);}.thumb{width:64px;height:64px}.cost{grid-column:2;text-align:left;max-width:none}.sizes li{justify-content:flex-start}}
 `;
+
+export const CAFE_PAGE: ShopPage = { id: "cafe", profile: CAFE_PROFILE, render: renderCafe, spMaxWidth: 760 };

@@ -47,7 +47,7 @@ type PField = {
  * Read and write on this repository, https://sveltiacms.app/docs/backends/github).
  */
 export type SveltiaBackend = { repo: string; branch?: string; auth_type?: "additions"; base_url?: string };
-export const SVELTIA_PLACEHOLDER_BACKEND: SveltiaBackend = { repo: "OWNER/sr-cms-trial-autocare", branch: "main" };
+export const SVELTIA_PLACEHOLDER_BACKEND: SveltiaBackend = { repo: "OWNER/shop-site", branch: "main" };
 /** Pinned Sveltia CMS build the admin page loads (admin/index.html). */
 export const SVELTIA_VERSION = "5.0.3";
 /**

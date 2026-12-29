@@ -42,7 +42,7 @@ prebuilt binary from the npm registry.
 ```
 npm ci
 npm run build     # writes dist/; a stopped build leaves dist/ as it was
-npm test          # node --test: sample build, Pages CMS save shapes, last good output, phone photos
+npm test          # node --test: this repository's own checks (sample build, CMS save shapes, last good output)
 ```
 
 ## Photos

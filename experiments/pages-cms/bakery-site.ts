@@ -10,10 +10,11 @@
  */
 import type { Announcement, MenuItem, ShopInfo, ShopProfile } from "./content-model";
 import { publicAddress, shownGenerated, viewOf, type ShopContent } from "./content-model";
+import type { ShopPage } from "./site-type";
 
 /**
  * What this shop's page code declares (owner decision 2026-11-26): its name is fixed (the brand is this code), and it
- * turns on the bakery's optional extensions (allergens, shelf life). Sizes are a cafe's; this shop does not use them.
+ * turns on the bakery's optional extensions (allergens, shelf life). This shop does not use sizes.
  */
 export const BAKERY_PROFILE: ShopProfile = { fixedName: "架空のパン屋 こむぎ舎", extensions: ["allergens", "shelfLife"] };
 
@@ -115,3 +116,5 @@ footer{margin-top:72px;padding:32px 6vw;background:#2b211b;color:#efe5d8;font-si
 footer .note{color:#cdbfae}
 @media (max-width:600px){.hero{padding:48px 20px 32px}main{padding:0 20px}.grid{grid-template-columns:1fr 1fr;gap:14px}.body{padding:10px}.body h3{font-size:16px}.desc{font-size:14px}}
 `;
+
+export const BAKERY_PAGE: ShopPage = { id: "bakery", profile: BAKERY_PROFILE, render: renderBakery, spMaxWidth: 600 };
