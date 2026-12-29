@@ -87,7 +87,7 @@
 | 作業時間 | `date`・`minutes`・**`kind`（誰の時間）×`purpose`（何のため）**・`stage`（S1〜S7・D1〜D10・OTHER）・`actor`・`basis`・`started_at` / `ended_at`・`ai_pool`・`ai_runs` | §4.3 |
 | 経費 | `amount_jpy`・`category`・`paid_by`（second_root / customer）・`reimbursable`・`basis`・`receipt_ref`・`entered_by` | Claude が入れるのは領収書があるときだけ（`EXPENSE_WITHOUT_RECEIPT`）。お客様が払ったものは費用に入れないが、忘れないように記録する |
 | 書類（見積・契約・請求・領収） | `kind`・**`status`**（not_started / drafted / sent / accepted / signed / rejected / void / paid）・`label`（着手金・残金など）・`amount_jpy_tax_included`・`entered_by`・`issued_on`・`due_on`・`related_doc_id`・`doc_ref` | **状態だけを持ち、条件は持たない**。条件の文面は `doc_ref` が指す非公開の書類にある。金額はオーナーだけ（`AMOUNT_NOT_OWNER_ENTERED`）。お客様の判断の記録（見積の accepted・契約の signed・請求の paid、契約は下書き not_started / drafted より先の状態全て）も Claude は記録しない（`CUSTOMER_APPROVAL_BY_CLAUDE`）。期日と名目（着手金など）も条件なので、Claude の行では `doc_ref` が要る（`CONTRACT_JUDGEMENT_WITHOUT_EVIDENCE`）。送付以降は発行日が要る |
-| 入金 | `invoice_id`・`received_on`・`amount_jpy`・`method`・`confirmed_by`（owner だけ） | 請求書を指す（`PAYMENT_INVOICE_UNKNOWN`）。請求額を超えると注意 |
+| 入金 | `invoice_id`・`received_on`・`amount_jpy`・`method`・`confirmed_by`（owner だけ） | 請求書を指す（`PAYMENT_INVOICE_UNKNOWN`）。請求額を超えると注意。**段階を delivered（引き渡し）にするには、今の契約の金額ぶんの入金がその日までに要る**（`DELIVERED_BEFORE_PAYMENT`、オーナー決定 2026-12-29。後払いの例外は無い）。名目が「追加」で始まる契約と請求は、どちらの側にも数えない。前から delivered の案件はそのまま書ける。delivered を記録せずに先の段階へ進めた場合は止めない |
 | 改善メモ | `area`・`observation`・`proposal`・`private_detail`（非公開）・`public_summary`（匿名）・`publishable` | 公開してよい行には匿名の要約が要り、名前・連絡先・URL・金額・住所が入っていると拒否（`LEARNING_NOT_ANONYMOUS`、§7） |
 
 ### 4.3 作業時間: 誰の時間 × 何のため

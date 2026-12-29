@@ -7,6 +7,7 @@
  * decision), not against someone who sets the actor falsely.
  */
 import { CaseRecord, parseCaseId, POOL_TABLES, RESERVED_TOPICS, TABLES, TABLE_NAMES, type Row } from "./schema";
+import { currentContracts } from "./aggregate";
 import { leaksIn, normalizeForMatch } from "./learnings";
 import { isCustomerApprovalDoc } from "./actor";
 
@@ -20,6 +21,19 @@ const FINISHED = new Set(["paid", "closed", "lost", "cancelled"]);
 /** An open case with no stage change for longer than this is flagged (OPEN_CASE_STALE). */
 export const STALE_OPEN_DAYS = 60;
 export type CheckOptions = { /** YYYY-MM-DD; default: today (UTC). */ today?: string };
+/**
+ * Why the hand-over may not be recorded yet, or null: the signed contracts in force with their amounts, and payments up to
+ * `on` that cover them. An addition after the contract (label 「追加 …」) counts on neither side.
+ */
+export function unpaidForDelivery(r: Pick<CaseRecord, "documents" | "payments">, on: string): string | null {
+  const isAddition = (d: { label: string | null }) => (d.label ?? "").startsWith("追加");
+  const contracts = currentContracts(r.documents).filter((d) => !isAddition(d));
+  if (contracts.length === 0 || contracts.some((d) => !d.amount_jpy_tax_included)) return "no signed contract with an amount";
+  const amount = contracts.reduce((a, d) => a + (d.amount_jpy_tax_included ?? 0), 0);
+  const own = new Set(r.documents.filter((d) => d.kind === "invoice" && d.status !== "void" && !isAddition(d)).map((d) => d.id));
+  const got = r.payments.filter((p) => own.has(p.invoice_id) && p.received_on <= on).reduce((a, p) => a + p.amount_jpy, 0);
+  return got >= amount ? null : `received ${got} of ${amount} JPY`;
+}
 const ORDER = ["lead", "meeting", "proposal", "contracted", "production", "delivered", "invoiced", "paid", "closed"];
 /** Looks like an Issue / PR number or a bare number: S380, #263, PR417, 263. */
 const ISSUE_LIKE = /^(#|S|I|PR|ISSUE)?-?\d{2,}$/i;
