@@ -57,7 +57,23 @@ describe("M1.1: the depth limit is enforced by parse5 itself (no scanner to desy
   it("relies on parse5 hooks that exist in the pinned version (a rename fails here, not silently)", () => {
     expect(typeof (Parser.prototype as unknown as Record<string, unknown>).onItemPush).toBe("function");
     expect(typeof (Tokenizer.prototype as unknown as Record<string, unknown>)._leaveAttrName).toBe("function");
-    expect(JSON.parse(readFileSync("package.json", "utf8")).dependencies.parse5).toBe("8.0.1");
+    expect(JSON.parse(readFileSync("package.json", "utf8")).dependencies.parse5).toBe("8.1.1");
+  });
+
+  it("counts open elements exactly: 512 pass, 513 do not (html and body are two of them)", () => {
+    expect(boundedParse("<div>".repeat(ARTIFACT_PARSE_LIMITS.depth - 2), new OpBudget()).ok).toBe(true);
+    expect(boundedParse("<div>".repeat(ARTIFACT_PARSE_LIMITS.depth - 1), new OpBudget())).toEqual({ ok: false, code: "HTML_TOO_DEEP" });
+  });
+
+  it("does not count the slots of elements removed from the middle of the stack", () => {
+    // each </form> removes its form from under the open <div>: 300 more open elements, 600 pushes
+    expect(boundedParse("<div>".repeat(70) + "<form><div></form>".repeat(300), new OpBudget()).ok).toBe(true);
+  });
+
+  it("reads unpaired surrogates without throwing (GHSA-wp8c-jm64-5g84)", () => {
+    const [r, ms] = timed(() => boundedParse(`<p>${"\uDC00".repeat(200000)}`, new OpBudget()));
+    expect(r.ok || r.code === "VALIDATION_BUDGET_EXCEEDED").toBe(true);
+    expect(ms).toBeLessThan(BOUND_MS);
   });
 });
 
