@@ -7,6 +7,7 @@
  *   trades                                   the registered trades
  *   sheet --trade automotive [--phase first_meeting|later_collection]
  *                                            the printable question sheet (Markdown, stdout; no customer data)
+ *   sheet --trade bakery --format html       the whole sheet for the shop (A4, writing space, no JS), 必須 first
  *   start --case ID --trade automotive --on YYYY-MM-DD
  *                                            begin the hearing of an existing ledger case (scripts/case-ledger new)
  *   next --case ID [--phase P] [--limit N]   the next questions, given the answers and the branches
@@ -18,6 +19,8 @@
  *   status --case ID [--history QUESTION] [--json]
  *   generate-spec --case ID                  writes spec.json and spec.md into the case folder
  *   request-message --case ID                writes request-message.md into the case folder and prints it
+ *   intake-prefill --case ID                 prints the answers the customer chat (SR6) can take over (JSON, stdout;
+ *                                            contains the customer's words: keep it private). Reads only
  *   sync-ledger --case ID                    mirrors the current answers into the case ledger's hearing table
  *
  * Writing commands (start, answer, edit, generate-spec, request-message, sync-ledger) need the actor:
@@ -32,6 +35,8 @@ import { readSync } from "node:fs";
 import { LedgerError, resolveRoot, type ActorOpts } from "../../lib/case-ledger/store";
 import { bankWarnings, listTrades, loadBank } from "../../lib/hearing/banks";
 import { renderQuestionSheet } from "../../lib/hearing/documents";
+import { buildPrefill, INTAKE_TRADE } from "../../lib/hearing/intake-map";
+import { renderSheetHtml } from "../../lib/hearing/sheet-html";
 import { HearingError, history, nextQuestions, parseValue, progress, questionById, valueText, type AnswerInput } from "../../lib/hearing/engine";
 import { ANSWER_SOURCES, PHASE_LABEL, PHASES, type Phase } from "../../lib/hearing/schema";
 import { loadHearing, recordAnswer, startHearing, syncLedger, writeRequestMessage, writeSpec } from "../../lib/hearing/store";
@@ -146,7 +151,7 @@ function printQuestions(qs: ReturnType<typeof nextQuestions>) {
   for (const q of qs) {
     console.log(`[${PHASE_LABEL[q.phase]}] ${q.id}  ${q.prompt}${q.kind === "multi" && !q.prompt.includes("いくつでも") ? "（いくつでも）" : ""}`);
     if (q.help) console.log(`    ※ ${q.help}`);
-    if (q.options) console.log(`    ${q.options.map((o) => `${o.value}=${o.label}`).join(" / ")}`);
+    if (q.options) console.log(`    ${q.options.filter((o) => !o.retired).map((o) => `${o.value}=${o.label}`).join(" / ")}`);
     else console.log("    (free text)");
     if (q.reserved) console.log("    お客様の言葉で記録（AI は提案しない）");
   }
@@ -165,6 +170,11 @@ function main(argv: string[]): number {
     case "sheet": {
       const trade = need(flags, "trade");
       for (const w of bankWarnings(trade)) console.error(`warn ${w.code}@${w.path}${w.message ? ` (${w.message})` : ""}`);
+      if (oneOf(str(flags, "format"), ["md", "html"] as const, "format") === "html") {
+        if (str(flags, "phase")) throw new UsageError("--format html prints both phases; leave --phase out");
+        process.stdout.write(renderSheetHtml(loadBank(trade)));
+        return 0;
+      }
       process.stdout.write(renderQuestionSheet(loadBank(trade), phaseOf(str(flags, "phase")) ?? "first_meeting"));
       return 0;
     }
@@ -233,6 +243,12 @@ function main(argv: string[]): number {
       const { message, path } = writeRequestMessage(resolveRoot(str(flags, "root")), need(flags, "case"), { ...who, now: now() });
       process.stdout.write(message);
       console.error(`wrote ${path}`);
+      return 0;
+    }
+    case "intake-prefill": {
+      const { record, bank } = loadHearing(resolveRoot(str(flags, "root")), need(flags, "case"));
+      if (!INTAKE_TRADE[record.trade]) throw new RefusedError(`INTAKE_TRADE_UNKNOWN: ${record.trade} has no customer chat`);
+      console.log(JSON.stringify(buildPrefill(bank, record), null, 2));
       return 0;
     }
     case "sync-ledger": {

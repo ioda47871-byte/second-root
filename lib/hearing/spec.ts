@@ -12,7 +12,8 @@
  * options the customer chose; free-text answers appear only, verbatim, in the hearing results. Price amounts, contract
  * terms and the customer's wishes are never generated.
  */
-import { effectiveValues, evaluate, questionById, questionStates, valueText } from "./engine";
+import { buildBrief, renderBrief, type Brief } from "./brief";
+import { clashOf, effectiveValues, evaluate, questionById, questionStates, valueText } from "./engine";
 import {
   AREAS,
   AREA_LABEL,
@@ -61,7 +62,7 @@ export type GenItem = {
 
 export type SitemapEntry = { id: string; parent: string | null; title: string; role: string; label: "提案"; basis: string[]; depth: number };
 export type PageEntry = { id: string; title: string; role: string; label: "提案"; sections: GenItem[] };
-export type UnconfirmedEntry = { question_id: string; phase: Phase; area: Area; prompt: string; reason: "未回答" | "未定" | "未確認の回答" | "分岐で戻った回答"; label: "未確認"; ask: string | null };
+export type UnconfirmedEntry = { question_id: string; phase: Phase; area: Area; prompt: string; reason: "未回答" | "未定" | "未確認の回答" | "分岐で戻った回答"; label: "未確認"; ask: string | null; must?: true };
 
 /**
  * Counts (M5): the hearing results by label (§1 only; §8 lists the same 未確認 answers and is not counted again),
@@ -99,6 +100,8 @@ export type Spec = {
   unconfirmed: UnconfirmedEntry[];
   tasks: GenItem[];
   profile_mapping: { status: "future_work"; note: string; candidates: ProfileMapping[] };
+  /** Only for trades whose pack defines one (food). The structure is then open: sitemap / pages stay empty. */
+  brief?: Brief;
 };
 
 export const AI_NEVER_DECIDES = ["価格（制作の料金・お店の価格の数値）", "契約の条件（範囲・日程・支払い）", "お客様の希望（目的・対象・時期）"];
@@ -121,11 +124,16 @@ export function generateSpec(bank: Bank, record: HearingRecord, opts: { now: str
     const s = stateOf.get(qid);
     return !!s && s.visible && !s.revived && s.answer?.status === "confirmed" && s.answer.value !== null;
   };
+  // food packs (brief): marks that cannot both be true are asked again, and until then nothing is made or left out on them
+  const clashes = bank.brief ? states.flatMap((s) => (s.visible && s.answer && clashOf(s.question, s.answer.value) ? [{ question: s.question, ...clashOf(s.question, s.answer.value)! }] : [])) : [];
+  const clashing = new Set(clashes.map((c) => c.question.id));
+  const settled = new Map([...values].map(([id, v]) => [id, clashing.has(id) ? null : v]));
   const render = (text: string) =>
     text.replace(/\{labels:([a-z0-9_.]+)\}/g, (_, qid: string) => {
       const s = stateOf.get(qid);
       if (!s || !s.visible) return "（対象外）";
       if (!s.answer || s.answer.value === null) return "（未確認）";
+      if (clashing.has(qid)) return "（印が食い違っている。聞き直す）";
       return valueText(s.question, s.answer.value);
     });
   const templateRefs = (text: string) => [...text.matchAll(/\{labels:([a-z0-9_.]+)\}/g)].map((m) => m[1]);
@@ -153,10 +161,15 @@ export function generateSpec(bank: Bank, record: HearingRecord, opts: { now: str
     }));
 
   // rules
-  const fired = bank.rules.filter((r) => evaluate(r.when, values));
   const bySection = Object.fromEntries(RULE_SECTIONS.map((s) => [s, [] as { item: GenItem; page?: string; only?: string[] }[]])) as Record<RuleSection, { item: GenItem; page?: string; only?: string[] }[]>;
-  for (const r of fired) {
+  for (const { question: q, alone, others } of clashes) {
+    const labels = (vs: string[]) => vs.map((v) => `「${valueText({ ...q, ranked: false }, [v])}」`).join("");
+    const text = `「${q.prompt}」の答えで、${labels([alone])}と${labels(others)}の両方に印がある。どちらが本当かを聞き直す。それまでは、どちらの形でも作らない`;
+    bySection.conflicts.push({ item: item(`both_${q.id.split(".").pop()}`, text, [q.id]) });
+  }
+  for (const r of bank.rules) {
     for (const s of RULE_SECTIONS) {
+      if (!r.add[s] || !evaluate(r.when, s === "conflicts" ? values : settled)) continue;
       for (const t of r.add[s] ?? []) bySection[s].push({ item: item(t.key, t.text, refs(r.when), { note: t.note, ask: t.ask }), page: t.page, only: t.only });
     }
   }
@@ -202,6 +215,7 @@ export function generateSpec(bank: Bank, record: HearingRecord, opts: { now: str
       reason: !s.answer ? "未回答" : s.answer.value === null ? "未定" : s.revived ? "分岐で戻った回答" : "未確認の回答",
       label: "未確認",
       ask: s.question.ask ?? null,
+      ...(s.question.must ? { must: true as const } : {}),
     }));
 
   const tasks = bySection.tasks.map((x) => x.item);
@@ -236,6 +250,10 @@ export function generateSpec(bank: Bank, record: HearingRecord, opts: { now: str
     profile_mapping: profileMapping(stateOf, bySection.cms.map((x) => x.item)),
   };
   spec.counts = countLabels(spec);
+  if (bank.brief) {
+    const pick = (s: RuleSection) => bySection[s].map((x) => x.item);
+    spec.brief = buildBrief(bank.brief, states, spec, { conflicts: pick("conflicts"), changes: pick("changes"), photo_use: pick("photo_use"), not_to_make: pick("not_to_make") });
+  }
   return spec;
 }
 
@@ -303,6 +321,7 @@ export function renderSpecMarkdown(spec: Spec, requestMessage: string): string {
   out.push(`- AI が決めないもの: ${spec.boundaries.ai_never_decides.join("、")}。この仕様は承認でも約束でもない。`);
   out.push(`- ${spec.boundaries.identity_lock}`);
   out.push("");
+  if (spec.brief) out.push(...renderBrief(spec.brief));
   out.push("## 1. ヒアリングの結果");
   out.push("");
   for (const phase of ["first_meeting", "later_collection"] as const) {
@@ -325,10 +344,12 @@ export function renderSpecMarkdown(spec: Spec, requestMessage: string): string {
   }
   out.push("## 2. サイトマップの案");
   out.push("");
+  if (spec.brief && !spec.sitemap.length) out.push("- 骨組みは決めていない（§0.9）。用事（§0.4）と店が変える物（§0.5）から制作担当が決め、お客様と確認する。");
   for (const s of spec.sitemap) out.push(`${"  ".repeat(s.depth)}- ${tag(s.label)} ${s.title} — ${s.role}`);
   out.push("");
   out.push("## 3. 必要な頁");
   out.push("");
+  if (spec.brief && !spec.pages.length) out.push("- 頁の数・分け方・並びは決めていない（§0.9）。", "");
   for (const p of spec.pages) {
     out.push(`### ${tag(p.label)} ${p.title}`);
     out.push("");
@@ -352,7 +373,7 @@ export function renderSpecMarkdown(spec: Spec, requestMessage: string): string {
   out.push("## 8. 未確認の事項");
   out.push("");
   if (!spec.unconfirmed.length) out.push("- （なし）");
-  for (const u of spec.unconfirmed) out.push(`- ${tag(u.label)} [${PHASE_LABEL[u.phase]}] ${u.prompt}（${u.reason}）`);
+  for (const u of spec.unconfirmed) out.push(`- ${tag(u.label)}${u.must ? "【必須】" : ""} [${PHASE_LABEL[u.phase]}] ${u.prompt}（${u.reason}）`);
   out.push("");
   out.push("## 9. 素材の依頼文（お客様あて・下書き）");
   out.push("");
