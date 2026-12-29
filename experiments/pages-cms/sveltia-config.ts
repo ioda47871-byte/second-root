@@ -18,7 +18,8 @@
  *
  * Mapping (Pages CMS → Sveltia): string / text → string / text, maxlength as a pattern (Sveltia has no maxlength);
  * number → number (int); boolean → boolean; select → select (value = the option's name); image → image; date →
- * datetime (date only, YYYY-MM-DD, UTC); uuid → uuid (shown read-only: Sveltia cannot hide it); object list → list
+ * datetime (date only, YYYY-MM-DD; the "今日" button takes the date of input_timezone, so it is Asia/Tokyo: with
+ * "utc" it gave the day before until 9:00 in the morning); uuid → uuid (shown read-only: Sveltia cannot hide it); object list → list
  * with fields; string list → list with field; reference → relation. Every field Pages CMS has optional gets
  * `required: false` (the defaults are opposite).
  */
@@ -59,7 +60,7 @@ export const SVELTIA_SCRIPT = { src: `https://unpkg.com/@sveltia/cms@${SVELTIA_V
 /** The in-browser image transformation (owner 2026-11-28: the customer picks the iPhone photo as it is). */
 export const SVELTIA_TRANSFORM = { format: "webp", quality: 85, width: 2560, height: 2560 } as const;
 
-export const SVELTIA_PHOTO_HINT = `スマートフォンの写真をそのまま選べます（iPhone の HEIC も可）。アップロードの前にこの画面の中で WebP に変え、長い辺 ${SVELTIA_TRANSFORM.width}px までに縮め、位置情報などの Exif を消します`;
+export const SVELTIA_PHOTO_HINT = "スマートフォンで撮った写真を、そのまま選べます。大きさは自動で小さくなり、撮った場所などの記録は消えます";
 
 const braces = (s: string) => s.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, "{{$1}}");
 
@@ -115,7 +116,7 @@ function field(f: PField, inList = false): Record<string, unknown> {
       return { ...common, hint: SVELTIA_PHOTO_HINT, widget: "image", ...(inList || required ? {} : req), accept, choose_url: false };
     }
     case "date":
-      return { ...common, widget: "datetime", type: "date", format: "YYYY-MM-DD", input_timezone: "utc", ...req };
+      return { ...common, widget: "datetime", type: "date", format: "YYYY-MM-DD", input_timezone: "Asia/Tokyo", ...req };
     case "reference":
       return { ...common, widget: "relation", ...req, collection: f.options?.collection, value_field: "id", search_fields: ["name"], display_fields: ["name"] };
     case "object":
@@ -131,9 +132,13 @@ export function sveltiaConfig(o: PagesOptions = {}, backend: SveltiaBackend = SV
   const collections = pages.content.map((c) => {
     const fields = (c.fields as PField[]).map((x) => field(x));
     if (c.type === "file") return { name: c.name, label: c.label, files: [{ name: c.name, label: c.label, file: c.path, fields }] };
-    const view = (c as { view?: { primary?: string; sort?: string[] } }).view;
+    const view = (c as { view?: { primary?: string; sort?: string[]; default?: { sort?: string; order?: "asc" | "desc" } } }).view;
+    // the entry list says which items are marked 売り切れ (otherwise the shop opens every item to find yesterday's marks).
+    // A summary makes Sveltia sort by it, so the default order is always written out
+    const sold = fields.some((f) => f.name === "soldOut") && view?.primary;
+    const sortable = view?.sort && { fields: view.sort, ...(view.default?.sort ? { default: { field: view.default.sort, direction: view.default.order === "desc" ? "descending" : "ascending" } } : {}) };
     // review L2: the file name is the entry's id ({id}.json, as Pages CMS names it) — {{fields.id}}, the uuid field's value
-    return { name: c.name, label: c.label, folder: c.path, format: "json", create: true, slug: "{{fields.id}}", ...(view?.primary ? { identifier_field: view.primary } : {}), ...(view?.sort ? { sortable_fields: view.sort } : {}), fields };
+    return { name: c.name, label: c.label, folder: c.path, format: "json", create: true, slug: "{{fields.id}}", ...(view?.primary ? { identifier_field: view.primary } : {}), ...(sold ? { summary: `{{${sold}}}{{soldOut | ternary('（売り切れ）', '')}}` } : {}), ...(sortable ? { sortable_fields: sortable } : {}), fields };
   });
   return {
     backend: { name: "github", repo: backend.repo, branch: backend.branch ?? "main", ...(backend.auth_type ? { auth_type: backend.auth_type } : {}), ...(backend.base_url ? { base_url: backend.base_url } : {}) },

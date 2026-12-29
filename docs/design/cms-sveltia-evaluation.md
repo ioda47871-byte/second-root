@@ -26,7 +26,7 @@
 | `boolean`（`default`） | `widget: boolean` | 同上 |
 | `number`（`min`・`max`） | `widget: number`（既定で数として保存、`value_type: int`） | https://sveltiacms.app/en/docs/fields/number |
 | `select`（`values` の `name`/`label`） | `widget: select`、`options: [{label, value}]`、`default` | https://sveltiacms.app/en/docs/fields/select |
-| `date`（`yyyy-MM-dd`） | `widget: datetime`、`type: date`、`format: YYYY-MM-DD`、`input_timezone: utc`（旧 `picker_utc: true` と同じ） | https://sveltiacms.app/en/docs/fields/datetime 。UTC にしないと時差で日付がずれうる、と公式。公式は `format` を省いて ISO で保存することを勧めるが、内容の型が `yyyy-MM-dd` を求めるため `format` を残す（未検証） |
+| `date`（`yyyy-MM-dd`） | `widget: datetime`、`type: date`、`format: YYYY-MM-DD`、`input_timezone: Asia/Tokyo`（`utc` だと、朝9時までは「今日」のボタンが前の日を入れる。5.0.3 の試験用の保存先で確認） | https://sveltiacms.app/en/docs/fields/datetime 。UTC にしないと時差で日付がずれうる、と公式。公式は `format` を省いて ISO で保存することを勧めるが、内容の型が `yyyy-MM-dd` を求めるため `format` を残す（未検証） |
 | `object` の `list`（`min`・`max`・`summary`） | `widget: list` + `fields`（`min`・`max`・`summary`・`collapsed`） | https://sveltiacms.app/en/docs/fields/list |
 | `image`（`extensions`） | `widget: image`（`accept`、`media_folder`・`public_folder`）。値は公開の道（例 `/media/x.jpg`） | https://sveltiacms.app/en/docs/fields/file 。空なら `''` |
 | `media`（`media` → `/media`、`rename: safe`） | 全体の `media_folder: /media`、`public_folder: /media`、`slugify_filename: true` | https://sveltiacms.app/en/docs/media |
@@ -152,7 +152,7 @@ collections:
       - { name: id, label: ID（自動）, widget: uuid }
       - { name: title, label: 見出し, widget: string, pattern: ['^[\s\S]{1,80}$', '80 字まで'] }
       - { name: body, label: 本文, widget: text, required: false, pattern: ['^[\s\S]{0,1000}$', '1000 字まで'] }
-      - { name: publishedAt, label: 日付, widget: datetime, type: date, format: YYYY-MM-DD, input_timezone: utc }
+      - { name: publishedAt, label: 日付, widget: datetime, type: date, format: YYYY-MM-DD, input_timezone: Asia/Tokyo }
       - { name: visible, label: 公開する, widget: boolean, default: true }
   - name: shop
     label: 営業時間・臨時休業
@@ -203,7 +203,7 @@ collections:
             collapsed: true
             summary: "{{date}} {{note}}"
             fields:
-              - { name: date, label: 日付, widget: datetime, type: date, format: YYYY-MM-DD, input_timezone: utc }
+              - { name: date, label: 日付, widget: datetime, type: date, format: YYYY-MM-DD, input_timezone: Asia/Tokyo }
               - { name: note, label: 理由など, widget: string, required: false, pattern: ['^[\s\S]{0,80}$', '80 字まで'] }
 ```
 

@@ -66,10 +66,35 @@ describe("admin/config.yml is generated from the same schema as .pages.yml", () 
     // with Sveltia CMS Additions (username / password on the customer's Worker)
     expect(sveltiaConfig(schema, { repo: "o/r", auth_type: "additions", base_url: "https://auth.example.workers.dev" }).backend).toEqual({ name: "github", repo: "o/r", branch: "main", auth_type: "additions", base_url: "https://auth.example.workers.dev" });
     const news = (s.collections.find((c) => c.name === "news") as unknown as { fields: F[] }).fields;
-    expect(news.find((f) => f.name === "publishedAt")).toMatchObject({ widget: "datetime", type: "date", format: "YYYY-MM-DD", input_timezone: "utc" });
+    expect(news.find((f) => f.name === "publishedAt")).toMatchObject({ widget: "datetime", type: "date", format: "YYYY-MM-DD", input_timezone: "Asia/Tokyo" });
     const yml = sveltiaYaml(schema);
     expect(yml.startsWith("# Generated from the content model")).toBe(true);
     expect(yml).not.toMatch(/generated-materials|provenance|photo-slots|sr-origin|design\//);
+  });
+});
+
+describe("what the shop sees in the entry lists (checked with Sveltia 5.0.3's test backend)", () => {
+  type C = { name: string; summary?: string; sortable_fields?: unknown };
+  // the default shop (menu) and the car repair shop (works)
+  const SHOPS = { menu: {}, auto: schema };
+  const of = (site: keyof typeof SHOPS) => sveltiaConfig(SHOPS[site]).collections as unknown as C[];
+
+  it("the menu list marks the sold-out items; lists without soldOut have no summary", () => {
+    expect(of("menu").find((c) => c.name === "menu")?.summary).toBe("{{name}}{{soldOut | ternary('（売り切れ）', '')}}");
+    for (const c of [...of("menu"), ...of("auto")].filter((c) => c.name !== "menu")) expect(c.summary, c.name).toBeUndefined();
+  });
+
+  it("every list opens in the content model's order: the shop's own order, and the newest news first", () => {
+    expect(of("menu").find((c) => c.name === "menu")?.sortable_fields).toEqual({ fields: ["displayOrder", "name"], default: { field: "displayOrder", direction: "ascending" } });
+    expect(of("menu").find((c) => c.name === "news")?.sortable_fields).toEqual({ fields: ["publishedAt"], default: { field: "publishedAt", direction: "descending" } });
+  });
+
+  it("no date is read in UTC: \"今日\" gave the day before until 9:00 in the morning", () => {
+    for (const site of ["menu", "auto"] as const) {
+      const yml = sveltiaYaml(SHOPS[site]);
+      expect(yml).toContain('input_timezone: "Asia/Tokyo"');
+      expect(yml).not.toMatch(/input_timezone: "?utc/i);
+    }
   });
 });
 
