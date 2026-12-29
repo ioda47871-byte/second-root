@@ -9,6 +9,7 @@ const read = (rel: string) =>
 
 const pricing = read("components/home/Pricing.tsx");
 const faq = read("components/home/Faq.tsx");
+const processSteps = read("components/home/Process.tsx");
 const amounts = [...pricing.matchAll(/amount: "([\d,]+)"/g)].map((m) => m[1]);
 const units = [...pricing.matchAll(/unit: "([^"]+)"/g)].map((m) => m[1]);
 
@@ -85,12 +86,22 @@ describe("pricing section", () => {
     const texts = [pricing, faq].map((src) => src.replaceAll("｜", ""));
     for (const text of texts) {
       expect(text).toContain("お客様名義で用意");
-      expect(text).toContain("無料の範囲に収まるように作ります。");
+      expect(text).toContain("カスタム以外は、提供会社の無料の範囲に収まるように作ります。");
+      expect(text).toContain("ホームページを置く場所");
       expect(text).not.toContain("Second Rootの公開環境");
       expect(text).not.toContain("ずっと無料");
     }
     expect(texts[0]).toContain("範囲や料金は、提供会社が変えることがあります");
-    expect(texts[1]).toContain("費用がかかることがあります。");
+    // 上限を超えると止まりうることも伝える（docs/design/cms-running-costs.md §2）
+    expect(texts[1]).toContain("一時的に止まったり、有料への切り替えが必要になったりすることがあります。");
+  });
+
+  it("does not promise an admin screen to the plan without a CMS", () => {
+    const texts = [faq, processSteps].map((src) => src.replaceAll("｜", ""));
+    for (const text of texts) {
+      expect(text).not.toContain("管理画面と完成データ");
+    }
+    expect(texts[0].match(/完成データ\(CMS付きのプランは管理画面も\)をお渡しします。/g)?.length).toBe(2);
   });
 
   it("keeps the pricing CTA analytics hook", () => {
