@@ -14,10 +14,16 @@
  */
 import { parseCaseId, TIME_KINDS, TIME_PURPOSES, type CaseRecord } from "./schema";
 
-/** Signed contracts in force: one that a later signed contract points to (related_doc_id) is superseded by it (an amendment). */
+/** An addition ordered after the contract (「追加 X-0001」 + the change row's id): priced and invoiced apart from the contract. */
+export const isAddition = (d: { label: string | null }) => /^追加 X-\d{4}(?!\d)/.test(d.label ?? "");
+
+/**
+ * Signed contracts in force: one that a later signed contract points to (related_doc_id) is superseded by it (an amendment).
+ * An addition does not replace the contract it points to.
+ */
 export function currentContracts(documents: CaseRecord["documents"]): CaseRecord["documents"] {
   const signed = documents.filter((d) => d.kind === "contract" && d.status === "signed");
-  const superseded = new Set(signed.map((d) => d.related_doc_id));
+  const superseded = new Set(signed.filter((d) => !isAddition(d)).map((d) => d.related_doc_id));
   return signed.filter((d) => !superseded.has(d.id));
 }
 

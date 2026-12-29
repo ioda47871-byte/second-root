@@ -18,7 +18,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { applyActor, OwnerConfirmationError, ownerOnlyActions, RECORDER_FIELDS, type Actor, type OwnerAction, type OwnerGate } from "./actor";
 import { summarizeCase } from "./aggregate";
-import { CLAUDE_FORBIDDEN_STAGES, unpaidForDelivery, validateCase, type Finding } from "./check";
+import { CLAUDE_FORBIDDEN_STAGES, stageEntryProblem, validateCase, type Finding } from "./check";
 import { columnsOf, rowFrom } from "./columns";
 import { CASE_ID_RE, CASE_SCHEMA, isDerivedHearingRow, parseCaseId, TABLE_NAMES, type CaseRecord, type Row, type Stage, type TableName } from "./schema";
 import { canonicalJson, caseToSheets, headerFromSheets, mergeWorkbook, nextRowId, workbookMeta, type MergeResult } from "./workbook";
@@ -258,15 +258,18 @@ function gate(opts: { actor: Actor; ownerGate?: OwnerGate }, caseId: string, act
   opts.ownerGate(caseId, actions);
 }
 
+/** The date in Japan at `now` (ISO, default: the present). */
+const japanDate = (now?: string) => new Date((now ? Date.parse(now) : Date.now()) + 9 * 3600_000).toISOString().slice(0, 10);
+
 /** The checks saveCase will make, run BEFORE the gate, so the owner is never asked to confirm a write that fails. */
-function precheck(root: string, current: CaseRecord | null, next: CaseRecord, actor: Actor) {
+function precheck(root: string, current: CaseRecord | null, next: CaseRecord, actor: Actor, now?: string) {
   const res = validateCase({ ...next, revision: (current?.revision ?? 0) + 1 });
   if (!res.ok || !res.record) throw new LedgerError("CASE_INVALID", res.errors);
-  // a NEW hand-over needs the money first; cases already delivered in an older store stay writable
+  // only NEW stage entries: a case already delivered in an older store stays writable
   const past = current?.stage_history.length ?? 0;
-  const early = res.record.stage_history.slice(past).flatMap((h, i) => {
-    const why = h.stage === "delivered" ? unpaidForDelivery(next, h.on) : null;
-    return why ? [{ code: "DELIVERED_BEFORE_PAYMENT", path: `stage_history[${past + i}]`, message: why }] : [];
+  const early = next.stage_history.slice(past).flatMap((_, i) => {
+    const problem = stageEntryProblem(next, past + i, japanDate(now));
+    return problem ? [{ ...problem, path: `stage_history[${past + i}]` }] : [];
   });
   if (early.length) throw new LedgerError("CASE_INVALID", early);
   const missing = missingEvidence(root, current, res.record, actor);
@@ -377,7 +380,7 @@ export function setStage(rootIn: string, id: string, stage: Stage, on: string, a
   if (actor === "claude" && decisive) throw new LedgerError("STAGE_BY_CLAUDE_ACTOR");
   const rec = loadCase(root, id);
   const next = { ...rec, stage, stage_history: [...rec.stage_history, { stage, on, by: actor, note }] };
-  precheck(root, rec, next, actor);
+  precheck(root, rec, next, actor, opts.now);
   gate({ actor, ownerGate: opts.ownerGate }, rec.case_id, decisive ? [{ ref: `stage:${stage}`, reasons: ["stage"], amount_jpy: null }] : []);
   return saveCase(root, next, { expectRevision: rec.revision, now: opts.now, actor });
 }

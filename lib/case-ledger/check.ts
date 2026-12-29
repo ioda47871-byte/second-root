@@ -7,7 +7,7 @@
  * decision), not against someone who sets the actor falsely.
  */
 import { CaseRecord, parseCaseId, POOL_TABLES, RESERVED_TOPICS, TABLES, TABLE_NAMES, type Row } from "./schema";
-import { currentContracts } from "./aggregate";
+import { currentContracts, isAddition } from "./aggregate";
 import { leaksIn, normalizeForMatch } from "./learnings";
 import { isCustomerApprovalDoc } from "./actor";
 
@@ -23,18 +23,42 @@ export const STALE_OPEN_DAYS = 60;
 export type CheckOptions = { /** YYYY-MM-DD; default: today (UTC). */ today?: string };
 /**
  * Why the hand-over may not be recorded yet, or null: the signed contracts in force with their amounts, and payments up to
- * `on` that cover them. An addition after the contract (label 「追加 …」) counts on neither side.
+ * `on` that cover them. An addition (isAddition) counts on neither side. Whatever could be an addition but is not labelled
+ * as one stops the hand-over: its payment would otherwise pass for the balance.
  */
 export function unpaidForDelivery(r: Pick<CaseRecord, "documents" | "payments">, on: string): string | null {
-  const isAddition = (d: { label: string | null }) => (d.label ?? "").startsWith("追加");
+  const live = r.documents.filter((d) => d.status !== "void" && d.status !== "rejected");
+  const unclear = live.filter((d) => (d.kind === "contract" || d.kind === "invoice") && (d.label ?? "").includes("追加") && !isAddition(d));
+  if (unclear.length) return `label of ${ids(unclear)}: write an addition as 「追加 X-0001」 (the change row's id), and leave 「追加」 out of any other label`;
   const contracts = currentContracts(r.documents).filter((d) => !isAddition(d));
-  if (contracts.length === 0 || contracts.some((d) => !d.amount_jpy_tax_included)) return "no signed contract with an amount";
+  if (contracts.length === 0) return "no signed contract";
+  const noAmount = contracts.filter((d) => d.amount_jpy_tax_included === null);
+  if (noAmount.length) return `no amount on the signed contract ${ids(noAmount)}`;
   const amount = contracts.reduce((a, d) => a + (d.amount_jpy_tax_included ?? 0), 0);
-  const own = new Set(r.documents.filter((d) => d.kind === "invoice" && d.status !== "void" && !isAddition(d)).map((d) => d.id));
+  const invoices = live.filter((d) => d.kind === "invoice" && !isAddition(d));
+  const billed = invoices.reduce((a, d) => a + (d.amount_jpy_tax_included ?? 0), 0);
+  if (invoices.length > 1 && billed > amount)
+    return `invoices ${ids(invoices)} add up to ${billed}, more than the contract ${ids(contracts)} (${amount} JPY): label an addition 「追加 X-0001」, or void the invoice that was replaced`;
+  const own = new Set(invoices.map((d) => d.id));
   const got = r.payments.filter((p) => own.has(p.invoice_id) && p.received_on <= on).reduce((a, p) => a + p.amount_jpy, 0);
-  return got >= amount ? null : `received ${got} of ${amount} JPY`;
+  if (got >= amount) return null;
+  const several = contracts.length > 1 ? "; an amended contract must point to the contract it replaces (related_doc_id)" : "";
+  return `received ${got} of ${amount} JPY for ${ids(contracts)}${several}`;
 }
-const ORDER = ["lead", "meeting", "proposal", "contracted", "production", "delivered", "invoiced", "paid", "closed"];
+const ids = (rows: { id: string }[]) => rows.map((d) => d.id).join(", ");
+
+/** What a NEW stage entry may not claim: a hand-over that is unpaid or in the future, or closing a case never handed over. */
+export function stageEntryProblem(r: CaseRecord, index: number, today: string): { code: string; message: string } | null {
+  const h = r.stage_history[index];
+  if (h.stage === "closed" && !r.stage_history.slice(0, index).some((x) => x.stage === "delivered"))
+    return { code: "CLOSED_WITHOUT_DELIVERY", message: "record delivered first (a case that ended without a hand-over is lost or cancelled)" };
+  if (h.stage !== "delivered") return null;
+  if (h.on > today) return { code: "DELIVERED_IN_FUTURE", message: `${h.on} is after today (${today})` };
+  const why = unpaidForDelivery(r, h.on);
+  return why ? { code: "DELIVERED_BEFORE_PAYMENT", message: why } : null;
+}
+/** Rank of each stage. The balance is invoiced and paid before the hand-over; older cases did it the other way round. */
+const ORDER: Partial<Record<string, number>> = { lead: 0, meeting: 1, proposal: 2, contracted: 3, production: 4, invoiced: 5, paid: 5, delivered: 5, closed: 6 };
 /** Looks like an Issue / PR number or a bare number: S380, #263, PR417, 263. */
 const ISSUE_LIKE = /^(#|S|I|PR|ISSUE)?-?\d{2,}$/i;
 
@@ -79,9 +103,9 @@ export function checkRules(r: CaseRecord, opts: CheckOptions = {}): { errors: Fi
   if (last.stage !== r.stage) err("STAGE_HISTORY_MISMATCH", "stage");
   for (let i = 1; i < r.stage_history.length; i++) {
     if (r.stage_history[i].on < r.stage_history[i - 1].on) err("STAGE_HISTORY_ORDER", `stage_history[${i}]`);
-    const a = ORDER.indexOf(r.stage_history[i - 1].stage);
-    const b = ORDER.indexOf(r.stage_history[i].stage);
-    if (a >= 0 && b >= 0 && b < a) warn("STAGE_WENT_BACK", `stage_history[${i}]`);
+    const a = ORDER[r.stage_history[i - 1].stage];
+    const b = ORDER[r.stage_history[i].stage];
+    if (a !== undefined && b !== undefined && b < a) warn("STAGE_WENT_BACK", `stage_history[${i}]`);
   }
   // a contract, a payment and closing the case are the owner's to record
   r.stage_history.forEach((h, i) => {
