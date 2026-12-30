@@ -145,11 +145,16 @@ const pageHtml = async () => {
 };
 
 beforeEach(() => {
+  // the page reads the clock itself; without this the fixtures expire for real on 2027-01-01
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   state.items = [todayItem()];
   state.from = [];
   state.fail = false;
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 describe("flag OFF: the Today card and page are exactly as before", () => {
   it("TodayCard without demoVersion: none of the new markup", () => {
