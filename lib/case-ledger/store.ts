@@ -12,6 +12,7 @@
  * never reaches the public repo or the design worker's run directory. Every entry point checks it. Every write names
  * its actor (actor.ts), validates first (check.ts) and replaces the file atomically under a lock (CASE_LOCKED).
  */
+import { AmountFromError, resolveAmountFrom } from "./amount-from";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, chmodSync, writeSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
@@ -356,7 +357,14 @@ export function addRow(rootIn: string, id: string, table: TableName, values: Rec
   if (unknown.length) throw new LedgerError("FIELD_UNKNOWN", unknown.map((k) => ({ code: "FIELD_UNKNOWN", path: `${table}.${k}` })));
   if ("id" in values && values.id !== null && values.id !== undefined) throw new LedgerError("ROW_ID_IS_ASSIGNED");
   const rec = loadCase(root, id);
-  const row = rowFrom(table, values);
+  let resolved: Record<string, unknown>;
+  try {
+    resolved = resolveAmountFrom(rec, table, values);
+  } catch (e) {
+    if (e instanceof AmountFromError) throw new LedgerError("AMOUNT_FROM_REFUSED", [{ code: "AMOUNT_FROM_REFUSED", path: table, message: e.message }]);
+    throw e;
+  }
+  const row = rowFrom(table, resolved);
   if (table === "hearing" && isDerivedHearingRow(row)) throw new LedgerError("DERIVED_ROW_VIA_ADD", [{ code: "DERIVED_ROW_VIA_ADD", path: table, message: "rows pointing at notes/hearing.json come from scripts/hearing sync-ledger" }]);
   const problems = applyActor(table, row, opts.actor, true);
   if (problems.length) throw new LedgerError("ACTOR_REFUSED", problems.map((code) => ({ code, path: table })));
