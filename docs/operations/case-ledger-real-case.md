@@ -154,6 +154,18 @@
    `receipt_ref` のファイルが無いと `EVIDENCE_FILE_MISSING`。
 3. 領収書が無いもの、お客様が払ったもの（`paid_by=customer`、費用には入らないが記録する）は、オーナーが Excel に書いて §3.5 で。
 
+### 3.3.1 見積・契約・請求・入金の金額（オーナー、自分の端末で）
+
+金額を数字で書くのは見積の 1 回だけ。後は前の書類から取る（仕様 §4.6）。どの行でも、出てきた金額を見て打ち直す確認はある。ID は、前の行を足した時に出る番号に替える。
+
+```bash
+L add doc --case CASE-202612-001 kind=quote status=accepted issued_on=2026-12-05 amount_jpy_tax_included=30000 --by owner
+L add doc --case CASE-202612-001 kind=contract status=signed issued_on=2026-12-08 amount_jpy_tax_included=same:D-0001 --by owner
+L add doc --case CASE-202612-001 kind=invoice status=sent label=着手金 issued_on=2026-12-08 amount_jpy_tax_included=half:D-0002 --by owner
+L add doc --case CASE-202612-001 kind=invoice status=sent label=残金 issued_on=2026-12-25 amount_jpy_tax_included=rest:D-0002 --by owner
+L add payment --case CASE-202612-001 invoice_id=D-0003 received_on=2026-12-10 amount_jpy=unpaid method=bank_transfer --by owner
+```
+
 ### 3.4 ヒアリング
 
 - **前**: Claude が質問の一覧を作る（台帳の外のメモ。項目は `pages`・`content`・`design_taste`・`menu_or_services`・`hours_access`・`photos`・`domain`・`cms`・`seo`・`schedule`）。予算・契約条件・お客様の希望は**オーナーが聞く**（Claude はこの話題で提案の下書きを作らない）。

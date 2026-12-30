@@ -22,6 +22,8 @@
  *   pool --month 2026-12 [--fictional]      the month's sales pool CASE-POOL-202612 (sales time on leads with no case)
  *   add <table> --case ID key=value ...     table: hearing materials spec_changes time_entries expenses documents
  *                                           payments improvement_notes  (aliases: time expense material note)
+ *       an amount can come from a document already there: amount_jpy_tax_included=same:D-0001 | half:D-0002 | rest:D-0002,
+ *       and for a payment amount_jpy=unpaid (the owner still retypes the result)
  *   stage --case ID --to STAGE --on DATE [--note TEXT]
  *   validate [--case ID]                    all cases when --case is omitted
  *   aggregate [--case ID] [--json]
