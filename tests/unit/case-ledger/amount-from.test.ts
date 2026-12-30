@@ -38,9 +38,9 @@ describe("an amount taken from a document already in the case", () => {
     ["an unknown document", [], "contract", "same:D-0009", {}, "not in this case"],
     ["a rejected quote", [{ ...Q, status: "rejected" }], "contract", "same:D-0001", {}, "is rejected"],
     ["a quote without an amount", [{ ...Q, amount_jpy_tax_included: null }], "contract", "same:D-0001", {}, "has no amount"],
-    ["another related document", [Q, C], "invoice", "same:D-0002", { related_doc_id: "D-0001" }, "related_doc_id is D-0001"],
+    ["another related document", [Q, C], "invoice", "same:D-0002", { related_doc_id: "D-0001" }, "related_doc_id is D-0001, but it should be D-0002"],
     ["a quote copied from a contract", [Q, C], "quote", "same:D-0002", {}, "cannot take its amount"],
-    ["half of a quote", [Q, C], "invoice", "half:D-0001", {}, "not the one signed contract"],
+    ["half of a quote", [Q, C], "invoice", "half:D-0001", {}, "invoice from the signed contract"],
     ["half of an unsigned contract", [Q, { ...C, status: "sent" }], "invoice", "half:D-0002", {}, "not the one signed contract"],
     ["half after an invoice", [Q, C, I1], "invoice", "half:D-0002", {}, "already invoiced: D-0003"],
     ["the rest before any invoice", [Q, C], "invoice", "rest:D-0002", {}, "nothing is invoiced yet"],
@@ -50,10 +50,39 @@ describe("an amount taken from a document already in the case", () => {
     ["a contract that was replaced", [Q, C, doc("D-0005", "contract", "signed", 40000, null, "D-0002")], "invoice", "half:D-0002", {}, "not the one signed contract"],
     ["an addition labelled on one side only", [doc("D-0006", "quote", "accepted", 16500, "追加 X-0001")], "invoice", "same:D-0006", {}, "must both be the same addition"],
     ["another addition", [doc("D-0006", "quote", "accepted", 16500, "追加 X-0001")], "invoice", "same:D-0006", { label: "追加 X-0002" }, "must both be the same addition"],
+    ["a full invoice from a replaced contract", [Q, C, doc("D-0005", "contract", "signed", 40000, null, "D-0002")], "invoice", "same:D-0002", {}, "not the one signed contract"],
+    ["an invoice from the quote of a reduced contract", [Q, C, doc("D-0005", "contract", "signed", 20000, null, "D-0002")], "invoice", "same:D-0001", {}, "not from the quote"],
+    ["a full invoice after the first half", [Q, C, I1], "invoice", "same:D-0002", {}, "already invoiced: D-0003"],
+    ["an addition invoiced twice", [doc("D-0006", "quote", "accepted", 5000, "追加 X-0001"), doc("D-0007", "invoice", "sent", 5000, "追加 X-0001")], "invoice", "same:D-0006", { label: "追加 X-0001" }, "already invoiced: D-0007"],
+    ["an addition whose contract was replaced", [doc("D-0006", "contract", "signed", 5000, "追加 X-0001"), doc("D-0007", "contract", "signed", 8000, "追加 X-0001 変更後", "D-0006")], "invoice", "same:D-0006", { label: "追加 X-0001" }, "not the one signed contract"],
+    ["an addition nobody accepted yet", [doc("D-0006", "quote", "sent", 5000, "追加 X-0001")], "invoice", "same:D-0006", { label: "追加 X-0001" }, "is only sent"],
+    ["an older quote", [Q, doc("D-0002", "quote", "accepted", 40000)], "contract", "same:D-0001", {}, "D-0002 is a newer quote"],
+    ["a drafted quote", [{ ...Q, status: "drafted" }], "contract", "same:D-0001", {}, "is only drafted"],
+    ["an amendment that would count next to the first contract", [Q, C, doc("D-0005", "quote", "accepted", 40000)], "contract", "same:D-0005", {}, "needs related_doc_id=D-0002"],
+    ["a receipt before the payment", [Q, C, I1], "receipt", "same:D-0003", {}, "received 0 of 15000"],
     ["half of an addition", [doc("D-0006", "contract", "signed", 16500, "追加 X-0001")], "invoice", "half:D-0006", { label: "追加 X-0001" }, "invoiced in full"],
   ])("refuses %s", (_n, documents, kind, from, more, why) => {
     expect(() => read(documents as unknown[], { kind, amount_jpy_tax_included: from, ...(more as object) })).toThrow(why as string);
   });
+  it("an amendment replaces the contract when it says so", () => {
+    const now = [Q, C, doc("D-0005", "quote", "accepted", 40000)];
+    expect(read(now, { kind: "contract", amount_jpy_tax_included: "same:D-0005", related_doc_id: "D-0002" })).toMatchObject({ amount_jpy_tax_included: 40000, related_doc_id: "D-0002" });
+    expect(() => read(now, { kind: "contract", amount_jpy_tax_included: "same:D-0005", related_doc_id: "D-0005" })).toThrow("should be D-0002");
+  });
+  it("gives one receipt, for the whole payment only", () => {
+    const v = { kind: "receipt", amount_jpy_tax_included: "same:D-0003" };
+    const paid = (n: number) => [{ invoice_id: "D-0003", amount_jpy: n }];
+    expect(read([C, I1], v, paid(15000)).amount_jpy_tax_included).toBe(15000);
+    expect(() => read([C, I1], v, paid(10000))).toThrow("received 10000 of 15000");
+    expect(() => read([C, I1, doc("D-0004", "receipt", "sent", 15000, null, "D-0003")], v, paid(15000))).toThrow("D-0004 is already the receipt");
+  });
+  it.each(["half", "same", "rest"])("%s: stops when money sits on a voided or overpaid invoice", (how) => {
+    const v = { kind: "invoice", amount_jpy_tax_included: `${how}:D-0002` };
+    expect(() => read([C, { ...I1, status: "void" }], v, [{ invoice_id: "D-0003", amount_jpy: 15000 }])).toThrow("money was received on D-0003");
+    expect(() => read([C, I1], v, [{ invoice_id: "D-0003", amount_jpy: 20000 }])).toThrow("money was received on D-0003");
+  });
+  it("does not record a payment on an invoice that was never sent", () =>
+    expect(() => read([{ ...I1, status: "drafted" }], { invoice_id: "D-0003", amount_jpy: "unpaid" }, [], "payments")).toThrow("is drafted"));
   it("follows an amended contract, counts a voided invoice as not invoiced, and leaves additions out", () => {
     const amended = [Q, C, I1, doc("D-0005", "contract", "signed", 40000, null, "D-0002")];
     expect(amount(amended, { kind: "invoice", amount_jpy_tax_included: "rest:D-0005" })).toBe(25000);

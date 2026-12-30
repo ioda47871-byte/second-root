@@ -156,10 +156,9 @@
 
 ### 3.3.1 見積・契約・請求・入金の金額（オーナー、自分の端末で）
 
-金額を数字で書くのは見積の 1 回だけ。後は前の書類から取る（仕様 §4.6）。どの行でも、出てきた金額を見て打ち直す確認はある。ID は、前の行を足した時に出る番号に替える。
+金額を数字で書くのは見積の 1 回だけで、Excel の「書類」シートに書いて §3.5 で取り込む（金額をコマンドの行に書かない）。後は前の書類から取る（仕様 §4.6）。コマンドには金額が残らず、出てきた金額を見て端末で打ち直す確認がある。ID は、前の行を足した時に出る番号に替える（下の例は、見積が D-0001 の時）。
 
 ```bash
-L add doc --case CASE-202612-001 kind=quote status=accepted issued_on=2026-12-05 amount_jpy_tax_included=30000 --by owner
 L add doc --case CASE-202612-001 kind=contract status=signed issued_on=2026-12-08 amount_jpy_tax_included=same:D-0001 --by owner
 L add doc --case CASE-202612-001 kind=invoice status=sent label=着手金 issued_on=2026-12-08 amount_jpy_tax_included=half:D-0002 --by owner
 L add doc --case CASE-202612-001 kind=invoice status=sent label=残金 issued_on=2026-12-25 amount_jpy_tax_included=rest:D-0002 --by owner
