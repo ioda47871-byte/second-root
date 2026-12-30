@@ -2,17 +2,19 @@ import Image from "next/image";
 import { IconCheck, IconLayout, IconRefresh, IconExternal, Dots, LeafBranch } from "./Decor";
 import Jp from "./Jp";
 
-const BUILT = ["情報設計", "オリジナルデザイン", "スマートフォン対応", "CMS導入", "公開作業"];
-const EDITABLE = ["商品の追加", "商品の編集", "商品の削除", "人気商品の設定", "売り切れ表示", "季節限定表示"];
+const BUILT = ["情報設計", "オリジナルデザイン", "スマートフォン対応", "商品管理画面(CMS)"];
+const EDITABLE = ["商品の追加", "商品の編集", "商品の削除", "トップに出す商品の設定", "売り切れ表示", "季節限定表示"];
 
 /**
- * The one real, commissioned project. Presented as a single large work
+ * A proposal demo made for a real shop. Presented as a single large work
  * panel — the device composition is the hero of the section and the facts
- * sit beside it as chips, not prose. Deliberately heavier than Concept
- * Work, which is self-initiated.
+ * sit beside it as chips, not prose.
  *
- * Wording note: we do not claim the site is publicly live, because no
- * public URL is confirmed. "実店舗の制作案件" is what we can state.
+ * Wording note: this was built as a proposal. It was not commissioned and
+ * has never been published, so do not call it a 実績 / 受注案件, do not say
+ * 公開後, and do not claim any effect on the shop's customers. The product
+ * photos in the demo's menu page were generated images, so that screen is
+ * not shown here.
  */
 export default function RealProject() {
   const live = process.env.NEXT_PUBLIC_BROT_YANAGI_URL;
@@ -31,10 +33,10 @@ export default function RealProject() {
                 <div className="mock-laptop">
                   <div className="mock-laptop-screen">
                     <Image
-                      src="/screenshots-source/menu-desktop.jpg"
-                      alt="Brot Yanagi の商品ページ(PC表示)のスクリーンショット"
-                      width={1119}
-                      height={897}
+                      src="/screenshots-source/home-desktop.jpg"
+                      alt="Brot Yanagi 向け提案デモのトップページ(PC表示)のスクリーンショット"
+                      width={1600}
+                      height={1283}
                       sizes="(max-width:960px) 92vw, 52vw"
                     />
                   </div>
@@ -44,7 +46,7 @@ export default function RealProject() {
                   <div className="mock-phone-screen">
                     <Image
                       src="/screenshots-source/home-mobile.jpeg"
-                      alt="Brot Yanagi のトップページ(スマートフォン表示)のスクリーンショット"
+                      alt="Brot Yanagi 向け提案デモのトップページ(スマートフォン表示)のスクリーンショット"
                       width={710}
                       height={1536}
                       sizes="170px"
@@ -64,27 +66,26 @@ export default function RealProject() {
             </div>
 
             <div className="rp-info">
-              <p className="label-en">Real Project</p>
-              <span className="rp-badge">実店舗の制作案件</span>
+              <p className="label-en">Proposal Demo</p>
+              <span className="rp-badge">提案用に制作したデモ</span>
               <h2 className="rp-title" id="rp-h">
                 Brot Yanagi<span>パン屋</span>
               </h2>
               <p className="rp-sub">
-                <Jp t="Web制作実績 第1号 — ｜情報設計から｜デザイン・｜CMS導入・公開まで｜担当しました。" />
+                <Jp t="名古屋・金山の｜実在するパン屋さんへの｜提案用に、｜Second Rootが｜制作したデモサイトです。｜店舗の公式サイトとしては｜公開していません。" />
               </p>
               <p className="rp-value">
-                <Jp t="公開後は、" />
                 <b>
-                  <Jp t="専門知識がなくても｜店舗側で商品情報を｜変更できます。" />
+                  <Jp t="専門知識がなくても｜店舗側で商品情報を｜変更できるように、" />
                 </b>
-                <Jp t="営業時間や商品を｜知りたいお客様に、｜Instagramの｜古い投稿を｜さかのぼって｜探してもらう｜必要が減りました。" />
+                <Jp t="管理画面も｜作りました。" />
               </p>
 
               <div className="rp-panels">
                 <div className="rp-panel rp-panel--green">
                   <h3 className="rp-panel-h">
                     <IconLayout style={{ width: 20, height: 20, color: "var(--green)" }} />
-                    Second Root が担当したこと
+                    このデモで制作したもの
                   </h3>
                   <ul className="rp-chips">
                     {BUILT.map((t) => (
@@ -99,7 +100,7 @@ export default function RealProject() {
                 <div className="rp-panel rp-panel--gold">
                   <h3 className="rp-panel-h">
                     <IconRefresh style={{ width: 20, height: 20, color: "var(--gold)" }} />
-                    公開後、店舗側でできること
+                    管理画面でできること
                   </h3>
                   <ul className="rp-chips">
                     {EDITABLE.map((t) => (

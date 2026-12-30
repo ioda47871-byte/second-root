@@ -568,10 +568,10 @@ describe("no photo enters the public repository", () => {
     "public/screenshots-source/access-mobile-portrait.jpeg",
     "public/screenshots-source/entrance-photo-crop.jpg",
     "public/screenshots-source/exterior-photo-crop.jpg",
+    "public/screenshots-source/home-desktop.jpg",
     "public/screenshots-source/home-mobile.jpeg",
     "public/screenshots-source/interior-photo-crop.jpeg",
     "public/screenshots-source/interior-photo.jpeg",
-    "public/screenshots-source/menu-desktop.jpg",
   ];
 
   it("no image file is added anywhere in the repository (tracked or about to be), and the research boards stay 64×64", () => {
