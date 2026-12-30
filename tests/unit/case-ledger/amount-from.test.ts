@@ -27,9 +27,9 @@ describe("an amount taken from a document already in the case", () => {
   });
   it("takes what is still unpaid on the invoice", () => {
     const v = { invoice_id: "D-0003", amount_jpy: "unpaid" };
-    expect(read([I1], v, [], "payments").amount_jpy).toBe(15000);
-    expect(read([I1], v, [{ invoice_id: "D-0003", amount_jpy: 5000 }], "payments").amount_jpy).toBe(10000);
-    expect(() => read([I1], v, [{ invoice_id: "D-0003", amount_jpy: 15000 }], "payments")).toThrow("already paid");
+    expect(read([C, I1], v, [], "payments").amount_jpy).toBe(15000);
+    expect(read([C, I1], v, [{ invoice_id: "D-0003", amount_jpy: 5000 }], "payments").amount_jpy).toBe(10000);
+    expect(() => read([C, I1], v, [{ invoice_id: "D-0003", amount_jpy: 15000 }], "payments")).toThrow("already paid");
     expect(() => read([{ ...I1, status: "void" }], v, [], "payments")).toThrow("void");
     expect(() => read([{ ...I1, amount_jpy_tax_included: null }], v, [], "payments")).toThrow("no amount");
     expect(() => read([C], { ...v, invoice_id: "D-0002" }, [], "payments")).toThrow("not an invoice");
@@ -61,9 +61,12 @@ describe("an amount taken from a document already in the case", () => {
     ["an amendment that would count next to the first contract", [Q, C, doc("D-0005", "quote", "accepted", 40000)], "contract", "same:D-0005", {}, "D-0002 is already signed: for an amended contract"],
     ["an amendment even when it says which contract it replaces", [Q, C, doc("D-0005", "quote", "accepted", 40000)], "contract", "same:D-0005", { related_doc_id: "D-0002" }, "related_doc_id is D-0002"],
     ["an extra quote that is not called an addition", [Q, C, doc("D-0005", "quote", "accepted", 5000, "オプション")], "contract", "same:D-0005", { label: "オプション" }, "must both be"],
-    ["the rest when an extra invoice is not called an addition", [Q, C, I1, doc("D-0005", "invoice", "sent", 5000, "オプション")], "invoice", "rest:D-0002", {}, "D-0005 has no amount or an unclear label"],
+    ["the rest when an extra invoice is not called an addition", [Q, C, I1, doc("D-0005", "invoice", "sent", 5000, "オプション")], "invoice", "rest:D-0002", {}, "D-0005 has an unclear label"],
     ["two additions under one label", [doc("D-0006", "quote", "accepted", 5000, "追加 X-0001・X-0002")], "invoice", "same:D-0006", { label: "追加 X-0001・X-0002" }, "must both be"],
     ["an addition's quote while its contract waits for a signature", [doc("D-0006", "quote", "accepted", 5000, "追加 X-0001"), doc("D-0007", "contract", "sent", 8000, "追加 X-0001")], "invoice", "same:D-0006", { label: "追加 X-0001" }, "not from the quote"],
+    ["an older quote when the newer one is labelled 改訂", [Q, doc("D-0002", "quote", "accepted", 40000, "改訂")], "contract", "same:D-0001", {}, "D-0002 has an unclear label"],
+    ["a side with two signed contracts", [Q, C, I1, doc("D-0005", "contract", "signed", 20000)], "receipt", "same:D-0003", {}, "both signed"],
+    ["the rest when an invoice does not say which contract it follows", [Q, C, I1, doc("D-0005", "invoice", "sent", 5000)], "invoice", "rest:D-0002", {}, "D-0005 does not say which contract"],
     ["a receipt before the payment", [Q, C, I1], "receipt", "same:D-0003", {}, "received 0 of 15000"],
     ["half of an addition", [doc("D-0006", "contract", "signed", 16500, "追加 X-0001")], "invoice", "half:D-0006", { label: "追加 X-0001" }, "invoiced in full"],
   ])("refuses %s", (_n, documents, kind, from, more, why) => {
@@ -76,6 +79,7 @@ describe("an amount taken from a document already in the case", () => {
     expect(() => read([C, I1], v, paid(10000))).toThrow("received 10000 of 15000");
     expect(() => read([C, I1, doc("D-0004", "receipt", "sent", 15000, null, "D-0003")], v, paid(15000))).toThrow("D-0004 is already the receipt");
     expect(() => read([C, I1, doc("D-0004", "receipt", "sent", 15000)], v, paid(15000))).toThrow("does not say which invoice");
+    expect(() => read([C, I1, doc("D-0004", "receipt", "sent", 15000, null, "D-0002")], v, paid(15000))).toThrow("does not say which invoice");
     expect(() => read([C, { ...I1, status: "drafted" }], v, paid(15000))).toThrow("is only drafted");
   });
   it.each(["half", "same", "rest"])("%s: stops when money sits on a voided or overpaid invoice", (how) => {
@@ -85,8 +89,16 @@ describe("an amount taken from a document already in the case", () => {
   });
   it("a contract reduced after the invoice: neither the payment nor the receipt follows the old invoice", () => {
     const reduced = [C, { ...I1, amount_jpy_tax_included: 30001 }, doc("D-0005", "contract", "signed", 20000, null, "D-0002")];
-    expect(() => read(reduced, { invoice_id: "D-0003", amount_jpy: "unpaid" }, [], "payments")).toThrow("more than the contract (20000 JPY)");
-    expect(() => read(reduced, { kind: "receipt", amount_jpy_tax_included: "same:D-0003" }, [{ invoice_id: "D-0003", amount_jpy: 30001 }])).toThrow("more than the contract");
+    expect(() => read(reduced, { invoice_id: "D-0003", amount_jpy: "unpaid" }, [], "payments")).toThrow("more than D-0005 (20000 JPY)");
+    const pay = (documents: unknown[]) => () => read(documents, { invoice_id: "D-0003", amount_jpy: "unpaid" }, [], "payments");
+    expect(pay([C, reduced[1], doc("D-0005", "contract", "signed", 20000, "変更契約", "D-0002")])).toThrow("D-0005 has an unclear label");
+    expect(pay([C, reduced[1], doc("D-0005", "contract", "signed", 20000)])).toThrow("both signed");
+    expect(pay([{ ...C, status: "void" }, reduced[1]])).toThrow("no signed contract");
+    const extra = (n: number, status = "accepted") => [doc("D-0001", "quote", "accepted", 5000, "追加 X-0001"), { ...I1, amount_jpy_tax_included: 5000, label: "追加 X-0001" }, doc("D-0006", "quote", status, n, "追加 X-0001")];
+    expect(pay(extra(3000))).toThrow("more than D-0006");
+    expect(pay(extra(3000, "sent"))).toThrow("no signed contract");
+    expect(pay(extra(5000))).not.toThrow();
+    expect(() => read(reduced, { kind: "receipt", amount_jpy_tax_included: "same:D-0003" }, [{ invoice_id: "D-0003", amount_jpy: 30001 }])).toThrow("more than D-0005");
   });
   it("ordinary work still goes through: a newer quote in draft, money on an unrelated invoice, a voided invoice sent again", () => {
     expect(amount([Q, doc("D-0002", "quote", "drafted", 40000)], { kind: "contract", amount_jpy_tax_included: "same:D-0001" })).toBe(30001);
